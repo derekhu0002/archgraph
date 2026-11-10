@@ -14091,6 +14091,34 @@
           "value": "18"
         }
       ]
+    },
+    {
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "ACTIVE"
+        },
+        {
+          "name": "host",
+          "value": "120.24.114.13"
+        },
+        {
+          "name": "instanceId",
+          "value": "i-wz9fw2jux50hetykz0o8"
+        },
+        {
+          "name": "diagnosedAt",
+          "value": "2026-11-10"
+        }
+      ],
+      "description": "【症状】阿里云 ECS 120.24.114.13（实例 i-wz9fw2jux50hetykz0o8，cn-shenzhen，Ubuntu 22.04）云监控控制台无内存使用率/磁盘使用率/网络流量；同时服务器上 apt/npm/curl 按域名访问全部超时。\n【证据（2026-11-10）】① cloudmonitor/argusagent 4.0.0 进程健康、本地采集正常（system.mem 53.4%、system.disk 79.19%、system.net eth0 有收发，vm.MemoryUtilization/vm.DiskUtilization/vm.InternetNetworkRX/TX 均在采）；② 上报 100% 失败：putMetric_succ_count=14 / putMetric_fail_count≈109620，日志反复 CURLE_COULDNT_RESOLVE_HOST（metrichub-cn-shenzhen.aliyun.com 等）；③ systemd-resolved 对 100.100.2.136/138 反复降级 UDP/TCP、缓存为 0；④ 出网按 IP 正常（curl http://223.5.5.5 3ms、ping 223.5.5.5 通），公共 DNS 223.5.5.5/119.29.29.29 解析正常；⑤ ping 100.100.2.136 与 100.100.100.200 100% 丢包；⑥ tcpdump -ni eth0 捕获到 100.100.2.136:53 与 100.100.100.200:80 的应答包确实到达 eth0；⑦ Tailscale nft 规则 iifname != tailscale0 ip saddr 100.64.0.0/10 drop 计数 5290957→5290979（测试期间精确增长），NetfilterMode=2。\n【根因】Tailscale 默认把 100.64.0.0/10 当作自己的 CGNAT 网段并在 ts-input 丢弃非 tailscale0 入包；阿里云 VPC 内网 DNS（100.100.2.136/138）与元数据服务（100.100.100.200）恰好落在 100.64.0.0/10 内 → 去掉应答，DNS 解析失败 → 云监控插件上报名无法解析 → 控制台无 agent 指标（内存/磁盘/网络）。该冲突在 2026-10-22 主机重启并启动 tailscaled 后出现，已持续约 19 天。\n【修复（已验证可行的两个方案）】A. 精准放行：iptables -I INPUT 1 -i eth0 -s 100.100.0.0/16 -j ACCEPT（排在 -j ts-input 之前），并用 systemd oneshot（After=tailscaled）持久化；然后 resolvectl flush-caches + systemctl restart cloudmonitor。B. 关闭 Tailscale netfilter：tailscale set --netfilter-mode=off（本机 AdvertiseRoutes=null、非 exit node，Tailscale 仅作远程接入，安全可用）。\n【验证】修复后 getent hosts metrichub-cn-shenzhen.aliyun.com 有 A 记录、getent hosts www.baidu.com 可用、curl http://100.100.100.200/latest/meta-data/instance-id 返回实例 id，cloudmonitor 日志 putMetric_succ 持续增长、控制台出现内存/磁盘/网络曲线。\n【通用教训】在阿里云（及任何使用 100.100.0.0/16 的云）安装 Tailscale 必须先验证 100.100.x 的 DNS/元数据可达性；100.64.0.0/10 的 CGNAT 冲突是装配级坑。另：该机根分区 80% 使用（7.8G 可用）为独立风险，非本次监控故障原因。",
+      "name": "经验：阿里云 ECS 装了 Tailscale 后云监控无内存/磁盘/网络数据（100.64/10 规则丢弃 100.100.x 回包）",
+      "type": "Business Object",
+      "id": "ecs-tailscale-100-64-10-100-100-x"
     }
   ],
   "relationships": [
@@ -18499,7 +18527,8 @@
         "design-federated-intent-graph-001",
         "overseer-lesson-clash-proxy-https-001",
         "overseer-lesson-argo-mcp-crash-diagnosis-001",
-        "overseer-lesson-env-mail-acl-001"
+        "overseer-lesson-env-mail-acl-001",
+        "ecs-tailscale-100-64-10-100-100-x"
       ],
       "included_relationships": []
     },
