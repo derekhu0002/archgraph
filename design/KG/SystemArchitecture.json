@@ -14009,6 +14009,11 @@
           "name": "commit",
           "value": "4e728a3",
           "description": "design/KG/SystemArchitecture.json; archgraph.qea（登记 0.29.30 在 Windows 宿主与 WSL(ocpc) 的升级+验证结论）"
+        },
+        {
+          "name": "evaluation",
+          "value": "per-stage-recall-proposal-2026-11-24",
+          "description": "2026-11-24 评估（待人类伙伴裁决，PROPOSED）：①观察成立——基线真语义首跳 18.9%、含副作用动作首动作前检索 42.9%，加本规则后复测 4/8=50%，仍未过半；随机性是自然语言软触发的上限。②根因分层：触发靠模型自判『是否动手』无硬点；『首个副作用动作』语义模糊且『一次』暗示后免责；STEP 0 的 schema 读被误当『已回忆』；漏检索成本低；只锚定首个动作不覆盖后续阶段；度量只测首跳。③提议『多步任务每阶段都 search』方向合理（后续阶段确有新信息缺口），但应按『信息缺口/决策点』触发而非按 step：按 step 与简单线性任务冲突，实测成本约 1.6x token / 4.5x 墙钟（memory-retrieval-ab 8030→12638 token、14.5→65s），违反 framework-optimization-cross-scenario-001。④建议三层触发：首次副作用动作前 / 阶段切换时（分析→编码→验证→提交）各一次 / 不确定需历史决策时；保留单次不批量零命中放行 + 负向条件（同会话同意图已检索则跳过）；新增 stageTasks 度量口径以便证伪。⑤证伪条件：stageTasks 显示后续阶段检索不提升证据召回/成功率，或 token 升而召回不变 → 否决。原则引用：overseer-retrieval-recall-first-001、framework-optimization-cross-scenario-001。"
         }
       ]
     },
