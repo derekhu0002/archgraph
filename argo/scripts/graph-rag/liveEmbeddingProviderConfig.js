@@ -116,6 +116,7 @@ const HOST_ONLY_ENV_KEYS = Object.freeze([
   'ARGO_COST_PROFILER',
   'ARGO_COST_TRACE_MAX_BYTES',
   'ARGO_CONTEXT_MAX_BYTES',
+  'ARGO_PHASE_TIMING',
   // CLI entry resolution (argo/scripts/resolveArgoCli.js): the control plane tells
   // the toolchain where it installed/found the CLI; not a .env setting.
   'ARGO_INSTALL_ROOT',

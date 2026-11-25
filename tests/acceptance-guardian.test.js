@@ -73,6 +73,7 @@ const DELIVERABLE_GUARDS = [
   ['FEATURE: semantic exhaust window grows geometrically (O(N) scan, no quadratic re-read)', 'tests/semantic-retrieval-vector-project.test.js'],
   ['FEATURE: write-path coherence/queryability reads metadata only (no vector materialisation)', 'tests/semantic-coherence-metadata.test.js'],
   ['FEATURE: bounded-parallel touched-record embedding', 'tests/mutation-embedding-concurrency.test.js'],
+  ['FEATURE: opt-in MCP phase timing (attribute a slow tool to a phase; default off)', 'tests/mcp-phase-timing.test.js'],
   ['Secret .env preflight (never-committed; ACL not enforced)', 'tests/semantic-env-guard.test.js'],
   ['Semantic backfill reconcile', 'tests/semantic-backfill-reconcile.test.js'],
   ['Eval harness deliverable (eval-seed)', 'tests/eval-seed.test.js'],

@@ -18,6 +18,8 @@ const path = require('node:path');
 let installed = false;
 let crashLogPath = null;
 let phasePath = null;
+let timingPath = null;
+let lastPhaseAt = 0;
 let currentPhase = 'startup';
 const startedAt = Date.now();
 
@@ -85,6 +87,12 @@ function installCrashDiagnostics(workspaceRoot) {
   if (workspaceRoot) {
     crashLogPath = tempPath(workspaceRoot, 'mcp-crash.log');
     phasePath = tempPath(workspaceRoot, 'mcp-phase.json');
+    // Opt-in phase timing (ARGO_PHASE_TIMING=1): append each phase with the time
+    // spent since the previous phase, so a slow tool can be attributed to a
+    // phase. Off by default: no extra I/O unless explicitly requested.
+    timingPath = String(process.env.ARGO_PHASE_TIMING || '') === '1'
+      ? tempPath(workspaceRoot, 'mcp-phase-timings.ndjson')
+      : null;
     capturePreviousRun();
     markPhase(currentPhase);
   }
@@ -105,19 +113,34 @@ function installCrashDiagnostics(workspaceRoot) {
 // Synchronous breadcrumb: guarantees the last phase survives a hard abort.
 function markPhase(phase) {
   currentPhase = String(phase === undefined || phase === null ? '' : phase);
-  if (!phasePath) {
-    return;
+  const now = Date.now();
+  if (phasePath) {
+    try {
+      fs.mkdirSync(path.dirname(phasePath), { recursive: true });
+      fs.writeFileSync(phasePath, JSON.stringify({
+        phase: currentPhase,
+        at: new Date().toISOString(),
+        pid: process.pid,
+      }) + '\n', 'utf8');
+    } catch {
+      // best-effort
+    }
   }
-  try {
-    fs.mkdirSync(path.dirname(phasePath), { recursive: true });
-    fs.writeFileSync(phasePath, JSON.stringify({
-      phase: currentPhase,
-      at: new Date().toISOString(),
-      pid: process.pid,
-    }) + '\n', 'utf8');
-  } catch {
-    // best-effort
+  if (timingPath) {
+    try {
+      fs.mkdirSync(path.dirname(timingPath), { recursive: true });
+      fs.appendFileSync(timingPath, JSON.stringify({
+        at: new Date(now).toISOString(),
+        phase: currentPhase,
+        sinceLastMs: lastPhaseAt > 0 ? now - lastPhaseAt : null,
+        sinceStartMs: now - startedAt,
+        pid: process.pid,
+      }) + '\n', 'utf8');
+    } catch {
+      // best-effort
+    }
   }
+  lastPhaseAt = now;
 }
 
 function readLastPhase(workspaceRoot) {

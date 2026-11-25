@@ -2509,6 +2509,7 @@ async function buildMutationResult(context, mutations, write, dependencies, loss
   let mutationResult;
   try {
     mutationResult = applyMutations(context.document, mutations, { lossAck });
+    markPhase('mutation:applied');
   } catch (error) {
     const errors = [String(error && error.message ? error.message : error)];
     const failed = {
@@ -2546,6 +2547,7 @@ async function buildMutationResult(context, mutations, write, dependencies, loss
     touchedRelationshipIds: mutationResult.touchedRelationshipIds,
   });
   errors.push(...validationExtensions.errors);
+  markPhase('mutation:validated');
   const afterSummary = summarizeDocument(mutationResult.document);
   const result = {
     status: errors.length === 0 ? 'passed' : 'failed',
@@ -2573,6 +2575,7 @@ async function buildMutationResult(context, mutations, write, dependencies, loss
   // onConflict:'allowDuplicate' (with justification). Never blocks on an
   // unavailable semantic backend. Both preview and apply surface the outcome.
   let semanticBlocked = false;
+  markPhase('mutation:dedupCheck');
   if (errors.length === 0) {
     const createdAdds = selectCreatedElementAdds(mutations, mutationResult.mutationSummaries);
     const semanticDedup = await buildSemanticDedupAdvisory(context, createdAdds, dependencies);
