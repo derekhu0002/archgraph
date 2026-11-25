@@ -183,4 +183,5 @@ function cloneRecord(record) {
 module.exports = {
   createProductionSemanticNeo4jAdapter,
   resolveEmbeddingDimensions,
+  SEMANTIC_LABEL,
 };

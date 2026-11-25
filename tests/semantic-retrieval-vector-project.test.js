@@ -85,7 +85,7 @@ function createFakeDriver(channelLists) {
       return sawVectorOnReturnedRecord;
     },
     async execute(operation) {
-      operations.push({ kind: operation.kind, cypher: operation.cypher });
+      operations.push({ kind: operation.kind, cypher: operation.cypher, parameters: operation.parameters || {} });
       const parameters = operation.parameters || {};
       const list = channelLists[parameters.channel] || [];
       const topK = Number.isInteger(parameters.topK) ? parameters.topK : list.length;
@@ -240,4 +240,53 @@ test('AT semantic retrieval vector projection AC-4: single-window payload stays 
   console.log(`AC-4 max single-window payload bytes: ${measured}`);
   assert.ok(measured > 0, 'at least one window payload must be measured');
   assert.ok(measured < 20000 * 1024, `window payload ${measured} must stay below 20480000 bytes`);
+});
+
+test('AT semantic retrieval vector projection AC-5: exhaust grows the window geometrically (O(N) transfer, no quadratic re-read)', async () => {
+  // GIVEN 20000 candidates all below the seed threshold, so the scan must run to
+  // exhaustion (maxSeeds can never be satisfied)
+  const sharedVector = makeVector(1);
+  const records = [];
+  for (let i = 0; i < 20000; i += 1) {
+    records.push({ canonicalIdentity: `Element:e${i}`, score: 0.5, vector: sharedVector });
+  }
+  const driver = createFakeDriver({ Element: records });
+
+  // WHEN exhaustChannel scans to exhaustion
+  const seeds = await exhaustChannel({
+    channel: ELEMENT_CHANNEL,
+    neo4jDriver: driver,
+    vector: makeVector(2),
+    threshold: 0.85,
+    maxSeeds: 1,
+  });
+
+  // THEN nothing qualifies
+  assert.deepEqual(seeds, []);
+  // AND the window count is logarithmic, not linear (a +2 step over 20000 would
+  // be ~10000 windows)
+  const windows = driver.operations
+    .filter(o => o.kind === 'semantic-vector-window-query')
+    .map(o => o.parameters);
+  assert.ok(windows.length > 1, 'the scan must take more than one window');
+  assert.ok(windows.length <= 40, `expected a logarithmic window count, got ${windows.length}`);
+  // AND it starts at the contract's initial window of two
+  assert.equal(windows[0].offset, 0);
+  assert.equal(windows[0].windowSize, 2);
+  assert.equal(windows[0].topK, 2);
+  // AND every continuation resumes exactly where the previous window ended and
+  // at least doubles the requested top-K
+  for (let index = 1; index < windows.length; index += 1) {
+    assert.equal(windows[index].offset, windows[index - 1].topK, 'continuation must resume at the previous top-K');
+    assert.ok(
+      windows[index].topK >= windows[index - 1].topK * 2,
+      `window ${index} top-K ${windows[index].topK} must at least double ${windows[index - 1].topK}`,
+    );
+  }
+  // AND total transferred candidates stay O(N) (linear +2 growth would be O(N^2))
+  const transferred = windows.reduce((sum, parameters) => sum + Math.min(parameters.topK, records.length), 0);
+  assert.ok(
+    transferred <= records.length * 3 + 8,
+    `transferred ${transferred} must stay O(N) for ${records.length} candidates`,
+  );
 });

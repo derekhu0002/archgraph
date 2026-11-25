@@ -800,15 +800,22 @@ async function exhaustChannel({
   const seen = new Set();
   const effectiveThreshold = typeof threshold === 'number' ? threshold : channel.threshold;
   const effectiveMax = Number.isInteger(maxSeeds) && maxSeeds > 0 ? maxSeeds : Number.POSITIVE_INFINITY;
+  // The recall contract is "return every qualifying candidate, no fixed limit",
+  // so the scan must run to exhaustion. Growing the window GEOMETRICALLY
+  // (2, 4, 8, ...) preserves that contract and the exact accepted set while
+  // transferring O(N) records in total instead of O(N^2): a linear +2 step
+  // re-reads every previously seen candidate on each round, which is what made a
+  // low/zero-hit query over a large graph quadratic (the historical OOM cause).
   let offset = 0;
+  let windowSize = INITIAL_WINDOW_SIZE;
   while (accepted.length < effectiveMax) {
     markPhase('retrieval:vector-window:' + channel.channel);
     const parameters = Object.freeze({
       indexName: channel.indexName,
       channel: channel.channel,
       offset,
-      windowSize: INITIAL_WINDOW_SIZE,
-      topK: offset + INITIAL_WINDOW_SIZE,
+      windowSize,
+      topK: offset + windowSize,
       vector,
       ...(scoped ? { canonicalIdentities: scopedCanonicalIdentities } : {}),
     });
@@ -835,6 +842,10 @@ async function exhaustChannel({
       throw safeError('SEMANTIC_VECTOR_WINDOW_EVIDENCE_INVALID');
     }
     offset = window.nextOffset;
+    // Double the next window: the continuation offset is already the number of
+    // candidates seen, so the next request reads the same prefix plus as many
+    // new candidates again -- total transferred stays O(N).
+    windowSize = Math.max(1, offset);
   }
   return Object.freeze(accepted);
 }

@@ -331,6 +331,12 @@ async function ensureConstraints(driver, database) {
     await session.run('CREATE CONSTRAINT argo_architecture_element_key IF NOT EXISTS FOR (e:Element) REQUIRE (e.graphKey, e.id) IS UNIQUE');
     await session.run('CREATE CONSTRAINT argo_architecture_relationship_key IF NOT EXISTS FOR (r:ArchitectureRelationship) REQUIRE (r.graphKey, r.id) IS UNIQUE');
     await session.run('CREATE CONSTRAINT argo_architecture_view_key IF NOT EXISTS FOR (v:View) REQUIRE (v.graphKey, v.view_id) IS UNIQUE');
+    // Type-filtered structural reads (and the write-side same-type semantic
+    // dedup advisory) filter on graphKey + type; without this index that scan
+    // degrades to every element of the project as the graph grows. Composite
+    // with graphKey first, matching the $graphKey scoping used everywhere.
+    await session.run('CREATE INDEX argo_architecture_element_type IF NOT EXISTS FOR (e:Element) ON (e.graphKey, e.type)');
+    await session.run('CREATE INDEX argo_architecture_relationship_type IF NOT EXISTS FOR (r:ArchitectureRelationship) ON (r.graphKey, r.type)');
   } finally {
     await session.close();
   }
@@ -1047,6 +1053,7 @@ module.exports = {
   buildNeo4jGraphSchema,
   createDriver,
   digestCanonicalArchitecture,
+  ensureConstraints,
   ensureDatabaseExists,
   getNeo4jGraphSyncState,
   getNeo4jConfig,

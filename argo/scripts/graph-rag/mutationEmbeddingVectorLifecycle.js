@@ -20,6 +20,7 @@ const {
 } = require('./semanticRecordText.js');
 const {
   createProductionSemanticNeo4jAdapter,
+  SEMANTIC_LABEL,
 } = require('./semantic-persistence/productionSemanticNeo4jAdapter.js');
 const {
   createProductionSemanticProjectionStore,
@@ -33,6 +34,30 @@ const CHANNEL_BY_TYPE = Object.freeze({
 });
 const persistentCompositionStorage = new AsyncLocalStorage();
 const PERSISTENT_CHANNELS = Object.freeze(['Element', 'ArchitectureRelationship', 'View']);
+// A batch mutation touches many records; embedding them one-by-one serialised
+// N provider round trips. Run a bounded number concurrently (order preserved),
+// which keeps provider load predictable while removing the serial tail.
+const EMBEDDING_CONCURRENCY = 4;
+
+// Map with a bounded in-flight limit, preserving input order in the result.
+async function mapWithConcurrency(items, limit, mapper) {
+  const list = Array.isArray(items) ? items : [];
+  const results = new Array(list.length);
+  if (list.length === 0) return results;
+  const width = Math.max(1, Math.min(Number.isInteger(limit) ? limit : 1, list.length));
+  let next = 0;
+  async function worker() {
+    for (;;) {
+      const index = next;
+      next += 1;
+      if (index >= list.length) return;
+      results[index] = await mapper(list[index], index);
+    }
+  }
+  await Promise.all(Array.from({ length: width }, () => worker()));
+  return results;
+}
+
 const PRODUCTION_READINESS_IDENTITY = 'system-architecture-semantic-readiness';
 const PRODUCTION_READINESS_PATH = '.argo/temp/system-architecture-semantic-readiness.json';
 
@@ -250,7 +275,12 @@ function createProductionPersistentLifecycleDependencies(options = {}) {
     coherence: Object.freeze({
       async verifyGlobal({ canonicalWrite }) {
         const active = await requireResources();
-        const persisted = await active.projectionStore.readRecords();
+        // Coherence compares IDENTITIES / channels / canonical versions only --
+        // it never inspects a vector. Reading every persisted record through the
+        // projection store materialised all 1536-dim vectors (twice per write),
+        // which was the dominant write cost. Project the metadata allowlist
+        // instead: same verdict, payload independent of embedding dimensions.
+        const persisted = await readPersistentProjectionMetadata(active);
         const expectedVersion = persistentVersions(canonicalWrite).canonicalVersion;
         return isIncrementalProjectionGloballyCoherent(persisted, canonicalWrite, expectedVersion);
       },
@@ -273,7 +303,7 @@ async function verifyProductionTouchedQueryability(resources, { records, tombsto
         'CALL db.index.vector.queryNodes($indexName, $topK, $vector)',
         'YIELD node, score',
         'WHERE node.channel = $channel',
-        'RETURN properties(node) AS record, score',
+        'RETURN node.canonicalIdentity AS canonicalIdentity, score',
         'ORDER BY score DESC',
       ].join('\n'), {
         indexName: indexByChannel[record.channel],
@@ -281,15 +311,42 @@ async function verifyProductionTouchedQueryability(resources, { records, tombsto
         vector: record.vector,
         channel: record.channel,
       });
-      const found = result.records.some(row => {
-        const value = row.get('record');
-        return value && value.canonicalIdentity === record.canonicalIdentity;
-      });
+      const found = result.records.some(row => row.get('canonicalIdentity') === record.canonicalIdentity);
       if (!found) return false;
     }
-    const persisted = await resources.projectionStore.readRecords();
-    const identities = new Set(persisted.map(record => record.canonicalIdentity));
-    return tombstones.every(tombstone => !identities.has(tombstone.canonicalIdentity));
+    if (!Array.isArray(tombstones) || tombstones.length === 0) return true;
+    // Confirm the tombstones are gone by asking for ONLY those identities, instead
+    // of reading the whole projection (which materialised every stored vector).
+    const tombstoneResult = await session.run([
+      `MATCH (semantic:${SEMANTIC_LABEL})`,
+      'WHERE semantic.canonicalIdentity IN $canonicalIdentities',
+      'RETURN semantic.canonicalIdentity AS canonicalIdentity',
+    ].join('\n'), { canonicalIdentities: tombstones.map(tombstone => tombstone.canonicalIdentity) });
+    return tombstoneResult.records.length === 0;
+  } finally {
+    await session.close();
+  }
+}
+
+// Metadata-only projection read for the global-coherence check: identities,
+// channel and canonical version are the only fields that verdict consumes, so
+// the embedding vector (1536 floats per record) never crosses the boundary.
+async function readPersistentProjectionMetadata(resources) {
+  const session = resources.driver.session(resources.configuration.neo4jDatabase === undefined
+    ? undefined
+    : { database: resources.configuration.neo4jDatabase });
+  try {
+    const result = await session.run([
+      `MATCH (semantic:${SEMANTIC_LABEL})`,
+      'RETURN semantic.canonicalIdentity AS canonicalIdentity,',
+      '       semantic.channel AS channel,',
+      '       semantic.canonicalVersion AS canonicalVersion',
+    ].join('\n'), {});
+    return Object.freeze(result.records.map(row => Object.freeze({
+      canonicalIdentity: row.get('canonicalIdentity'),
+      channel: row.get('channel'),
+      canonicalVersion: row.get('canonicalVersion'),
+    })));
   } finally {
     await session.close();
   }
@@ -344,20 +401,19 @@ async function persistentReconcile(dependencies, input) {
   try {
     const configuration = await dependencies.configuration.resolve();
     const work = buildPersistentWork(canonicalWrite, configuration, versions);
-    const records = [];
-    for (const item of work.upserts) {
+    const records = await mapWithConcurrency(work.upserts, EMBEDDING_CONCURRENCY, async (item) => {
       const vector = await dependencies.provider.embed(item.content, {
         configuration,
         objectId: item.objectId,
         channel: item.channel,
       });
       const { content, ...persistableItem } = item;
-      records.push(Object.freeze({
+      return Object.freeze({
         ...persistableItem,
         vector: requirePersistentVector(vector, item.dimensions),
-      }));
-    }
-    for (const tombstone of work.tombstones) {
+      });
+    });
+    await mapWithConcurrency(work.tombstones, EMBEDDING_CONCURRENCY, async (tombstone) => {
       const vector = await dependencies.provider.embed({
         removed: true,
         objectId: tombstone.objectId,
@@ -369,7 +425,8 @@ async function persistentReconcile(dependencies, input) {
         channel: tombstone.channel,
       });
       requirePersistentVector(vector, tombstone.dimensions);
-    }
+      return true;
+    });
     if (records.length > 0) {
       await dependencies.projectionStore.upsertRecords(records);
     }

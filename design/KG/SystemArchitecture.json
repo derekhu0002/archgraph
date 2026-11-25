@@ -2772,7 +2772,15 @@
       "id": "neo4j-sync-store",
       "name": "Neo4j Structural Sync Store",
       "parent": "1961",
-      "testcases": [],
+      "testcases": [
+        {
+          "name": "AT neo4j-graphkey-type-index-01",
+          "description": "GIVEN the structural projection is ensured; WHEN constraints/indexes are created; THEN Element and ArchitectureRelationship declare a composite (graphKey, type) index (graphKey first) so type-filtered reads stay index-backed as the graph grows, alongside the existing uniqueness constraints.",
+          "type": "Acceptance Test",
+          "Input": "tests/neo4j-constraints.test.js",
+          "acceptanceCriteria": "tests/neo4j-constraints.test.js"
+        }
+      ],
       "type": "Application Component"
     },
     {
@@ -4231,6 +4239,20 @@
           "name": "AT-backfill-incremental-01",
           "description": "GIVEN canonicalVersion 变化且某记录策展语义文本未变（contentVersion 匹配）+ provider/model/dimensions 一致；WHEN 回填；THEN 跳过不重嵌、运行完成；文本变更的记录仍重嵌（召回不降）。",
           "type": "Acceptance Test"
+        },
+        {
+          "name": "AT write-coherence-metadata-01",
+          "description": "GIVEN persisted projection records carrying identity metadata only (no 1536-dim vector/content); WHEN global coherence is evaluated; THEN it reaches the same verdict, proving the write path never materialises vectors for coherence and does not read full records or properties(node).",
+          "type": "Acceptance Test",
+          "Input": "tests/semantic-coherence-metadata.test.js",
+          "acceptanceCriteria": "tests/semantic-coherence-metadata.test.js"
+        },
+        {
+          "name": "AT mutation-embedding-concurrency-01",
+          "description": "GIVEN a batch mutation touching several records; WHEN the persistent lifecycle reconciles; THEN touched-record embedding runs with bounded overlap (>1, <=4 in flight) and the persisted record order still follows the touched-id order.",
+          "type": "Acceptance Test",
+          "Input": "tests/mutation-embedding-concurrency.test.js",
+          "acceptanceCriteria": "tests/mutation-embedding-concurrency.test.js"
         }
       ]
     },
@@ -8826,6 +8848,13 @@
           "name": "AT-default-semantic-retrieval-02",
           "type": "Acceptance Test",
           "description": "GIVEN 语义检索的 4 条通道查询（向量/词法 × 普通/scoped）已改为在 Cypher 投影层显式只取元数据 allowlist（canonicalIdentity/channel/searchText/dimensions/provider/model/modelVersion/canonicalVersion/contentVersion/indexVersion），剔除 1536 维 vector 与重复大文本 content；WHEN 用假 Neo4j driver 捕获实际下发 cypher 并驱动 exhaustChannel/exhaustLexicalChannel；THEN 投影不含 vector/content（无 properties(node)、无 node.vector）、accepted (id,score) 序列在「带/不带 vector+content」两态下逐条一致、且 20000 条 ×1536 维下单窗 JSON 载荷 < N×1KB（无向量物化）。",
+          "Input": "tests/semantic-retrieval-vector-project.test.js",
+          "acceptanceCriteria": "tests/semantic-retrieval-vector-project.test.js"
+        },
+        {
+          "name": "AT semantic-exhaust-geometric-01",
+          "description": "GIVEN a channel with many candidates below the seed threshold (scan must run to exhaustion); WHEN exhaustChannel scans; THEN the window starts at 2 and grows geometrically, the accepted (id,score) set is unchanged, and total transferred candidates stay O(N) (no quadratic prefix re-read).",
+          "type": "Acceptance Test",
           "Input": "tests/semantic-retrieval-vector-project.test.js",
           "acceptanceCriteria": "tests/semantic-retrieval-vector-project.test.js"
         }
