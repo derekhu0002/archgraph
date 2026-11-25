@@ -9083,6 +9083,11 @@
           "name": "measured-breakdown-steady",
           "value": "2026-11-25-steady-vs-cold",
           "description": "2026-11-25 复核（同一 MCP 进程连续 3 次 updateElement，repo 新码，433 元素）：【开启 ontology 写入校验】wall 5.5–6.2s；分项：ontology 校验 2.68–2.94s、Neo4j 全量重建+verify 1.15–1.85s、语义生命周期 1.22–1.46s、qea 0.17s、apply/写 JSON ≤0.04s。【关闭 ARGO_VALIDATION_EXTENSIONS】wall 2.7–3.3s；校验 13–19ms，其余不变。⇒ 首次 6.7–6.9s 属冷启上界，稳态 ≈5.5s（开）/≈2.8s（关）。用户实测更快：其 MCP 进程很可能未加载 ARGO_VALIDATION_EXTENSIONS（该键来自 ~/.argo/.env，MCP 启动时载入；早于此配置启动的进程或不同宿主则不含）。之前 9.5–15.2s 为旧代码 host 侧 wall（含旧向量全读与驱动泄漏累积）。排序不变：ontology > Neo4j 全量重建 > 语义生命周期；增量投影排第二。"
+        },
+        {
+          "name": "commit",
+          "value": "f52c079",
+          "description": "design/KG/SystemArchitecture.json; archgraph.qea（登记稳态写入分项与 ontology 开关 A/B：measured-breakdown-steady）"
         }
       ],
       "description": "里程碑（2026-09-22，项目总管）：修复 ARGO MCP 常驻进程在大图谱下 V8 堆 OOM（~4GB，崩溃相位 retrieval:vector-window:*，WER RADAR_PRE_LEAK_64）。根因（已核证）：语义检索 4 条通道查询 `RETURN properties(node) AS record`（defaultSemanticRetrieval.js:92/99/106/113）把整条节点属性（含 1536 维 vector，及与 searchText 重复的大文本 content）物化进 JS；exhaustChannel 以 topK=offset+2 自扩张窗口，分配量 O(N^2)，最后一窗可达 ~N×1536 浮点，撑爆默认堆。修复：在 Cypher 投影层显式改为元数据 allowlist（canonicalIdentity/channel/searchText/dimensions/provider/model/modelVersion/canonicalVersion/contentVersion/indexVersion），剔除 vector+content；读链路从不消费二者（闭包仅用 seed.id，rerank 仅用 searchText），候选集/排序/分数/阈值/融合/rerank 逐字节不变；写入侧不动、不触发向量重灌。关键坑/决策：用户原选 denylist `node{.*, vector:null}`，但实测 Neo4j 映射投影 `.*` 不会让显式条目覆盖既有属性（vector 仍非空）→ 必须显式 map literal allowlist；已用实库验证（projectedKeys 无 vector、vector IS NULL=true）。范围：仅 4 条通道查询最小热修。明确 defer：① mutationEmbeddingVectorLifecycle.js:276 queryability 同根因投影；② productionSemanticNeo4jAdapter.js:79 readRecords 全量带 vector（单次分配最大，但 backfill 消费 vector，需拆接口）；③ 分窗早停（依赖 ANN 前缀单调性，须先证等价）；④ --max-old-space-size（内网 embedding 服务占内存，大概率不可用，仅兜底）。验收：新增 tests/semantic-retrieval-vector-project.test.js（AC-1..AC-4，含 20000×1536 单窗载荷 ~1MB，远 < N×1KB；投影未改则 driver 不剥离 vector 使测试转红）；45/45 目标回归通过、validateSystemArchitecture 通过。登记 AT-default-semantic-retrieval-02。commits fb60cae（工作）/1bbf369（登记）。",
