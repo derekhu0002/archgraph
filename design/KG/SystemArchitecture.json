@@ -2766,6 +2766,11 @@
         {
           "name": "deliveryStatus",
           "value": "delivered"
+        },
+        {
+          "name": "commit",
+          "value": "0ec10f2",
+          "description": "argo/scripts/neo4j-system-architecture-store.js; tests/neo4j-constraints.test.js（新增 Element/ArchitectureRelationship (graphKey,type) 复合索引）"
         }
       ],
       "description": "将 canonical 意图图谱 design/KG/SystemArchitecture.json 同步到 Neo4j 结构投影（ArchitectureGraph/Element/ArchitectureRelationship/View），并维护 .argo/temp/neo4j-system-architecture-sync-state.json 同步状态。通过内容指纹 canonicalDigest 检测 JSON 漂移，并在读取时自愈重同步，避免结构投影与 canonical 图谱分裂。源码：argo/scripts/neo4j-system-architecture-store.js",
@@ -4167,6 +4172,11 @@
         {
           "name": "deliveryStatus",
           "value": "delivered"
+        },
+        {
+          "name": "commit",
+          "value": "0ec10f2",
+          "description": "argo/scripts/graph-rag/mutationEmbeddingVectorLifecycle.js; argo/scripts/graph-rag/semantic-persistence/productionSemanticNeo4jAdapter.js; tests/semantic-coherence-metadata.test.js; tests/mutation-embedding-concurrency.test.js（写入路径 coherence/queryability 改元数据 allowlist + touched embed 限并发 ≤4）"
         }
       ],
       "testcases": [
@@ -8879,6 +8889,11 @@
         {
           "name": "deliveryStatus",
           "value": "delivered"
+        },
+        {
+          "name": "commit",
+          "value": "0ec10f2",
+          "description": "argo/scripts/graph-rag/defaultSemanticRetrieval.js; tests/semantic-retrieval-vector-project.test.js; argo/scripts/graph-rag/ARCHITECTURE.md（exhaust 窗口 2→翻倍几何增长，O(N) 传输，接受集合不变）"
         }
       ]
     },
