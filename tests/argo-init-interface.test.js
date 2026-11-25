@@ -103,6 +103,15 @@ test('AT argo-init: summary surfaces failures (blocking sections)', () => {
   assert.match(out, /neo4j: connect ECONNREFUSED/);
 });
 
+test('AT argo-init: CLI sets exitCode instead of process.exit so piped --json output is never truncated', () => {
+  const cli = fs.readFileSync(CLI, 'utf8');
+  // process.exit() right after an async stdout write can drop the buffered
+  // report when stdout is a pipe (the --json report was intermittently empty).
+  assert.equal(/process\.exit\(/.test(cli), false, 'CLI must not call process.exit() before stdout drains');
+  assert.match(cli, /process\.exitCode\s*=/, 'CLI must set process.exitCode');
+  assert.match(cli, /--json/, 'CLI must accept --json for the full report');
+});
+
 test('AT argo-init: full report stays available via --json (callers request it)', () => {
   // GIVEN the CLI default is now a summary
   const cli = fs.readFileSync(CLI, 'utf8');

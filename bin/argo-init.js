@@ -74,15 +74,18 @@ async function main() {
   const { renderInitSummary } = require(path.join(path.dirname(mcpPath), 'argoInitSummary.js'));
 
   const report = await mcp.initializeWorkspaceReport(workspaceRoot);
-  if (wantsFullJson()) {
-    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
-  } else {
-    process.stdout.write(renderInitSummary(report));
-  }
-  process.exit(report.status === 'ok' ? 0 : 1);
+  // Write (possibly large) output, then set the exit code and let the process
+  // exit naturally. Forcing an immediate exit right after an async stdout write
+  // can drop buffered output when stdout is a pipe (the --json report was
+  // intermittently empty for the larger default-schema report).
+  const output = wantsFullJson()
+    ? `${JSON.stringify(report, null, 2)}\n`
+    : renderInitSummary(report);
+  process.stdout.write(output);
+  process.exitCode = report.status === 'ok' ? 0 : 1;
 }
 
 main().catch((error) => {
   console.error('argo-init failed:', error && error.message ? error.message : error);
-  process.exit(1);
+  process.exitCode = 1;
 });

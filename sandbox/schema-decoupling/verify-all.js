@@ -130,7 +130,7 @@ function runInitCli(ws) {
   // init moved from an MCP tool to the `argo-init` CLI (functionally identical:
   // both run initializeWorkspaceReport). Init no longer counts as an MCP tool.
   const cli = path.join(WORK, 'bin', 'argo-init.js');
-  const result = spawnSync(process.execPath, [cli, '--workspace', ws], {
+  const result = spawnSync(process.execPath, [cli, '--workspace', ws, '--json'], {
     encoding: 'utf8',
     env: { ...process.env, ARGO_REPO_ROOT: ws, NODE_PATH },
     maxBuffer: 128 * 1024 * 1024,
@@ -336,7 +336,7 @@ async function main() {
   let baseEnv = { skipped: true };
 
   await record('setup: copy repo, install ~/.argo, prepare custom + default workspaces', () => {
-    mustRun('sh', ['-c', `rm -rf ${WORK} ${WS_DEFAULT} && mkdir -p ${WORK} && cd /repo && tar --exclude=argo/.env -cf - argo tests scripts design docs custom-schema install-argo.ps1 cordis.patch.yml package.json vendor | tar -xf - -C ${WORK}`]);
+    mustRun('sh', ['-c', `rm -rf ${WORK} ${WS_DEFAULT} && mkdir -p ${WORK} && cd /repo && tar --exclude=argo/.env -cf - argo bin tests scripts design docs custom-schema install-argo.ps1 cordis.patch.yml package.json vendor | tar -xf - -C ${WORK}`]);
     mustRun('sh', ['-c', `rm -rf ${ARGO} && mkdir -p ${ARGO} && cp -r ${WORK}/argo/. ${ARGO}/`]);
     mustRun('npm', ['install', '--no-audit', '--no-fund', '--no-save', path.join(WORK, 'vendor', 'neo4j-driver-6.2.0.tgz')], { cwd: ARGO });
     // default-schema workspace = bundled default template graph, no .argo/schema
@@ -415,9 +415,17 @@ async function main() {
   // (mismatched) graph and fails closed when the graph is missing.
   await record('custom schema without a graph fails closed (no packaged-graph copy)', async () => {
     mustRun('sh', ['-c', 'rm -rf /ws-nograph && mkdir -p /ws-nograph/.argo && cp -r /work/custom-schema/team-graph/.argo/schema /ws-nograph/.argo/schema']);
-    const b = await mcpSession([{ key: 'init', name: 'initializeWorkspace', arguments: { workspaceRoot: '/ws-nograph' } }], { ARGO_REPO_ROOT: '/ws-nograph', NODE_PATH }, { timeoutMs: 120000 });
-    const text = JSON.stringify(b.init);
-    if (!/No default graph for the custom schema/.test(text)) throw new Error(`expected fail-closed 'No default graph', got: ${text.slice(0, 500)}`);
+    // Init moved from an MCP tool to the `argo-init` CLI; drive the same CLI.
+    const cli = path.join(WORK, 'bin', 'argo-init.js');
+    const result = spawnSync(process.execPath, [cli, '--workspace', '/ws-nograph', '--json'], {
+      encoding: 'utf8',
+      env: { ...process.env, ARGO_REPO_ROOT: '/ws-nograph', NODE_PATH },
+      maxBuffer: 128 * 1024 * 1024,
+      timeout: 120000,
+    });
+    const text = `${result.stdout || ''}\n${result.stderr || ''}`;
+    if (!/No default graph for the custom schema/.test(text)) throw new Error(`expected fail-closed 'No default graph', got: ${text.slice(0, 800)}`);
+    if (result.status === 0) throw new Error('argo-init must exit non-zero when a custom schema has no graph');
     if (fs.existsSync('/ws-nograph/design/KG/SystemArchitecture.json')) throw new Error('the packaged graph must NOT be copied into a custom-schema workspace');
     return { failClosed: 'ok', packagedGraphCopied: false };
   });
