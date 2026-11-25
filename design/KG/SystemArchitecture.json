@@ -14279,6 +14279,11 @@
           "name": "commit",
           "value": "172fbc1",
           "description": "design/KG/SystemArchitecture.json; archgraph.qea（登记本发布里程碑）"
+        },
+        {
+          "name": "ontology-delta-finding",
+          "value": "2026-11-25-b-already-implemented",
+          "description": "复核『B 方案（按 touched delta 校验）能带来多少收益』：B **已实现且是 write 模式默认**（argo/scripts/ontology-projection/cli.js：--scope 默认 delta，用 ARGO_VALIDATION_TOUCHED_ELEMENTS/_RELATIONSHIPS 构子图）。实测：delta(1 元素) 2.69–3.00s；whole 4.23–4.50s；init(whole) 4.35s；node 空跑 59ms；python 空跑 125ms。⇒ 残留 ~2.7s 全是固定启动开销（Node+Python+pySHACL/owlready2/HermiT 加载与 bundle 物化），与图规模/delta 无关，B 已无额外收益。可选方向：①常驻 warm 校验进程（不重置模型；估 2.7s→~0.1–0.5s，需原型实测）②deterministic 引擎实测 76–83ms（省~2.6s，但非真 OWL/SHACL 推理，assurance 降级）③只在 init 校验（省 2.7s，失写时校验）④写后异步（移出关键路径，坏写入已落盘）。修正：先前推荐的 B 已到位，不是待做项。"
         }
       ],
       "description": "发布里程碑（2026-11-25，项目总管）：archgraph-argo@0.29.32 发布 + 全局安装（0.29.31→0.29.32）+ argo-deploy -SkipEnv 22/22（Windows 宿主）。\n【内容】①读：语义 exhaust 窗口 2→翻倍几何增长（O(N^2)→O(N)，接受集合/阈值/排序不变）；②写：coherence/queryability 改元数据 allowlist（不再 readRecords 全量向量、不再 properties(node)）；③Neo4j Element/ArchitectureRelationship (graphKey,type) 复合索引；④touched 记录 embedding 限并发 ≤4、保序；⑤诊断：ARGO_PHASE_TIMING=1 输出 .argo/temp/mcp-phase-timings.ndjson + 细粒度写入 phase；⑥修复：bin/argo-init.js 改用 process.exitCode（piped --json 间歇空输出）；e2e harness 补 bin/ 到 /work、init 传 --json、no-graph 改走 CLI。\n【验证】npm test 857/857（0 fail 0 skip）；npm run acceptance 10/10（default+custom 两种 schema、语义与非语义检索、18 工具）；validateSystemArchitecture passed。发布 shasum 5b619083…；registry 约 90s 后可见；部署后核验 ~/.argo 四处新码与全局 bin exitCode 均 OK。\n【写入分项（433 元素，repo 新码，稳态）】ontology 写时校验 2.68–2.94s（ARGO_VALIDATION_EXTENSIONS 来自 ~/.argo/.env，每次写 spawn 一个 CLI）；Neo4j 全量重建+verify 1.15–1.85s；语义生命周期 1.22–1.46s；qea 约 0.17s。关闭 ontology → wall 2.7–3.3s（开启时 5.5s）。⇒ 下一步优先级：ontology 写时校验（需人类裁决 a/b/c）> 增量投影 > 生命周期复用。\n【待办】宿主重启（opencode/VS Code/Cursor/Codex/OpenClaw/Doubao）后新 MCP 进程才加载 0.29.32。\n【经验】argo-init 在异步 stdout 写后立即退出会丢掉缓冲输出（管道下间歇空 --json）；init 从 MCP 工具迁为 CLI 后 e2e harness 未同步（/work 缺 bin、仍调 initializeWorkspace MCP 工具）。",
