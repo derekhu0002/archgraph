@@ -14460,6 +14460,11 @@
         {
           "name": "deployment",
           "value": "Windows host + WSL ocpc; npm i -g 0.29.34; argo-deploy -SkipEnv 22/22 both; fix markers verified on both; shasum 817fa176"
+        },
+        {
+          "name": "lastVerifiedAt",
+          "value": "2026-11-26",
+          "description": "openCode 重启后双端验证已部署 0.29.34：Windows runner 超时 820ms 拒绝+可重试、持锁下自检 114ms 返回不挂起；WSL(ocpc) runner 超时 808ms、自检 66ms；全部 PASS；当前 live MCP(Windows) memory_search 正常返回 hits、无 -32001。"
         }
       ]
     }
