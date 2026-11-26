@@ -14611,6 +14611,11 @@
         {
           "name": "deployment",
           "value": "Windows + WSL ocpc; npm i -g 0.29.36; argo-deploy -SkipEnv 22/22 both; config+const 30; effectiveWorkspaceCap=30 both; shasum e23f310d"
+        },
+        {
+          "name": "lastVerifiedAt",
+          "value": "2026-11-26",
+          "description": "重启后双端验证通过：①Windows live MCP（已重启 opencode）用临时工作区 preview：20 元素视图 status=passed、errors=[]；31 元素视图 status=failed，唯一错误 'views top must contain at most 30 elements; found 31' → 证实运行进程按 30 执行。②Windows + WSL 已部署模块边界测试（verify-view-cap.js）：resolvedCap=30，30 允许 / 31 拒绝。③WSL effectiveWorkspaceCap=30（loadSchemaBundleAndOntology）。上限为配置驱动（运行时读 schema-bundle.config.json，缓存随文件变更失效），故 WSL 无需强重启已生效。"
         }
       ],
       "description": "发布里程碑（2026-11-26，项目总管）：archgraph-argo@0.29.36 发布 + Windows/WSL(ocpc) 双端部署。\n【内容】应人类伙伴要求，将框架默认的『每视图元素上限』由 15 提升到 30：argo/schema/schema-bundle.config.json 的 invariants.maxElementsPerView 15->30；argo/scripts/schema-bundle.js 的 DEFAULT_MAX_ELEMENTS_PER_VIEW 15->30（无 config 时的回退默认）；仍可由任一 schema bundle 覆盖（数据驱动，非硬编码）。同步测试：overseer-ltm-layering（1..30）、schema-bundle 用例注释；docs/schema-bundle-decoupling.md 默认值说明。\n【验证】npm test 863/863（0 fail 0 skip）；validate passed；发布 shasum e23f310de671f9154b161dd96c752895ef9a3328，registry 约 220s 可见；Windows 与 WSL 均 argo-deploy -SkipEnv 22/22；两端核验：全局版本 0.29.36、~/.argo/schema/schema-bundle.config.json maxElementsPerView=30、~/.argo/scripts/schema-bundle.js DEFAULT_MAX_ELEMENTS_PER_VIEW=30、loadSchemaBundleAndOntology(本仓库) 的 effectiveWorkspaceCap=30。\n【待办】人类伙伴重启后，我将验证 live MCP 已加载新上限（每视图可放 16..30 个元素）。",
