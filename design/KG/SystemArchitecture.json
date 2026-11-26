@@ -14472,6 +14472,23 @@
           "description": "issue #19 已由人类伙伴确认修复并关闭（2026-11-26）；关闭时附根因/修复/0.29.34 验证说明。"
         }
       ]
+    },
+    {
+      "attributes": [
+        {
+          "name": "status",
+          "value": "analysis-delivered-awaiting-human-decision"
+        },
+        {
+          "name": "tier",
+          "value": "Tier 1 (analysis, no change)"
+        }
+      ],
+      "description": "评估（2026-11-26，项目总管，人类伙伴问『把本地 MCP 搬到云侧、客户端只接 URL』的可行性与最佳方案；纯分析，无代码/图结构变更）。\n【前提纠正】①已有远端：graph-mcp（https://argo.derekworkspacev5.com/mcp，默认写入部署包）＋联邦中心（registry-broker：register/discover/authorize/read，deny-by-default）＋镜像宿主（mirror_sync，真 Neo4j+embedding），但只是『图谱资产库 + 联邦读』，不是完整 19+ 工具面。②本地真正重依赖=Node(必需)＋Neo4j(语义/Cypher 需要)＋embedding(默认可配)＋repo 内 canonical JSON＋.qea；部署门槛主体是 Neo4j+embedding，不是 MCP 进程本身。③仓库/图中无 'Flux' 组件，需人类确认所指。\n【结论（分能力）】只读+语义检索上云=完全可行且已有大半；写入上云=可行但属架构变更（canonical 现为『repo 内被 git 版本化的文件』，云写它需二选一：云侧托管图谱存储脱离 repo，或云侧持有每租户 repo 写权限——多租户 git 工作树/并发/沙箱）；『只接一个 URL 就完事』仅对 MCP 传输成立，skills/rules/agents/AGENTS.md 仍需落本地宿主，repo 与 commit 追溯仍是契约（除非转托管知识库模型）；多租户 SaaS=大工程（认证/隔离/密钥/审计/备份/常驻 Neo4j+embedding 成本）。\n【推荐方案：一份代码两种部署模式，云化为部署/传输层，不写进 argo/** 核心】P1 托管只读+语义 MCP（每 workspace 一实例/库，客户端 url+token，吃掉约 80% 部署摩擦，复用镜像引擎与联邦鉴权骨架）；P2 托管写入且以 GitOps 持久化（服务成为 canonical owner，每次变更落 git 提交，把既有『commit+登记 commit id』契约平移到云侧，同时可导出回 repo；写权限从 FS 路径改为租户+workspace+token scope）；P3 保留本地/边缘模式供企业/离线（私有 repo、.qea、自建 embedding），与云共用同一 server。可选即时减阻：托管 Neo4j(Aura)/容器化一键 compose。\n【待人类裁决】Q1 canonical 图『跟 repo 走(git-native，现状)』还是『云侧托管(repo-independent 知识库)』——决定 P2 形态与能否只给 URL；Q2 目标客户=个人/小团队 vs 多租户 SaaS；Q3 数据主权/合规（架构图为敏感资产）；另需确认 'Flux' 具体指代。\n【关键证据】README Install/Dependencies（Node 唯一必需，Neo4j/embedding 决定语义能力）；docs/external-graph-query.md（联邦读 deny-by-default）；里程碑 graph-mcp 部署/联邦中心；workspace-write-guard（写权限=本地 FS 路径+sessionWorkspaceRoot 信任，需换租户身份）；graph-write-lock（整文件读-改-写，云侧需真实并发/存储层）；docs/tablet-archgraph-app-insight.md（已有『瘦客户端+Hub 远程前端』同向结论）。",
+      "id": "overseer-eval-mcp-cloud-hosting-001",
+      "name": "评估：ARGO MCP 云化可行性（托管只读 / 写入 GitOps / 多租户）",
+      "parent": "project-overseer-001",
+      "type": "Business Object"
     }
   ],
   "relationships": [
@@ -18709,7 +18726,8 @@
         "overseer-principle-index-001",
         "overseer-milestone-graph-write-lock-001",
         "overseer-mem-issue17-argo-init-entry-001",
-        "overseer-mem-capture-session-scope-001"
+        "overseer-mem-capture-session-scope-001",
+        "overseer-eval-mcp-cloud-hosting-001"
       ],
       "included_relationships": []
     },
