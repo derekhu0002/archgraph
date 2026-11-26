@@ -14583,6 +14583,40 @@
       "id": "overseer-argo-0-29-35-release-001",
       "name": "里程碑：发布 archgraph-argo@0.29.35（issue #20：关系端点不剪裁 + remove-only 只 tombstone 缺失对象）",
       "type": "Business Object"
+    },
+    {
+      "attributes": [
+        {
+          "name": "release",
+          "value": "archgraph-argo@0.29.36"
+        },
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "COMPLETED"
+        },
+        {
+          "name": "commit",
+          "value": "9061a03",
+          "description": "argo/schema/schema-bundle.config.json; argo/scripts/schema-bundle.js; tests/overseer-ltm-layering.test.js; tests/schema-bundle.test.js; docs/schema-bundle-decoupling.md（默认 maxElementsPerView 15 -> 30）"
+        },
+        {
+          "name": "commit",
+          "value": "93c5ba5",
+          "description": "package.json（release archgraph-argo@0.29.36 bump）"
+        },
+        {
+          "name": "deployment",
+          "value": "Windows + WSL ocpc; npm i -g 0.29.36; argo-deploy -SkipEnv 22/22 both; config+const 30; effectiveWorkspaceCap=30 both; shasum e23f310d"
+        }
+      ],
+      "description": "发布里程碑（2026-11-26，项目总管）：archgraph-argo@0.29.36 发布 + Windows/WSL(ocpc) 双端部署。\n【内容】应人类伙伴要求，将框架默认的『每视图元素上限』由 15 提升到 30：argo/schema/schema-bundle.config.json 的 invariants.maxElementsPerView 15->30；argo/scripts/schema-bundle.js 的 DEFAULT_MAX_ELEMENTS_PER_VIEW 15->30（无 config 时的回退默认）；仍可由任一 schema bundle 覆盖（数据驱动，非硬编码）。同步测试：overseer-ltm-layering（1..30）、schema-bundle 用例注释；docs/schema-bundle-decoupling.md 默认值说明。\n【验证】npm test 863/863（0 fail 0 skip）；validate passed；发布 shasum e23f310de671f9154b161dd96c752895ef9a3328，registry 约 220s 可见；Windows 与 WSL 均 argo-deploy -SkipEnv 22/22；两端核验：全局版本 0.29.36、~/.argo/schema/schema-bundle.config.json maxElementsPerView=30、~/.argo/scripts/schema-bundle.js DEFAULT_MAX_ELEMENTS_PER_VIEW=30、loadSchemaBundleAndOntology(本仓库) 的 effectiveWorkspaceCap=30。\n【待办】人类伙伴重启后，我将验证 live MCP 已加载新上限（每视图可放 16..30 个元素）。",
+      "id": "overseer-argo-0-29-36-release-001",
+      "name": "里程碑：发布 archgraph-argo@0.29.36（每视图元素上限 15 -> 30；Windows/WSL 双端部署）",
+      "type": "Business Object"
     }
   ],
   "relationships": [
@@ -18800,7 +18834,8 @@
         "overseer-argo-0-29-32-release-001",
         "overseer-argo-0-29-33-release-001",
         "overseer-argo-0-29-34-release-001",
-        "overseer-argo-0-29-35-release-001"
+        "overseer-argo-0-29-35-release-001",
+        "overseer-argo-0-29-36-release-001"
       ],
       "included_relationships": []
     },
