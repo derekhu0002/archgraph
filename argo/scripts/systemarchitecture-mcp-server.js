@@ -2104,8 +2104,6 @@ function applyMutations(document, mutations, options = {}) {
         throw new Error(`Relationship '${mutation.id}' does not exist`);
       }
       requirePatchDoesNotChangeRelationshipIdentityOrType(mutation.id, mutation.patch);
-      const oldSourceId = relationship.source_id;
-      const oldTargetId = relationship.target_id;
       const relationshipPatch = clone(mutation.patch);
       if (Array.isArray(relationshipPatch.attributes)) {
         // G1: merge relationship attributes by name (unmentioned preserved).
@@ -2123,15 +2121,11 @@ function applyMutations(document, mutations, options = {}) {
           relationship.source_id,
           relationship.target_id,
         ]);
-        for (const oldEndpointId of [oldSourceId, oldTargetId]) {
-          if (oldEndpointId === relationship.source_id || oldEndpointId === relationship.target_id) {
-            continue;
-          }
-          if (isElementUsedByRelationship(nextDocument, view, oldEndpointId, relationship.id)) {
-            continue;
-          }
-          view.included_elements = removeEntries(view.included_elements || [], [oldEndpointId]);
-        }
+        // Endpoints must be present when the relationship is included (graph
+        // invariant). We only ADD endpoints here; editing a relationship never
+        // drops element membership -- an element's view membership is independent,
+        // so pruning here could wrongly exclude an explicit member (or the
+        // element's only view).
       }
       touchedRelationshipIds.add(relationship.id);
       mutationSummaries.push({ type: mutation.type, id: relationship.id });
@@ -2148,13 +2142,11 @@ function applyMutations(document, mutations, options = {}) {
         ? nextDocument.views
         : requireViewScope(nextDocument.views, mutation.view_ids, 'mutation.view_ids');
       for (const view of scopedViews) {
+        // Removing a relationship only removes it from the view; endpoint element
+        // membership is independent and MUST NOT be pruned. Pruning could drop an
+        // explicit view member, or an element's only view, breaking the invariant
+        // "every element is included in at least one view".
         view.included_relationships = removeEntries(view.included_relationships || [], [mutation.id]);
-        for (const endpointId of [relationship.source_id, relationship.target_id]) {
-          if (isElementUsedByRelationship(nextDocument, view, endpointId, mutation.id)) {
-            continue;
-          }
-          view.included_elements = removeEntries(view.included_elements || [], [endpointId]);
-        }
         touchedViewIds.add(view.view_id);
       }
       const stillIncludedInView = nextDocument.views.some(view => (
@@ -2471,21 +2463,6 @@ function collectChildViewIds(document, elementId) {
     }
   }
   return Array.from(viewIds);
-}
-
-// Whether any relationship in the view (other than exceptRelationshipId) still
-// references elementId as one of its endpoints.
-function isElementUsedByRelationship(document, view, elementId, exceptRelationshipId) {
-  for (const relationshipId of view.included_relationships || []) {
-    if (relationshipId === exceptRelationshipId) {
-      continue;
-    }
-    const relationship = findById(document.relationships, relationshipId);
-    if (relationship && (relationship.source_id === elementId || relationship.target_id === elementId)) {
-      return true;
-    }
-  }
-  return false;
 }
 
 function addUnique(existing, additions) {

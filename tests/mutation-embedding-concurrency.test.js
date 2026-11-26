@@ -26,7 +26,7 @@ function delay(ms) {
 }
 
 function createDependencies() {
-  const state = { inFlight: 0, maxInFlight: 0, embeddings: [] };
+  const state = { inFlight: 0, maxInFlight: 0, embeddings: [], deletedTombstones: [] };
   const dependencies = {
     state,
     readiness: {
@@ -49,7 +49,10 @@ function createDependencies() {
     },
     projectionStore: {
       async upsertRecords(records) { state.upserted = records; return { count: records.length }; },
-      async deleteTombstones() { return { count: 0 }; },
+      async deleteTombstones(tombstones) {
+        state.deletedTombstones.push(...tombstones.map(tombstone => tombstone.canonicalIdentity));
+        return { count: tombstones.length };
+      },
     },
     queryability: {
       async verifyTouched() { return true; },
@@ -102,4 +105,43 @@ test('AT mutation-embedding-concurrency-01: touched records embed with bounded p
   assert.ok(dependencies.state.maxInFlight > 1, `expected overlapping embeds, saw max in-flight ${dependencies.state.maxInFlight}`);
   // AND the concurrency stayed bounded (no unbounded fan-out)
   assert.ok(dependencies.state.maxInFlight <= 4, `concurrency must stay bounded, saw ${dependencies.state.maxInFlight}`);
+});
+
+test('AT mutation-embedding-removeonly-01: a remove-only batch tombstones only removed objects, never surviving ones', async () => {
+  // GIVEN a remove-only batch (removeRelationship) that touches a still-existing
+  // element and view, plus a relationship that is actually gone
+  const dependencies = createDependencies();
+  const canonicalWrite = {
+    written: true,
+    document: {
+      name: 'remove-only-graph',
+      elements: [{ id: 'survivor', name: 'Survivor', type: 'Business Object' }],
+      relationships: [],
+      views: [{ view_id: 'v1', view_name: 'SystemArchitecture', included_elements: ['survivor'], included_relationships: [] }],
+    },
+    touchedElementIds: ['survivor'],
+    touchedRelationshipIds: ['goneRel'],
+    touchedViewIds: ['v1'],
+    mutations: [{ type: 'removeRelationship', id: 'goneRel' }],
+  };
+
+  // WHEN the persistent lifecycle reconciles it
+  const result = await withPersistentMutationEmbeddingLifecycleTestComposition(dependencies, async () => {
+    const lifecycle = createPersistentMutationEmbeddingLifecycle();
+    return lifecycle.reconcile({
+      canonicalWrite,
+      preview: false,
+      gates: { ARGO_LIVE_PROVIDER_E2E: '1', ARGO_W31_LIVE_MUTATION_VECTOR_E2E: '1' },
+    });
+  });
+
+  // THEN only the genuinely-removed relationship is tombstoned...
+  assert.equal(result.state, 'Aligned');
+  assert.deepEqual(
+    dependencies.state.deletedTombstones,
+    ['ArchitectureRelationship:goneRel'],
+    'surviving element/view must NOT have their semantic vectors tombstoned',
+  );
+  // ...and surviving objects in a remove-only batch are left as-is (no re-embed)
+  assert.equal(dependencies.state.upserted, undefined, 'remove-only batch must not re-embed surviving objects');
 });

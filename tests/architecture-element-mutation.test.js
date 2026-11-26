@@ -94,16 +94,16 @@ test('removeElement: removes an element with no sub-views', () => {
   assert.equal(elementById(document, 'c'), undefined);
 });
 
-test('updateRelationship: endpoint change removes the stale old endpoint', () => {
-  // GIVEN a view whose only membership of "b" is via relationship r1
+test('updateRelationship: adds the new endpoint and keeps the old one (membership is independent)', () => {
+  // GIVEN a view where "b" is an endpoint of r1
   // WHEN r1's target changes from b to c
-  // THEN "c" is added and "b" is cleaned from included_elements
+  // THEN "c" is added, and "b" is NOT dropped (relationship edits never remove element membership)
   const document = applyMutations(baseDocument(), [
     { type: 'updateRelationship', id: 'r1', patch: { target_id: 'c', target_name: 'C', statement: 'A --(Flow)--> C' } },
   ]).document;
 
   const view = viewById(document, 'top');
-  assert.deepEqual(view.included_elements.sort(), ['a', 'c', 'parent']);
+  assert.deepEqual(view.included_elements.slice().sort(), ['a', 'b', 'c', 'parent']);
 });
 
 test('updateRelationship: keeps an old endpoint still used by another relationship', () => {
@@ -123,18 +123,24 @@ test('updateRelationship: keeps an old endpoint still used by another relationsh
   assert.ok(view.included_elements.includes('c'), 'c must be added');
 });
 
-test('removeRelationship: clears endpoints no longer used by any relationship', () => {
-  // GIVEN "a" and "b" are in the view only via r1
+test('removeRelationship: keeps endpoint elements (membership is independent, never orphans)', () => {
+  // GIVEN "b" belongs to the top view ONLY, and only via r1
   // WHEN r1 is removed
-  // THEN both endpoints are cleaned from included_elements
+  // THEN the relationship is gone, but its endpoint elements stay in the view
+  //      (they must not become orphaned / excluded from every view)
   const document = applyMutations(baseDocument(), [{ type: 'removeRelationship', id: 'r1' }]).document;
 
   const view = viewById(document, 'top');
-  assert.deepEqual(view.included_elements, ['parent']);
+  assert.deepEqual(view.included_elements.slice().sort(), ['a', 'b', 'parent']);
   assert.deepEqual(view.included_relationships, []);
+  // AND the former endpoints still belong to at least one view (never orphaned)
+  const includedInSomeView = new Set(document.views.flatMap(v => v.included_elements || []));
+  for (const endpointId of ['a', 'b']) {
+    assert.ok(includedInSomeView.has(endpointId), `endpoint '${endpointId}' must remain in at least one view`);
+  }
 });
 
-test('removeRelationship: keeps an endpoint still used by another relationship', () => {
+test('removeRelationship: keeps every endpoint element regardless of remaining relationships', () => {
   // GIVEN "b" is shared by r1 (a->b) and r2 (c->b)
   const graph = baseDocument();
   graph.relationships.push({ id: 'r2', statement: 'C --(Flow)--> B', name: 'Flow', type: 'Flow', source_id: 'c', target_id: 'b', source_name: 'C', target_name: 'B' });
@@ -144,9 +150,9 @@ test('removeRelationship: keeps an endpoint still used by another relationship',
   // WHEN r1 is removed
   const document = applyMutations(graph, [{ type: 'removeRelationship', id: 'r1' }]).document;
 
-  // THEN "a" is removed (only used by r1), but "b" remains (used by r2)
+  // THEN both "a" and "b" remain members (relationship edits never prune elements)
   const view = viewById(document, 'top');
-  assert.ok(!view.included_elements.includes('a'), 'a must be cleaned');
+  assert.ok(view.included_elements.includes('a'), 'a must remain');
   assert.ok(view.included_elements.includes('b'), 'b must remain');
   assert.deepEqual(view.included_relationships, ['r2']);
 });

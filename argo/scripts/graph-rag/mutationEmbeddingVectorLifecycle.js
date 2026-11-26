@@ -582,7 +582,11 @@ function buildPersistentWork(canonicalWrite, configuration, versions) {
         ...versions,
         ...profile,
       };
-      if (content && !removeOnly) {
+      if (!content) {
+        // Object no longer exists in the canonical graph -> tombstone its vector.
+        tombstones.push(Object.freeze(base));
+      } else if (!removeOnly) {
+        // Surviving object in a normal batch -> re-embed/upsert.
         upserts.push(Object.freeze({
           ...base,
           contentVersion: `content:${fingerprint(content)}`,
@@ -590,9 +594,9 @@ function buildPersistentWork(canonicalWrite, configuration, versions) {
           content,
           searchText: content,
         }));
-      } else {
-        tombstones.push(Object.freeze(base));
       }
+      // Surviving object in a remove-only batch: leave its existing vector as-is
+      // (do NOT re-embed, and NEVER tombstone a still-existing object).
     }
   }
   return Object.freeze({
