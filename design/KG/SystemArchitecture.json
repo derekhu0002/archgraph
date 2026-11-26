@@ -14494,6 +14494,52 @@
       "name": "评估：ARGO MCP 云化可行性（托管只读 / 写入 GitOps / 多租户）",
       "parent": "project-overseer-001",
       "type": "Business Object"
+    },
+    {
+      "id": "overseer-fix-relationship-edit-membership-and-tombstone-001",
+      "name": "修复：删关系误删视图成员 + remove-only 误 tombstone（issue #20）",
+      "type": "Business Object",
+      "description": "修复（2026-11-26，项目总管，issue #20）：两个由“单独删一条关系”触发的缺陷。\n【Bug1 端点成员被误删】systemarchitecture-mcp-server.js 旧代码在 removeRelationship/updateRelationship 后用 isElementUsedByRelationship 把“不再被本视图其它关系引用的端点”从 included_elements 删除——未区分“显式成员”与“仅因关系端点隐式存在”，且可能删成某元素不属于任何视图，触发 graph-semantics.js:173–177 'elements X must be included in at least one view'。采用修复方案 B：关系增删/修改只 ADD 端点、绝不 REMOVE 元素成员（成员身份独立于关系）；删除 isElementUsedByRelationship。改后即使仅存于该视图的端点也不会孤儿化。\n【Bug2 remove-only 误 tombstone】graph-rag/mutationEmbeddingVectorLifecycle.js buildPersistentWork 旧逻辑以“整批 remove-only”决定 tombstone，导致仍存在对象（如被触视图/仍存在的关系）也被 tombstone → 语义向量丢失 → readiness Stale / GLOBAL_COHERENCE_FAILED。修复：仅当对象已不存在(content 为空)才 tombstone；remove-only 批次中仍存在对象保留现有向量（不重嵌、不删）。\n【验证】新/改测试：architecture-element-mutation.test.js（updateRelationship 保留旧端点；removeRelationship 保留全部端点且不孤儿）；mutation-embedding-concurrency.test.js 新增 AT mutation-embedding-removeonly-01（remove-only 只 tombstone 已删关系，存活对象不 tombstone 不重嵌）；npm test 863/863（0 fail 0 skip）。\n【附带 drift】另一会话提交 56f8cde/b571c6a 向 overseer-rules-001 新增 overseer-eval-mcp-cloud-hosting-001，未同步 exact-membership 测试；已同步 overseer-ltm-layering 期望（commit 08601e9）。",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "COMPLETED"
+        },
+        {
+          "name": "issue",
+          "value": "20"
+        },
+        {
+          "name": "commit",
+          "value": "3ee8cbc",
+          "description": "argo/scripts/systemarchitecture-mcp-server.js（关系编辑不再剪元素成员）; argo/scripts/graph-rag/mutationEmbeddingVectorLifecycle.js（仅缺失对象 tombstone）; tests/architecture-element-mutation.test.js; tests/mutation-embedding-concurrency.test.js"
+        },
+        {
+          "name": "commit",
+          "value": "08601e9",
+          "description": "tests/overseer-ltm-layering.test.js（同步外部新增的 overseer-eval-mcp-cloud-hosting-001 成员）"
+        }
+      ],
+      "testcases": [
+        {
+          "name": "AT-rel-membership-independent",
+          "type": "Acceptance Test",
+          "Input": "tests/architecture-element-mutation.test.js",
+          "acceptanceCriteria": "tests/architecture-element-mutation.test.js",
+          "description": "GIVEN 某元素仅为视图端点且仅属于该视图；WHEN updateRelationship 换端点 / removeRelationship 删关系；THEN 只新增所需端点、旧端点保留，端点不孤儿化，不产生 'must be included in at least one view'。"
+        },
+        {
+          "name": "AT mutation-embedding-removeonly-01",
+          "type": "Acceptance Test",
+          "Input": "tests/mutation-embedding-concurrency.test.js",
+          "acceptanceCriteria": "tests/mutation-embedding-concurrency.test.js",
+          "description": "GIVEN remove-only 批次同时触及仍存在的元素/视图与已删除的关系；WHEN 语义投影生命周期 reconcile；THEN 仅已删除关系被 tombstone，仍存在对象的向量不 tombstone 也不重嵌。"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -18908,7 +18954,8 @@
         "overseer-lesson-argo-mcp-crash-diagnosis-001",
         "overseer-lesson-env-mail-acl-001",
         "ecs-tailscale-100-64-10-100-100-x",
-        "overseer-lesson-semantic-alignment-reentrant-deadlock-001"
+        "overseer-lesson-semantic-alignment-reentrant-deadlock-001",
+        "overseer-fix-relationship-edit-membership-and-tombstone-001"
       ],
       "included_relationships": []
     },
