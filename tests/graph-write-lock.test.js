@@ -302,6 +302,65 @@ test('AT-graph-write-lock-04: every mutating MCP tool routes through the lock he
   assert.doesNotMatch(previewBlock, /runMutationCall\(/, 'preview must stay lock-free');
 });
 
+// Resolve a PID that is guaranteed dead (a child that has already exited).
+function deadProcessPid() {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['-e', 'process.exit(0)'], { stdio: 'ignore' });
+    const pid = child.pid;
+    child.on('exit', () => resolve(pid));
+    child.on('error', reject);
+  });
+}
+
+// AT-graph-write-lock-06
+test('AT-graph-write-lock-06: a lock left by a dead owner is reclaimed immediately (no staleMs wait)', async () => {
+  const { workspaceRoot, graphPath } = makeWorkspace();
+  try {
+    // GIVEN a lock file whose owner process is already dead, but whose mtime is FRESH
+    //       (so wall-clock staleness alone would keep blocking for up to staleMs)
+    const deadPid = await deadProcessPid();
+    fs.writeFileSync(graphWriteLockPath(graphPath), String(deadPid), 'utf8');
+    const startedAt = Date.now();
+    // WHEN another writer acquires the lock with a 1-hour stale window
+    const result = await withGraphWriteLock(graphPath, async () => 'reclaimed', {
+      waitMs: 8000,
+      staleMs: 60 * 60 * 1000,
+    });
+    const waitedMs = Date.now() - startedAt;
+    // THEN the dead owner's lock is reclaimed immediately (PID liveness, not wall clock),
+    //      well before staleMs and well before waitMs
+    assert.equal(result, 'reclaimed', 'a dead owner must not block the lock');
+    assert.ok(waitedMs < 4000, `dead-owner reclaim must be immediate, took ${waitedMs}ms (staleMs=1h)`);
+    assert.equal(fs.existsSync(graphWriteLockPath(graphPath)), false, 'the lock must be released after the action');
+  } finally {
+    fs.rmSync(workspaceRoot, { recursive: true, force: true });
+  }
+});
+
+// AT-graph-write-lock-07
+test('AT-graph-write-lock-07: a live holder past staleMs keeps the lock via heartbeat (not stolen)', async () => {
+  const { workspaceRoot, graphPath } = makeWorkspace();
+  const staleMs = 400;
+  try {
+    // GIVEN a live holder whose hold outlives staleMs
+    const observed = await withGraphWriteLock(graphPath, async () => {
+      const lockPath = graphWriteLockPath(graphPath);
+      const initialAge = Date.now() - fs.statSync(lockPath).mtimeMs;
+      // WHEN the hold has already run longer than staleMs
+      await new Promise((resolve) => setTimeout(resolve, staleMs + 400));
+      const ageAfterHold = Date.now() - fs.statSync(lockPath).mtimeMs;
+      return { initialAge, ageAfterHold };
+    }, { waitMs: 5000, staleMs });
+    // THEN the mtime heartbeat keeps the lock fresh while held (without a heartbeat the
+    //      age would be ~staleMs+400ms, i.e. it would be wrongly considered stale/stolen)
+    assert.ok(observed.initialAge < staleMs, `fresh lock age ${observed.initialAge}ms must be < staleMs ${staleMs}ms`);
+    assert.ok(observed.ageAfterHold < staleMs, `heartbeat must refresh mtime while holding; age=${observed.ageAfterHold}ms, staleMs=${staleMs}ms`);
+    assert.equal(fs.existsSync(graphWriteLockPath(graphPath)), false, 'the lock must be released after the action');
+  } finally {
+    fs.rmSync(workspaceRoot, { recursive: true, force: true });
+  }
+});
+
 // AT-graph-write-lock-05
 test('AT-graph-write-lock-05: the lock file is <graph>.lock and a stale holder is stolen', async () => {
   // GIVEN the shared lock convention (the EA web service locks <graph>.lock too)
