@@ -14527,6 +14527,11 @@
           "name": "decision",
           "value": "keep-option-B-never-prune-endpoints",
           "description": "人类伙伴裁决（2026-11-26）：保持方案 B（关系增/删/改只 ADD 端点、绝不 REMOVE 元素成员），接受 02df6fa 原『删关系后自动清理隐式端点、保持 .qea/EA 图整洁』能力在删关系时不再生效（视图可能残留孤立元素框、占用成员上限）。理由：人类伙伴当前基本不用 EA，该整洁/图保真场景已退化；B 改动最小且绝不再误删显式成员或制造孤儿元素。被否：A（安全裁剪：仅当端点仍属其它视图时裁，仍会丢本视图显式成员身份）、溯源方案（记录 implicit endpoint provenance，最正确但需模型字段+迁移+.qea 兼容，改动大）。警示：将来若重新重视 EA 图整洁，应评估 A 或溯源，不要回退到旧的 isElementUsedByRelationship 剪裁，否则会重现 issue #20。"
+        },
+        {
+          "name": "commit",
+          "value": "1cb6583",
+          "description": "argo/scripts/graph-rag/mutationEmbeddingVectorLifecycle.js（remove-only 也对仍存在 touched 对象 upsert 刷新 canonicalVersion，仅缺失对象 tombstone）; tests/mutation-embedding-concurrency.test.js（AT removeonly-aligned-01 + 更新 removeonly-01）"
         }
       ],
       "testcases": [
@@ -14538,11 +14543,18 @@
           "description": "GIVEN 某元素仅为视图端点且仅属于该视图；WHEN updateRelationship 换端点 / removeRelationship 删关系；THEN 只新增所需端点、旧端点保留，端点不孤儿化，不产生 'must be included in at least one view'。"
         },
         {
-          "name": "AT mutation-embedding-removeonly-01",
-          "type": "Acceptance Test",
           "Input": "tests/mutation-embedding-concurrency.test.js",
           "acceptanceCriteria": "tests/mutation-embedding-concurrency.test.js",
-          "description": "GIVEN remove-only 批次同时触及仍存在的元素/视图与已删除的关系；WHEN 语义投影生命周期 reconcile；THEN 仅已删除关系被 tombstone，仍存在对象的向量不 tombstone 也不重嵌。"
+          "description": "GIVEN remove-only 批次同时触及仍存在元素/视图与已删除关系；WHEN 语义投影 reconcile；THEN 仅已删关系被 tombstone，仍存在对象不 tombstone 且被 upsert 刷新 canonicalVersion。",
+          "name": "AT mutation-embedding-removeonly-01",
+          "type": "Acceptance Test"
+        },
+        {
+          "Input": "tests/mutation-embedding-concurrency.test.js",
+          "acceptanceCriteria": "tests/mutation-embedding-concurrency.test.js",
+          "description": "GIVEN 旧版本(c1)存活记录 + 一个被删关系；WHEN remove-only 写入 reconcile；THEN 立即返回 Aligned（真实 isIncrementalProjectionGloballyCoherent 通过），不需等后续语义检索/自动对齐才恢复。",
+          "name": "AT mutation-embedding-removeonly-aligned-01",
+          "type": "Acceptance Test"
         }
       ]
     },
