@@ -14646,6 +14646,49 @@
       "id": "overseer-argo-0-29-36-release-001",
       "name": "里程碑：发布 archgraph-argo@0.29.36（每视图元素上限 15 -> 30；Windows/WSL 双端部署）",
       "type": "Business Object"
+    },
+    {
+      "attributes": [
+        {
+          "name": "release",
+          "value": "archgraph-argo@0.29.37"
+        },
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "COMPLETED"
+        },
+        {
+          "name": "issue",
+          "value": "20"
+        },
+        {
+          "name": "commit",
+          "value": "1cb6583",
+          "description": "argo/scripts/graph-rag/mutationEmbeddingVectorLifecycle.js（remove-only 也对仍存在 touched 对象 upsert 刷新 canonicalVersion）; tests/mutation-embedding-concurrency.test.js（AT removeonly-aligned-01）"
+        },
+        {
+          "name": "commit",
+          "value": "eedecd0",
+          "description": "argo/scripts/graph-rag/mutationEmbeddingVectorLifecycle.js（coherence 只要求文档实际存在的通道齐全，修零关系边缘）; tests/semantic-coherence-metadata.test.js（AT-04）"
+        },
+        {
+          "name": "commit",
+          "value": "eef3298",
+          "description": "package.json（release archgraph-argo@0.29.37 bump）"
+        },
+        {
+          "name": "deployment",
+          "value": "Windows + WSL ocpc; npm i -g 0.29.37; argo-deploy -SkipEnv 22/22 both; requiredChannels fix present, removeOnly gone; shasum e1106264"
+        }
+      ],
+      "description": "发布里程碑（2026-11-26，项目总管）：archgraph-argo@0.29.37 发布 + Windows/WSL(ocpc) 双端部署。issue #20 收尾（提问题方复验反馈后）。\n【内容】①remove-only 两个缺陷：上一版已修“不死锁/不丢向量”，但 remove 写入返回仍 Stale（因存活 touched 对象未刷新 canonicalVersion → isIncrementalProjectionGloballyCoherent:624 不过 → 需再发一次语义检索触发 15-40s 全量对齐才恢复）。本次改为：仍存在对象一律 upsert 刷新 canonicalVersion，仅已不存在对象 tombstone → remove 写入当场返回 Aligned，不再触发后续重建。②零关系边缘：coherence 原先无条件要求 Element/ArchitectureRelationship/View 三通道齐全，导致删掉最后一条关系时仍判 Stale；改为“只要求文档实际存在的通道齐全”。\n【验证】npm test 865/865（0 fail 0 skip），含新 AT mutation-embedding-removeonly-aligned-01（真实 coherence 驱动，断言 Aligned）与 AT write-coherence-metadata-04（零关系一致）；发布 shasum e110626425b6f27563c93ae2176e69326beee665，105 files，registry 约 230s 可见；Windows/WSL argo-deploy -SkipEnv 22/22；两端版本 0.29.37、requiredChannels 修复在场、removeOnly 已移除。\n【待办】请提问题方在 0.29.37 上复验：单独删关系/删元素返回即 embeddingLifecycle=Aligned、readiness=Aligned（不再需再发语义检索、无 40s 等待）。",
+      "id": "overseer-argo-0-29-37-release-001",
+      "name": "里程碑：发布 archgraph-argo@0.29.37（issue #20 收尾：remove 返回即 Aligned + 零关系 coherence 边缘）",
+      "type": "Business Object"
     }
   ],
   "relationships": [
@@ -18864,7 +18907,8 @@
         "overseer-argo-0-29-33-release-001",
         "overseer-argo-0-29-34-release-001",
         "overseer-argo-0-29-35-release-001",
-        "overseer-argo-0-29-36-release-001"
+        "overseer-argo-0-29-36-release-001",
+        "overseer-argo-0-29-37-release-001"
       ],
       "included_relationships": []
     },
