@@ -14465,6 +14465,11 @@
           "name": "lastVerifiedAt",
           "value": "2026-11-26",
           "description": "openCode 重启后双端验证已部署 0.29.34：Windows runner 超时 820ms 拒绝+可重试、持锁下自检 114ms 返回不挂起；WSL(ocpc) runner 超时 808ms、自检 66ms；全部 PASS；当前 live MCP(Windows) memory_search 正常返回 hits、无 -32001。"
+        },
+        {
+          "name": "issueStatus",
+          "value": "closed",
+          "description": "issue #19 已由人类伙伴确认修复并关闭（2026-11-26）；关闭时附根因/修复/0.29.34 验证说明。"
         }
       ]
     }
