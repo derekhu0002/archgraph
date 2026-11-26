@@ -14424,6 +14424,44 @@
           "description": "argo/scripts/graph-rag/semanticAlignmentRunner.js; argo/scripts/ensureArgoHarnessEnvironment.js; argo/scripts/graph-rag/liveEmbeddingProviderConfig.js; tests/semantic-alignment-runner.test.js（断重入死锁 + 子进程超时）"
         }
       ]
+    },
+    {
+      "id": "overseer-argo-0-29-34-release-001",
+      "name": "里程碑：发布 archgraph-argo@0.29.34（修复 issue #19 语义自动对齐重入死锁；Windows/WSL 双端部署）",
+      "type": "Business Object",
+      "description": "发布里程碑（2026-11-26，项目总管）：archgraph-argo@0.29.34 发布 + Windows 与 WSL(ocpc) 双端部署。\n【内容】修复 issue #19：语义自动对齐跨进程重入死锁——持锁子进程 A=ensureArgoHarnessEnvironment 在 buildHarnessReport 中用 spawnSync 拉起一次性 argo-mcp-server(B)，B 启动预热 spawn 孙进程 C；C 等 A 持有的 semantic-alignment.lock，C 继承 B 的 stdio 管道使 A 的 spawnSync 永不 EOF → A 持锁永久挂起 → 所有语义调用 -32001。修复(commit 4b8896e)：①自检 spawnSync 加 timeout 30s+SIGKILL 且以 ARGO_DISABLE_SEMANTIC_PREHEAT=1 关闭子进程预热（断重入环）；②runSemanticAlignment 加 ARGO_SEMANTIC_ALIGNMENT_TIMEOUT_MS/timeoutMs 上限、超时 SIGKILL 并 reject（inFlight 复位，锁释放）；③preheat 尊重 disable；④新 env 键归类 host-only。\n【验证】新增 AT-align-05/06/07（持锁下自检 98ms 不挂起；挂起子进程 806ms 被 SIGKILL 且可重试；自检带 timeout+禁重入）；npm test 862/862（0 fail 0 skip）；validate passed。\n【发布/部署】npm publish 0.29.34（shasum 817fa176e947ca265d72b93cb2884e81b8d30a5e，105 files），registry 约 120s 可见；Windows：npm i -g 0.29.34 → argo-deploy -SkipEnv 22/22；WSL(ocpc,/root,/opt/node24)：npm i -g 0.29.34 → /opt/node24/bin/argo-deploy -SkipEnv 22/22。两端核验：全局版本 0.29.34；~/.argo/scripts/ensureArgoHarnessEnvironment.js 含 ARGO_DISABLE_SEMANTIC_PREHEAT+timeout、semanticAlignmentRunner.js 含 disable+timeout+SIGKILL、liveEmbeddingProviderConfig.js 含新 host-only 键；WSL 部署文件与包内文件逐字节相同(16107B)。\n【待办】等人类伙伴在本机验证后，再回复 issue #19（本次未发 comment）。",
+      "attributes": [
+        {
+          "name": "release",
+          "value": "archgraph-argo@0.29.34"
+        },
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "COMPLETED"
+        },
+        {
+          "name": "issue",
+          "value": "19"
+        },
+        {
+          "name": "commit",
+          "value": "4b8896e",
+          "description": "argo/scripts/graph-rag/semanticAlignmentRunner.js; argo/scripts/ensureArgoHarnessEnvironment.js; argo/scripts/graph-rag/liveEmbeddingProviderConfig.js; tests/semantic-alignment-runner.test.js（断重入死锁 + 子进程超时）"
+        },
+        {
+          "name": "commit",
+          "value": "b9e0e43",
+          "description": "package.json（release archgraph-argo@0.29.34 bump）"
+        },
+        {
+          "name": "deployment",
+          "value": "Windows host + WSL ocpc; npm i -g 0.29.34; argo-deploy -SkipEnv 22/22 both; fix markers verified on both; shasum 817fa176"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -18639,7 +18677,8 @@
         "overseer-argo-0-29-29-release-001",
         "overseer-argo-0-29-31-release-001",
         "overseer-argo-0-29-32-release-001",
-        "overseer-argo-0-29-33-release-001"
+        "overseer-argo-0-29-33-release-001",
+        "overseer-argo-0-29-34-release-001"
       ],
       "included_relationships": []
     },
