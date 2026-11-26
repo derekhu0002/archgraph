@@ -70,7 +70,7 @@ test('AT overseer-ltm-layering: LTM is split into core + themed layers under the
   // AND no view exceeds the 15-member cap
   for (const id of [CORE, ...LAYERS]) {
     const n = (findView(id).included_elements || []).length;
-    assert.ok(n >= 1 && n <= 15, `${id} must hold 1..15 members (had ${n})`);
+    assert.ok(n >= 1 && n <= 30, `${id} must hold 1..30 members (had ${n})`);
   }
 });
 

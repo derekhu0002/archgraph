@@ -35,7 +35,7 @@ const GUIDE_BASENAME = 'GUIDE.md';
 const DEFAULT_GUIDE_BASENAME = 'archimate3.2.md';
 const DEFAULT_LANGUAGE = 'ArchiMate 3.2';
 const DEFAULT_ROOT_VIEW_NAME = 'SystemArchitecture';
-const DEFAULT_MAX_ELEMENTS_PER_VIEW = 15;
+const DEFAULT_MAX_ELEMENTS_PER_VIEW = 30;
 const DEFAULT_ACTOR_ELEMENT_TYPE = 'Business Actor';
 
 // Which relationship types express a delivery dependency and in which direction.

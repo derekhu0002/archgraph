@@ -71,7 +71,7 @@ Implementation: `argo/scripts/schema-bundle.js` 鈫?`resolveSchemaBundle`,
 - `invariants` 鈥?switching the ArchiMate-specific invariants on/off for the
   bundle. Defaults for a custom bundle: `statementGrammar: true`,
   `endpointMatrix: <matrix present>`, `rootViewName: "SystemArchitecture"`,
-  `maxElementsPerView: 15`. Set `rootViewName: null` (no name requirement) and
+  `maxElementsPerView: 30`. Set `rootViewName: null` (no name requirement) and
   `maxElementsPerView: null` (unlimited) to disable.
 - `deliveryDependencies` 鈥?which relationship types express a delivery
   dependency and in which direction (`sourceDependsOnTarget` /

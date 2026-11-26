@@ -17,6 +17,6 @@
     "statementGrammar": true,
     "endpointMatrix": true,
     "rootViewName": "SystemArchitecture",
-    "maxElementsPerView": 15
+    "maxElementsPerView": 30
   }
 }

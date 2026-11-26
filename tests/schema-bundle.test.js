@@ -294,7 +294,7 @@ test('AT schema-bundle: per-view element limit comes from the resolved ontology'
   graph.elements.push({ id: 'svc-b', name: 'Service B', type: 'Service Node' });
   graph.views[0].included_elements = ['team-a', 'svc-a', 'svc-b'];
   const errors = validateAll(graph, ontology);
-  // THEN the limit is enforced from the custom ontology (2), not the default 15
+  // THEN the limit is enforced from the custom ontology (2), not the default 30
   assert.ok(errors.some(e => e.includes('at most 2 elements; found 3')), JSON.stringify(errors));
 });
 
