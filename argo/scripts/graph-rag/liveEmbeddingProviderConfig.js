@@ -126,6 +126,11 @@ const HOST_ONLY_ENV_KEYS = Object.freeze([
   'ARGO_VALIDATION_TOUCHED_ELEMENTS',
   'ARGO_VALIDATION_TOUCHED_RELATIONSHIPS',
   'ARGO_VALIDATION_GRAPH_FILE',
+  // Semantic auto-alignment scheduling (process-level): the preheat opt-out is
+  // set by the harness self-check when it spawns a one-shot MCP server (breaks the
+  // re-entrant alignment deadlock); the timeout bounds a hung alignment child.
+  'ARGO_DISABLE_SEMANTIC_PREHEAT',
+  'ARGO_SEMANTIC_ALIGNMENT_TIMEOUT_MS',
 ]);
 const PROHIBITED_RUNTIME_FIELD_KEYS = Object.freeze(['neo4jUri', 'embeddingCredential']);
 const SECRET_KEYS = new Set(['ARGO_NEO4J_DATABASE_PASSWORD', 'QWEN_KEY', 'ARGO_RERANK_API_KEY', EMBEDDING_API_KEY_KEY]);

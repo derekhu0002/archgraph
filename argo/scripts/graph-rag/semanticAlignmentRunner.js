@@ -67,16 +67,40 @@ function alignmentError() {
   return error;
 }
 
+// The startup preheat must be suppressible: the harness self-check spawns a
+// one-shot MCP server while holding the alignment lock, and if that child
+// preheats it deadlocks (a preheat grandchild waits for the lock the parent
+// holds, keeping the parent's stdio pipes open forever). Opt-out flag.
+function semanticPreheatDisabled() {
+  return /^(1|true|yes|on)$/i.test(String(process.env.ARGO_DISABLE_SEMANTIC_PREHEAT || '').trim());
+}
+
+// Upper bound for one alignment run so a hung child can never hold the
+// cross-process alignment lock indefinitely. Env-overridable; ~5 min default
+// stays well above a normal (10s-90s) rebuild but far below "forever".
+function alignmentTimeoutMs(options = {}) {
+  if (Number.isFinite(options.timeoutMs) && options.timeoutMs > 0) {
+    return options.timeoutMs;
+  }
+  const env = Number(process.env.ARGO_SEMANTIC_ALIGNMENT_TIMEOUT_MS);
+  return Number.isFinite(env) && env > 0 ? env : 5 * 60 * 1000;
+}
+
 // Run the alignment (once). Returns a promise resolving to { status: 'aligned' }
-// or rejecting with the SEMANTIC_AUTO_ALIGNMENT_FAILED envelope.
+// or rejecting with the SEMANTIC_AUTO_ALIGNMENT_FAILED envelope. A child that
+// outlives `timeoutMs` is SIGKILLed so the promise always settles and the lock
+// is released (a killed holder's lock is then reclaimed by dead-PID detection).
 function runSemanticAlignment(repositoryRoot = getWorkspaceRoot(), options = {}) {
   if (inFlight) {
     return inFlight;
   }
-  const scriptPath = resolveArgoPath('scripts', 'ensureArgoHarnessEnvironment.js');
+  const scriptPath = options.scriptPath || resolveArgoPath('scripts', 'ensureArgoHarnessEnvironment.js');
+  const timeoutMs = alignmentTimeoutMs(options);
   const startedAt = Date.now();
   console.error('[argo] semantic auto-alignment: index not aligned, rebuilding (recall-safe)…');
   inFlight = new Promise((resolve, reject) => {
+    let settled = false;
+    let killTimer = null;
     const child = spawn(process.execPath, [scriptPath], {
       cwd: repositoryRoot,
       env: process.env,
@@ -88,6 +112,13 @@ function runSemanticAlignment(repositoryRoot = getWorkspaceRoot(), options = {})
       child.unref();
     }
     const finish = (failed, cause) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      if (killTimer) {
+        clearTimeout(killTimer);
+      }
       inFlight = null;
       const ms = Date.now() - startedAt;
       if (failed) {
@@ -98,6 +129,13 @@ function runSemanticAlignment(repositoryRoot = getWorkspaceRoot(), options = {})
         resolve(Object.freeze({ status: 'aligned' }));
       }
     };
+    killTimer = setTimeout(() => {
+      try { child.kill('SIGKILL'); } catch { /* already gone */ }
+      finish(true, `timeout after ${timeoutMs}ms (SIGKILL)`);
+    }, timeoutMs);
+    if (options.unref && typeof killTimer.unref === 'function') {
+      killTimer.unref();
+    }
     child.on('error', (error) => finish(true, error && error.message));
     child.on('exit', (code, signal) => finish(code !== 0, `code=${code} signal=${signal || '-'}`));
   });
@@ -108,7 +146,7 @@ function runSemanticAlignment(repositoryRoot = getWorkspaceRoot(), options = {})
 // otherwise it starts the rebuild in the background so the first query rarely
 // pays for it. Safe to call repeatedly (guarded + de-duplicated).
 function preheatSemanticAlignment(repositoryRoot = getWorkspaceRoot()) {
-  if (preheated || !repositoryRoot || !isProjectInitialized(repositoryRoot) || isSemanticReady(repositoryRoot)) {
+  if (semanticPreheatDisabled() || preheated || !repositoryRoot || !isProjectInitialized(repositoryRoot) || isSemanticReady(repositoryRoot)) {
     return;
   }
   // Only reconcile a workspace that was initialized before (a readiness record

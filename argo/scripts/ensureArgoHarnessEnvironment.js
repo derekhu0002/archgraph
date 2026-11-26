@@ -224,10 +224,20 @@ function verifyArgoMcpServer({ workspaceRoot }) {
     { jsonrpc: '2.0', id: 3, method: 'ping', params: {} },
   ];
   const input = `${requests.map(entry => JSON.stringify(entry)).join('\n')}\n`;
+  // Health-check the MCP server as a one-shot child. buildHarnessReport holds the
+  // semantic-alignment lock while this runs, so it MUST be bounded and MUST NOT
+  // let the child start its own background preheat. A preheat grandchild inherits
+  // this spawn's stdio pipes and waits on the lock we hold; it keeps the pipes
+  // open after the child exits, so an unbounded spawnSync waits forever while
+  // holding the lock -> the reported "-32001 semantic auto-alignment deadlock".
   const result = spawnSync(process.execPath, [serverPath], {
     cwd: workspaceRoot,
     input,
     encoding: 'utf8',
+    env: { ...process.env, ARGO_DISABLE_SEMANTIC_PREHEAT: '1' },
+    timeout: 30000,
+    killSignal: 'SIGKILL',
+    maxBuffer: 16 * 1024 * 1024,
   });
 
   if (result.error) {
