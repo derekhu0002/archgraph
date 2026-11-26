@@ -14537,6 +14537,11 @@
           "name": "commit",
           "value": "eedecd0",
           "description": "argo/scripts/graph-rag/mutationEmbeddingVectorLifecycle.js（isIncrementalProjectionGloballyCoherent 只要求文档实际存在的通道齐全，修零关系边缘）; tests/semantic-coherence-metadata.test.js（AT write-coherence-metadata-04）"
+        },
+        {
+          "name": "issueStatus",
+          "value": "closed",
+          "description": "issue #20 已由提问题方在 archgraph-argo 0.29.37 上复验通过并关闭（2026-11-26）；含 remove 返回即 Aligned + 零关系 coherence 边缘修复。"
         }
       ],
       "testcases": [
