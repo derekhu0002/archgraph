@@ -4177,6 +4177,11 @@
           "name": "commit",
           "value": "0ec10f2",
           "description": "argo/scripts/graph-rag/mutationEmbeddingVectorLifecycle.js; argo/scripts/graph-rag/semantic-persistence/productionSemanticNeo4jAdapter.js; tests/semantic-coherence-metadata.test.js; tests/mutation-embedding-concurrency.test.js（写入路径 coherence/queryability 改元数据 allowlist + touched embed 限并发 ≤4）"
+        },
+        {
+          "name": "commit",
+          "value": "4b8896e",
+          "description": "argo/scripts/graph-rag/semanticAlignmentRunner.js（预热预热 opt-out + 对齐子进程 timeout/SIGKILL）; argo/scripts/ensureArgoHarnessEnvironment.js（自检 spawnSync 加 timeout + ARGO_DISABLE_SEMANTIC_PREHEAT）; argo/scripts/graph-rag/liveEmbeddingProviderConfig.js（新 env 键归类 host-only）; tests/semantic-alignment-runner.test.js（AT-align-05/06/07）"
         }
       ],
       "testcases": [
@@ -4263,6 +4268,27 @@
           "type": "Acceptance Test",
           "Input": "tests/mutation-embedding-concurrency.test.js",
           "acceptanceCriteria": "tests/mutation-embedding-concurrency.test.js"
+        },
+        {
+          "name": "AT-align-05",
+          "type": "Acceptance Test",
+          "Input": "tests/semantic-alignment-runner.test.js",
+          "acceptanceCriteria": "tests/semantic-alignment-runner.test.js",
+          "description": "GIVEN harness 自检经 spawnSync 拉起一次性 argo-mcp-server 且此刻持有语义对齐锁；WHEN 检查自检与 runner；THEN 自检 spawnSync 带 timeout 且以 ARGO_DISABLE_SEMANTIC_PREHEAT=1 关闭子进程预热（断开重入死锁），runner 子进程受 ARGO_SEMANTIC_ALIGNMENT_TIMEOUT_MS/timeoutMs 约束且超时 SIGKILL。"
+        },
+        {
+          "name": "AT-align-06",
+          "type": "Acceptance Test",
+          "Input": "tests/semantic-alignment-runner.test.js",
+          "acceptanceCriteria": "tests/semantic-alignment-runner.test.js",
+          "description": "GIVEN 语义对齐锁被持有且就绪记录为 Stale；WHEN 一次性 MCP 自检（预热已关闭）运行；THEN 约秒级返回 initialize/tools-list/ping，不永久挂起、不阻塞后续语义调用（-32001）。"
+        },
+        {
+          "name": "AT-align-07",
+          "type": "Acceptance Test",
+          "Input": "tests/semantic-alignment-runner.test.js",
+          "acceptanceCriteria": "tests/semantic-alignment-runner.test.js",
+          "description": "GIVEN 对齐子进程挂起；WHEN 超过 timeoutMs；THEN 被 SIGKILL、runner 以 SEMANTIC_AUTO_ALIGNMENT_FAILED 拒绝且 inFlight 复位，下一次对齐可运行（死进程遗留锁可由死锁主回收）。"
         }
       ]
     },
@@ -14373,6 +14399,31 @@
       "id": "overseer-argo-0-29-33-release-001",
       "name": "里程碑：发布 archgraph-argo@0.29.33（互斥锁死锁主立即回收 + 心跳；Windows/WSL 双端部署）",
       "type": "Business Object"
+    },
+    {
+      "id": "overseer-lesson-semantic-alignment-reentrant-deadlock-001",
+      "name": "经验：语义自动对齐重入死锁（自检 spawnSync + 预热孙进程管道继承）",
+      "type": "Business Object",
+      "description": "经验（2026-11，项目总管，issue #19）：现象——WSL 下 opencode + argo MCP 的 memory_search / 写操作间歇 -32001 超时；服务端 ensureArgoHarnessEnvironment 挂起并持有 semantic-alignment.lock，后续所有语义调用阻塞到超时；0.29.33 仍复现（写互斥锁只防丢更新，不治此挂起）。\n【根因：跨进程重入死锁】①语义查询就绪 Stale → runSemanticAlignment 异步 spawn 子进程 A=ensureArgoHarnessEnvironment；②A 在 buildHarnessReport 里 withAlignmentLock 取到 <ws>/.argo/temp/semantic-alignment.lock；③A 内 verifyArgoMcpServer 用 spawnSync 拉起一次性 argo-mcp-server（B）；④B 启动 main() 触发 preheatSemanticAlignment → spawn 孙进程 C=ensureArgoHarnessEnvironment（stdio inherit）；⑤C 要取同一把锁但被 A 持有 → C 阻塞等待；⑥C 继承并占住 B 的 stdio 管道，B 退出后管道仍不关闭 → A 的 spawnSync 永远等不到 EOF → A 不释放锁 → 所有语义调用 -32001。实测特征：A 状态 S、wchan do_epoll_wait、0 子进程、持 pipe/socketpair FD、无 TCP。\n【修复（commit 4b8896e）】①ensureArgoHarnessEnvironment.verifyArgoMcpServer 的 spawnSync 加 timeout(30s)+killSignal(SIGKILL)，且以 ARGO_DISABLE_SEMANTIC_PREHEAT=1 启动自检子进程关闭其预热 → 断开重入环；②semanticAlignmentRunner.runSemanticAlignment 增加 ARGO_SEMANTIC_ALIGNMENT_TIMEOUT_MS/timeoutMs 上限，超时 SIGKILL 子进程并 reject（inFlight 复位，锁最终释放；被杀持锁进程的锁由 file-lock 死锁主 ESRCH 立即回收）；③preheatSemanticAlignment 尊重 ARGO_DISABLE_SEMANTIC_PREHEAT；④新增 env 键归类为 host-only。\n【验证】tests/semantic-alignment-runner.test.js AT-align-05/06/07（自检有 timeout+禁重入；持锁下自检 98ms 返回不挂起；挂起子进程 800ms 被 SIGKILL 且可重试）；npm test 862/862（0 fail 0 skip）；validate passed。\n【教训】①spawnSync 会读子进程 stdio 至 EOF——子进程再 spawn 且 stdio inherit 的孙进程会继承并占住管道，即使子进程退出也永不 EOF，令持外层锁的进程永久挂起；②任何『持锁进程用 spawnSync 拉起自身』的自检都可能重入自身锁，必须禁重入（禁用子进程预热/跳过同类初始化）+ 硬超时；③长任务子进程必须有 timeout + SIGKILL 兜底，再配合 file-lock 死锁主（ESRCH）立即回收，才能保证锁永不被永久占用。",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "COMPLETED"
+        },
+        {
+          "name": "issue",
+          "value": "19"
+        },
+        {
+          "name": "commit",
+          "value": "4b8896e",
+          "description": "argo/scripts/graph-rag/semanticAlignmentRunner.js; argo/scripts/ensureArgoHarnessEnvironment.js; argo/scripts/graph-rag/liveEmbeddingProviderConfig.js; tests/semantic-alignment-runner.test.js（断重入死锁 + 子进程超时）"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -18784,7 +18835,8 @@
         "overseer-lesson-clash-proxy-https-001",
         "overseer-lesson-argo-mcp-crash-diagnosis-001",
         "overseer-lesson-env-mail-acl-001",
-        "ecs-tailscale-100-64-10-100-100-x"
+        "ecs-tailscale-100-64-10-100-100-x",
+        "overseer-lesson-semantic-alignment-reentrant-deadlock-001"
       ],
       "included_relationships": []
     },
