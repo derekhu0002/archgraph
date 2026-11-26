@@ -14334,6 +14334,40 @@
       "id": "overseer-argo-0-29-32-release-001",
       "name": "里程碑：发布 archgraph-argo@0.29.32（读写性能第一批 + 写入诊断 + argo-init 修复）",
       "type": "Business Object"
+    },
+    {
+      "attributes": [
+        {
+          "name": "release",
+          "value": "archgraph-argo@0.29.33"
+        },
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "COMPLETED"
+        },
+        {
+          "name": "commit",
+          "value": "1f503be",
+          "description": "argo/scripts/file-lock.js; tests/graph-write-lock.test.js; design/KG/SystemArchitecture.json; archgraph.qea（死锁主立即回收 + 心跳）"
+        },
+        {
+          "name": "commit",
+          "value": "81c37dc",
+          "description": "package.json（release archgraph-argo@0.29.33 bump）"
+        },
+        {
+          "name": "deployment",
+          "value": "Windows host + WSL ocpc; npm i -g 0.29.33; argo-deploy -SkipEnv 22/22 both; file-lock.js verified on both"
+        }
+      ],
+      "description": "发布里程碑（2026-11-26，项目总管）：archgraph-argo@0.29.33 发布 + Windows 与 WSL(ocpc) 双端部署。\n【内容】修复文件锁『进程被中断后锁长期不释放 / 写操作经常超时』（详见 graph-write-lock-001，commit 1f503be）：file-lock.js 在 EEXIST 时读 owner PID 并用 process.kill(pid,0) 探测，ESRCH（owner 已死）立即回收不再等 staleMs；持锁期按 staleMs/3 心跳 utimes 防长写被误判过期而中途窃取；释放前校验仍为本进程 PID 防误删。\n【验证】npm test 859/859（0 fail 0 skip）；新增 AT-graph-write-lock-06/07；发布 shasum fa981bf550a5383510334db8a953e367852ba2e6（105 files）；registry 约 230s 后可见 0.29.33。\n【部署】Windows：npm i -g archgraph-argo@0.29.33 → argo-deploy -SkipEnv 22/22；WSL(ocpc, 用户 /root, node /opt/node24)：npm i -g 0.29.33 → /opt/node24/bin/argo-deploy -SkipEnv 22/22。两端 ~/.argo/scripts/file-lock.js 均含 isProcessAlive+utimesSync，全局版本均 0.29.33。\n【备注】Docker 未启动，本次未跑 npm run acceptance（e2e 需 Docker）；以全量单测 859 为发布门禁。待办：重启宿主（OpenCode/VS Code/Cursor/DSH/OpenClaw/Doubao）以加载新部署与常驻 MCP 进程。",
+      "id": "overseer-argo-0-29-33-release-001",
+      "name": "里程碑：发布 archgraph-argo@0.29.33（互斥锁死锁主立即回收 + 心跳；Windows/WSL 双端部署）",
+      "type": "Business Object"
     }
   ],
   "relationships": [
@@ -18548,7 +18582,8 @@
         "overseer-argo-0-29-28-release-001",
         "overseer-argo-0-29-29-release-001",
         "overseer-argo-0-29-31-release-001",
-        "overseer-argo-0-29-32-release-001"
+        "overseer-argo-0-29-32-release-001",
+        "overseer-argo-0-29-33-release-001"
       ],
       "included_relationships": []
     },
