@@ -101,6 +101,28 @@ test('AT write-coherence-metadata-02: missing identity, stale touched version, o
   );
 });
 
+test('AT write-coherence-metadata-04: a graph with no relationships does not require an ArchitectureRelationship channel', () => {
+  // GIVEN a coherent projection for a graph that has zero relationships
+  //   (e.g. after deleting the last relationship)
+  const document = {
+    elements: [{ id: 'e1' }, { id: 'e2' }],
+    relationships: [],
+    views: [{ view_id: 'v1' }],
+  };
+  const persisted = [
+    metadataRecord('Element:e1', 'Element'),
+    metadataRecord('Element:e2', 'Element'),
+    metadataRecord('View:v1', 'View'),
+  ];
+  // WHEN global coherence is evaluated
+  // THEN it is coherent — no ArchitectureRelationship record is demanded when the
+  //      document itself has no relationships
+  assert.equal(
+    isIncrementalProjectionGloballyCoherent(persisted, canonicalWriteWith(document, {}), 'v1'),
+    true,
+  );
+});
+
 test('AT write-coherence-metadata-03: production lifecycle reads coherence via a metadata allowlist, never full records/properties()', () => {
   // GIVEN the production lifecycle module source
   const source = fs.readFileSync(

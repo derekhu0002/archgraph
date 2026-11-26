@@ -614,8 +614,15 @@ function isIncrementalProjectionGloballyCoherent(persisted, canonicalWrite, expe
   for (const identity of expectedIdentities) {
     if (!recordsByIdentity.has(identity)) return false;
   }
+  // Only channels that actually exist in this document must be present. Requiring
+  // ALL of PERSISTENT_CHANNELS unconditionally wrongly fails a graph that has, say,
+  // no relationships at all (e.g. after deleting the last relationship) even though
+  // its projection is perfectly coherent.
+  const requiredChannels = PERSISTENT_CHANNELS.filter((channel) => (
+    [...expectedIdentities].some((identity) => identity.startsWith(`${channel}:`))
+  ));
   const channels = new Set([...recordsByIdentity.values()].map(record => record.channel));
-  if (!PERSISTENT_CHANNELS.every(channel => channels.has(channel))) return false;
+  if (!requiredChannels.every(channel => channels.has(channel))) return false;
   for (const identity of touchedCanonicalIdentities(canonicalWrite)) {
     const record = recordsByIdentity.get(identity);
     if (expectedIdentities.has(identity)) {
