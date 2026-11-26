@@ -14532,6 +14532,11 @@
           "name": "commit",
           "value": "1cb6583",
           "description": "argo/scripts/graph-rag/mutationEmbeddingVectorLifecycle.js（remove-only 也对仍存在 touched 对象 upsert 刷新 canonicalVersion，仅缺失对象 tombstone）; tests/mutation-embedding-concurrency.test.js（AT removeonly-aligned-01 + 更新 removeonly-01）"
+        },
+        {
+          "name": "commit",
+          "value": "eedecd0",
+          "description": "argo/scripts/graph-rag/mutationEmbeddingVectorLifecycle.js（isIncrementalProjectionGloballyCoherent 只要求文档实际存在的通道齐全，修零关系边缘）; tests/semantic-coherence-metadata.test.js（AT write-coherence-metadata-04）"
         }
       ],
       "testcases": [
@@ -14554,6 +14559,13 @@
           "acceptanceCriteria": "tests/mutation-embedding-concurrency.test.js",
           "description": "GIVEN 旧版本(c1)存活记录 + 一个被删关系；WHEN remove-only 写入 reconcile；THEN 立即返回 Aligned（真实 isIncrementalProjectionGloballyCoherent 通过），不需等后续语义检索/自动对齐才恢复。",
           "name": "AT mutation-embedding-removeonly-aligned-01",
+          "type": "Acceptance Test"
+        },
+        {
+          "Input": "tests/semantic-coherence-metadata.test.js",
+          "acceptanceCriteria": "tests/semantic-coherence-metadata.test.js",
+          "description": "GIVEN 文档没有任何关系（如删掉最后一条关系）且投影一致；WHEN 全局 coherence 校验；THEN 不要求 ArchitectureRelationship 通道存在，判定 coherent（只要求文档实际存在的通道齐全）。",
+          "name": "AT write-coherence-metadata-04",
           "type": "Acceptance Test"
         }
       ]
