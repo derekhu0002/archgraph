@@ -14545,6 +14545,44 @@
           "description": "GIVEN remove-only 批次同时触及仍存在的元素/视图与已删除的关系；WHEN 语义投影生命周期 reconcile；THEN 仅已删除关系被 tombstone，仍存在对象的向量不 tombstone 也不重嵌。"
         }
       ]
+    },
+    {
+      "attributes": [
+        {
+          "name": "release",
+          "value": "archgraph-argo@0.29.35"
+        },
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "COMPLETED"
+        },
+        {
+          "name": "issue",
+          "value": "20"
+        },
+        {
+          "name": "commit",
+          "value": "3ee8cbc",
+          "description": "argo/scripts/systemarchitecture-mcp-server.js; argo/scripts/graph-rag/mutationEmbeddingVectorLifecycle.js; tests/architecture-element-mutation.test.js; tests/mutation-embedding-concurrency.test.js（issue #20 两缺陷修复）"
+        },
+        {
+          "name": "commit",
+          "value": "d9db521",
+          "description": "package.json（release archgraph-argo@0.29.35 bump）"
+        },
+        {
+          "name": "deployment",
+          "value": "Windows + WSL ocpc; npm i -g 0.29.35; argo-deploy -SkipEnv 22/22 both; old prune func gone + remove-only tombstone fix present both; shasum cac57d3d"
+        }
+      ],
+      "description": "发布里程碑（2026-11-26，项目总管）：archgraph-argo@0.29.35 发布 + Windows/WSL(ocpc) 双端部署，交付 issue #20 修复。\n【内容】Bug1（方案 B）：removeRelationship/updateRelationship 不再剪裁 included_elements 端点（只 ADD 不 REMOVE，成员身份独立于关系，绝不孤儿化），删除 isElementUsedByRelationship。Bug2：buildPersistentWork 仅对已不存在对象 tombstone，remove-only 批次中仍存在对象保留现有向量（不重嵌不删）。附带：同步另一会话提交的 overseer-eval-mcp-cloud-hosting-001 到 overseer-rules-001 的 exact-membership 测试（08601e9）。\n【裁决】人类伙伴选定保持方案 B（接受删关系后不再自动清理隐式端点、EA 图可能残留孤立框），因当前基本不用 EA；已记 decision 属性与警示。\n【验证】npm test 863/863（0 fail 0 skip）；validate passed；发布 shasum cac57d3d3a5d2147567f8d396dc0b330a5ce6e55（105 files），registry 约 150s 可见；Windows 与 WSL 均 argo-deploy -SkipEnv 22/22；两端核验：systemarchitecture-mcp-server.js 无 isElementUsedByRelationship、mutationEmbeddingVectorLifecycle.js 含 else if(!removeOnly) 与 remove-only 保留注释；版本均 0.29.35。\n【待办】人类伙伴重启后用单删关系验证不再误报 'must be included in at least one view' 且 readiness 不再 Stale。",
+      "id": "overseer-argo-0-29-35-release-001",
+      "name": "里程碑：发布 archgraph-argo@0.29.35（issue #20：关系端点不剪裁 + remove-only 只 tombstone 缺失对象）",
+      "type": "Business Object"
     }
   ],
   "relationships": [
@@ -18761,7 +18799,8 @@
         "overseer-argo-0-29-31-release-001",
         "overseer-argo-0-29-32-release-001",
         "overseer-argo-0-29-33-release-001",
-        "overseer-argo-0-29-34-release-001"
+        "overseer-argo-0-29-34-release-001",
+        "overseer-argo-0-29-35-release-001"
       ],
       "included_relationships": []
     },
