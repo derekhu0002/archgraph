@@ -544,11 +544,6 @@ function persistentVersions(canonicalWrite) {
 function buildPersistentWork(canonicalWrite, configuration, versions) {
   const graph = canonicalWrite.document;
   const profile = persistentProfile(configuration);
-  const removeOnly = Array.isArray(canonicalWrite.mutations)
-    && canonicalWrite.mutations.length > 0
-    && canonicalWrite.mutations.every(mutation => (
-      mutation && typeof mutation.type === 'string' && mutation.type.startsWith('remove')
-    ));
   const definitions = [
     {
       channel: 'Element',
@@ -585,8 +580,13 @@ function buildPersistentWork(canonicalWrite, configuration, versions) {
       if (!content) {
         // Object no longer exists in the canonical graph -> tombstone its vector.
         tombstones.push(Object.freeze(base));
-      } else if (!removeOnly) {
-        // Surviving object in a normal batch -> re-embed/upsert.
+      } else {
+        // Object still exists -> (re)build/refresh its record with the current
+        // canonicalVersion. This deliberately includes surviving objects touched by
+        // a remove-only batch: global coherence requires every touched-and-still-
+        // present identity to carry the new canonicalVersion, so a remove must
+        // refresh them (skipping left stale versions -> GLOBAL_COHERENCE_FAILED /
+        // Stale). Removed objects are the only thing tombstoned.
         upserts.push(Object.freeze({
           ...base,
           contentVersion: `content:${fingerprint(content)}`,
@@ -595,8 +595,6 @@ function buildPersistentWork(canonicalWrite, configuration, versions) {
           searchText: content,
         }));
       }
-      // Surviving object in a remove-only batch: leave its existing vector as-is
-      // (do NOT re-embed, and NEVER tombstone a still-existing object).
     }
   }
   return Object.freeze({
