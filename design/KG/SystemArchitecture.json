@@ -13808,9 +13808,19 @@
           "name": "commit",
           "value": "6dcbf1e",
           "description": "package.json（release archgraph-argo@0.29.23：测试 runner deliveryStatus 锁内重读 + A/B off 臂剥离宿主图配置）"
+        },
+        {
+          "name": "commit",
+          "value": "1f503be",
+          "description": "argo/scripts/file-lock.js（死 owner PID 立即回收 + staleMs/3 心跳 + 释放校验 PID）; tests/graph-write-lock.test.js（AT-06/AT-07）; design/KG/SystemArchitecture.json; archgraph.qea"
+        },
+        {
+          "name": "commit",
+          "value": "a682208",
+          "description": "design/KG/SystemArchitecture.json（登记 1f503be 到 graph-write-lock-001）"
         }
       ],
-      "description": "里程碑（2026-10-23，项目总管）：背景——多 Agent 团队在同一项目/同一工作区并行运行时，每个 Agent/会话各有一个 argo-mcp-server 进程，而 canonical 图写入是『整文件读-改-写』（loadContext 全量读 → 内存变更 → 临时文件 + rename，systemarchitecture-mcp-server.js），且无锁、无版本/CAS 校验。两个进程可各读 v1 再分别写 v2/v2′，后写者整体覆盖先写者 → 先写者变更静默丢失（lost update）。同进程内不会交错（argo-mcp-server.js 主循环 for await + await handleRequest 串行），因此这是纯跨进程缺陷；并发还放大 ID 分配基于陈旧快照（allocateUniqueId）与并发绕过去重门禁的风险。决策（人类伙伴裁决『先做 L0，这是 bug』）：L0 = 跨进程互斥，不做内容合并。实现：①argo/scripts/file-lock.js 通用锁原语（wx 原子创建 + staleMs 窃取，抽取自 semanticAlignmentLock）；②argo/scripts/graph-write-lock.js 以 <graph>.lock 为锁路径，复用 EA Web 服务既有锁约定，Agent 写与人类 Web 端写互斥；③唯一写漏斗 runMutationCall 在 loadContext 之前取锁，覆盖 applySystemArchitectureMutation + 9 个单对象写工具，preview/dryRun 不取锁（rename 保证读不到撕裂文档）；④锁内完成墓碑追加 / Neo4j 同步 / .qea 投影，写入顺序与派生投影一致；⑤超时返回 status failed + error.category=GRAPH_WRITE_LOCK_TIMEOUT + guidance，不静默降级。验证：AT-graph-write-lock-01..05（含两个真实 MCP 进程并发各写 6 个元素、全部存活），npm test 797/797、0 skip；validateSystemArchitecture passed。被否/暂缓：仅进程内 mutex（挡不住跨进程）；整文件 merge/重试（会把内容冲突半途混入，语义不可判定）；每 Agent 独立 worktree 只解决代码不解决 KG；L1 乐观并发（baseDigest 409）与 L2 单写者 committer（提议→串行应用）留作下一档，因为 L0 只防丢更新，不合并同元素并发内容冲突、不防语义矛盾。",
+      "description": "里程碑（2026-10-23，项目总管）：背景——多 Agent 团队在同一项目/同一工作区并行运行时，每个 Agent/会话各有一个 argo-mcp-server 进程，而 canonical 图写入是『整文件读-改-写』（loadContext 全量读 → 内存变更 → 临时文件 + rename，systemarchitecture-mcp-server.js），且无锁、无版本/CAS 校验。两个进程可各读 v1 再分别写 v2/v2′，后写者整体覆盖先写者 → 先写者变更静默丢失（lost update）。同进程内不会交错（argo-mcp-server.js 主循环 for await + await handleRequest 串行），因此这是纯跨进程缺陷；并发还放大 ID 分配基于陈旧快照（allocateUniqueId）与并发绕过去重门禁的风险。决策（人类伙伴裁决『先做 L0，这是 bug』）：L0 = 跨进程互斥，不做内容合并。实现：①argo/scripts/file-lock.js 通用锁原语（wx 原子创建 + staleMs 窃取，抽取自 semanticAlignmentLock）；②argo/scripts/graph-write-lock.js 以 <graph>.lock 为锁路径，复用 EA Web 服务既有锁约定，Agent 写与人类 Web 端写互斥；③唯一写漏斗 runMutationCall 在 loadContext 之前取锁，覆盖 applySystemArchitectureMutation + 9 个单对象写工具，preview/dryRun 不取锁（rename 保证读不到撕裂文档）；④锁内完成墓碑追加 / Neo4j 同步 / .qea 投影，写入顺序与派生投影一致；⑤超时返回 status failed + error.category=GRAPH_WRITE_LOCK_TIMEOUT + guidance，不静默降级。验证：AT-graph-write-lock-01..05（含两个真实 MCP 进程并发各写 6 个元素、全部存活），npm test 797/797、0 skip；validateSystemArchitecture passed。被否/暂缓：仅进程内 mutex（挡不住跨进程）；整文件 merge/重试（会把内容冲突半途混入，语义不可判定）；每 Agent 独立 worktree 只解决代码不解决 KG；L1 乐观并发（baseDigest 409）与 L2 单写者 committer（提议→串行应用）留作下一档，因为 L0 只防丢更新，不合并同元素并发内容冲突、不防语义矛盾。\n\n后续修复（2026-11，用户报告『加锁后经常超时；任务持锁被中断后锁一直无法释放』）：根因——file-lock.js 旧实现仅按 mtime>staleMs 判过期，虽写入 PID 却从不校验归属进程存活；而 waitMs=120s << staleMs=600s，故持锁进程被中断/杀死后约 10 分钟内每个写者都等满 120s 抛 GRAPH_WRITE_LOCK_TIMEOUT（表现为锁『一直无法释放』）。修复：①EEXIST 时读锁内 owner PID，process.kill(pid,0) 探测，ESRCH（owner 已死）立即 unlink 重试、不等 staleMs；②持锁期按 staleMs/3 心跳 utimes 刷新 mtime，防『活着但慢』的长写被误判过期而中途窃取（丢更新）；③释放前校验锁文件仍含本进程 PID，避免误删他人回收/重建的锁。验证：新增 AT-graph-write-lock-06（死 owner 立即回收）、AT-graph-write-lock-07（长持锁心跳不被误窃）；回归 lock 相关 20 项 0 fail/0 skip；validateSystemArchitecture passed。提交 1f503be（file-lock.js/tests/KG）、a682208（KG 登记）。教训：文件锁『仅 mtime 过期 + 不校验 PID 存活』= 进程中断即长期卡死；『过期窃取』必须配持有期心跳，否则反向造成长写被中途窃取。",
       "id": "overseer-milestone-graph-write-lock-001",
       "name": "里程碑：canonical 图跨进程写入互斥锁（L0 丢更新修复）",
       "testcases": [
