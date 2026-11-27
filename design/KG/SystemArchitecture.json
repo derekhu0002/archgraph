@@ -14796,7 +14796,7 @@
         },
         {
           "name": "verification",
-          "value": "sha256 match both ends (server 1a2073bb…, skill 492cdde5…); npm test 869/0/0; validateSystemArchitecture passed"
+          "value": "sha256 match both ends (server 1a2073bb…, skill 492cdde5…); npm test 869/0/0; validateSystemArchitecture passed. Post-restart live check: Windows host queryNeo4jGraph {schema:true} returns schema.ontologyAuthoring (schemaKind workspace, bundleValidation passed); skill ontology-authoring loads from ~/.config/opencode/skills; opencode mcp list shows argo + graph-mcp connected; WSL-deployed ~/.argo server probe returns ontologyAuthoring (Tier 3, requiresHumanApproval). Rules item 5 present in Windows AGENTS.md + Copilot prompts and /etc/opencode/AGENTS.md."
         },
         {
           "name": "lastVerifiedAt",
@@ -14820,6 +14820,10 @@
           "name": "commit",
           "value": "0abcc86",
           "description": "test(kg): overseer-ontology 层成员精确断言加入 ontology-authoring 任务总结"
+        },
+        {
+          "name": "restartVerified",
+          "value": "Windows host MCP/skill live after restart; WSL server probe live (client restart pending)"
         }
       ]
     }
