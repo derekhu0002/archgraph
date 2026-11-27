@@ -14771,6 +14771,57 @@
           "description": "design/KG/SystemArchitecture.json（登记本任务总结元素）"
         }
       ]
+    },
+    {
+      "id": "overseer-argo-0-29-38-release-001",
+      "name": "里程碑：发布 archgraph-argo@0.29.38（本体编辑可发现性 + Windows/WSL 双端部署 + /etc/opencode 覆盖）",
+      "type": "Business Object",
+      "description": "发布里程碑（2026-11-27，项目总管）：archgraph-argo@0.29.38 发布 + Windows 与 WSL(ocpc) 双端部署，并覆盖 OpenCode 系统托管层 /etc/opencode。\\n【内容】交付“Agent 可自主发现并正确修改本体”（cf1fb46）：① queryNeo4jGraph {schema:true} 在 default/workspace/override 全模式返回 ontologyAuthoring 契约；② 随包 argo/skills/ontology-authoring（路线A extends 增量 / 路线B standalone + 失败排查 + 验收）；③ <Ontology> 第 5 条（Tier 3、需人类伙伴批准、只改仓内 .argo/schema、绝不改 ~/.argo/schema）；④ 部署覆盖 Copilot/Cursor/OpenCode/DSH/OpenClaw/Doubao/Codex + OpenCode managed 层。\\n【发布】npm publish 0.29.38（tag latest，106 files，shasum 0d80551be953728818612d86847b79a2b0415248）；registry 第 7 次轮询可见；release commit dfff857，测试补丁 0abcc86。\\n【部署】Windows host：npm i -g 0.29.38 → argo-deploy -SkipEnv 22/22；~/.config/opencode 用户层 + 全部 harness skill 根均含 ontology-authoring。WSL(ocpc, root, node v24.22.0)：npm i -g 0.29.38 → OPENCODE_SYSTEM_CONFIG_PATH=/etc/opencode/opencode.json argo-deploy -SkipEnv；/etc/opencode/AGENTS.md 含第 5 条、/etc/opencode/skills/ontology-authoring 就位，opencode.json 合并保留 Paperclip runtime、experimental.mcp_timeout=180000、mcp argo+graph-mcp、plugin argo-wakeup/cost；部署前备份 /root/.argo/backups/2026-11-27-pre-0.29.38-opencode.tgz；用户层 /root/.config/opencode/AGENTS.md 的 ARGO 规则块按设计移除（余 529B 运营内容）。\\n【验证】双端 ~/.argo/scripts/systemarchitecture-mcp-server.js 与 registry 包 sha256 一致（1a2073bb…），skill sha256 一致（492cdde5…）；npm test 869/0/0；validateSystemArchitecture passed。待宿主重启（OpenCode/VS Code/Cursor/DSH/OpenClaw/Codex）以加载新 server 与新 skill。",
+      "attributes": [
+        {
+          "name": "release",
+          "value": "archgraph-argo@0.29.38"
+        },
+        {
+          "name": "npmTag",
+          "value": "latest"
+        },
+        {
+          "name": "shasum",
+          "value": "0d80551be953728818612d86847b79a2b0415248"
+        },
+        {
+          "name": "deployment",
+          "value": "Windows host + WSL ocpc; npm i -g 0.29.38; argo-deploy -SkipEnv (22/22) both; WSL OPENCODE_SYSTEM_CONFIG_PATH=/etc/opencode/opencode.json"
+        },
+        {
+          "name": "verification",
+          "value": "sha256 match both ends (server 1a2073bb…, skill 492cdde5…); npm test 869/0/0; validateSystemArchitecture passed"
+        },
+        {
+          "name": "lastVerifiedAt",
+          "value": "2026-11-27"
+        },
+        {
+          "name": "status",
+          "value": "COMPLETED"
+        },
+        {
+          "name": "commit",
+          "value": "cf1fb46",
+          "description": "本体编辑可发现性功能（schema:true 契约 + ontology-authoring skill + <Ontology> 护栏）"
+        },
+        {
+          "name": "commit",
+          "value": "dfff857",
+          "description": "chore(release): archgraph-argo@0.29.38"
+        },
+        {
+          "name": "commit",
+          "value": "0abcc86",
+          "description": "test(kg): overseer-ontology 层成员精确断言加入 ontology-authoring 任务总结"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -18990,7 +19041,8 @@
         "overseer-argo-0-29-34-release-001",
         "overseer-argo-0-29-35-release-001",
         "overseer-argo-0-29-36-release-001",
-        "overseer-argo-0-29-37-release-001"
+        "overseer-argo-0-29-37-release-001",
+        "overseer-argo-0-29-38-release-001"
       ],
       "included_relationships": []
     },
