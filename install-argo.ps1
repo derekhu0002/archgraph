@@ -306,7 +306,7 @@ function Write-OpenCodeSystemConfig {
     #   <dir>/opencode.json  -> mcp.argo + mcp.graph-mcp, instructions, skills, plugin
     #   <dir>/AGENTS.md      -> the ArchGraph rule (managed instruction file)
     #   <dir>/skills/<name>  -> the OpenCode skills (argo-init, ea-human-reconcile,
-    #                           agent-search-diagnosis)
+    #                           ontology-authoring, agent-search-diagnosis)
     # The managed layer always merges on top of the user layer, so an agent
     # launched by an external control plane keeps the framework even when
     # ~/.config/opencode is missing or unusable. Plugin specs deliberately point
@@ -338,7 +338,7 @@ function Write-OpenCodeSystemConfig {
 
     # 2) Skills -> <dir>/skills (OpenCode discovers extra roots from config.skills).
     $sourceSkillsRoot = Join-Path (Join-Path $PSScriptRoot 'argo') 'skills'
-    foreach ($skillName in @('argo-init', 'ea-human-reconcile', 'agent-search-diagnosis')) {
+    foreach ($skillName in @('argo-init', 'ea-human-reconcile', 'ontology-authoring', 'agent-search-diagnosis')) {
         $source = Join-Path $sourceSkillsRoot $skillName
         if (Test-Path $source) {
             Copy-Tree -Source $source -Destination (Join-Path $SkillsRoot $skillName)
@@ -1182,8 +1182,11 @@ Write-Host "[4/22] argo\skills\argo-init -> $skillDest"
 Copy-Tree -Source $skillSrc -Destination $skillDest
 $reconcileSkillSrc = Join-Path (Join-Path $argoDir 'skills') 'ea-human-reconcile'
 $diagSkillSrc = Join-Path (Join-Path $argoDir 'skills') 'agent-search-diagnosis'
+$ontologySkillSrc = Join-Path (Join-Path $argoDir 'skills') 'ontology-authoring'
 Write-Host "  argo\skills\ea-human-reconcile -> $SkillsRoot\ea-human-reconcile (EA human draft reconcile skill)"
 Copy-Tree -Source $reconcileSkillSrc -Destination (Join-Path $SkillsRoot 'ea-human-reconcile')
+Write-Host "  argo\skills\ontology-authoring -> $SkillsRoot\ontology-authoring (ontology / schema-bundle authoring procedure)"
+Copy-Tree -Source $ontologySkillSrc -Destination (Join-Path $SkillsRoot 'ontology-authoring')
 # agent-search-diagnosis is OpenCode-only (it assumes `opencode` session export); not deployed to Copilot.
 
 $ruleSrc = Join-Path (Join-Path $argoDir 'rules') 'archgraph.instructions.md'
@@ -1202,6 +1205,8 @@ Write-Host "[7/22] argo\skills\argo-init -> $cursorSkillDest (Cursor)"
 Copy-Tree -Source $skillSrc -Destination $cursorSkillDest
 Write-Host "  argo\skills\ea-human-reconcile -> $CursorSkillsRoot\ea-human-reconcile (Cursor)"
 Copy-Tree -Source $reconcileSkillSrc -Destination (Join-Path $CursorSkillsRoot 'ea-human-reconcile')
+Write-Host "  argo\skills\ontology-authoring -> $CursorSkillsRoot\ontology-authoring (Cursor: ontology authoring procedure)"
+Copy-Tree -Source $ontologySkillSrc -Destination (Join-Path $CursorSkillsRoot 'ontology-authoring')
 # agent-search-diagnosis is OpenCode-only (it assumes `opencode` session export); not deployed to Cursor.
 
 $mcpBridgeSrc = Join-Path $argoDir 'mcp-bridges'
@@ -1216,6 +1221,8 @@ Write-Host "  argo\skills\ea-human-reconcile -> $OpenCodeSkillsRoot\ea-human-rec
 Copy-Tree -Source $reconcileSkillSrc -Destination (Join-Path $OpenCodeSkillsRoot 'ea-human-reconcile')
 Write-Host "  argo\skills\agent-search-diagnosis -> $OpenCodeSkillsRoot\agent-search-diagnosis (OpenCode-only: assumes opencode session export)"
 Copy-Tree -Source $diagSkillSrc -Destination (Join-Path $OpenCodeSkillsRoot 'agent-search-diagnosis')
+Write-Host "  argo\skills\ontology-authoring -> $OpenCodeSkillsRoot\ontology-authoring (OpenCode: ontology authoring procedure)"
+Copy-Tree -Source $ontologySkillSrc -Destination (Join-Path $OpenCodeSkillsRoot 'ontology-authoring')
 
 Write-Host "[9/22] argo\rules\archgraph.instructions.md -> $OpenCodeAgentsPath (OpenCode global AGENTS.md)"
 Add-AgentsRule -AgentsPath $OpenCodeAgentsPath -RulePath $ruleSrc
@@ -1255,6 +1262,8 @@ if ($SkipDsh) {
     Copy-Tree -Source (Join-Path $argoDir 'skills\argo-init') -Destination $dshSkillDest
     Write-Host "  argo\skills\ea-human-reconcile -> $DshHome\skills\ea-human-reconcile (DeepSeek Harness skill)"
     Copy-Tree -Source (Join-Path $argoDir 'skills\ea-human-reconcile') -Destination (Join-Path (Join-Path $DshHome 'skills') 'ea-human-reconcile')
+    Write-Host "  argo\skills\ontology-authoring -> $DshHome\skills\ontology-authoring (DeepSeek Harness skill)"
+    Copy-Tree -Source (Join-Path $argoDir 'skills\ontology-authoring') -Destination (Join-Path (Join-Path $DshHome 'skills') 'ontology-authoring')
     # agent-search-diagnosis is OpenCode-only (it assumes `opencode` session export); not deployed to DeepSeek Harness.
 
     Write-Host "[17/22] dsh-argo-wakeup\index.js (single source; gate from argo\rules\archgraph.instructions.md <WakeupGuideline>) -> $DshHome\plugins\dsh-argo-wakeup\index.js (DeepSeek Harness wakeup plugin)"
@@ -1328,6 +1337,8 @@ if ($SkipOpenClaw) {
     Copy-Tree -Source (Join-Path $argoDir 'skills\argo-init') -Destination $openClawSkillDest
 Write-Host "  argo\skills\ea-human-reconcile -> $OpenClawHome\skills\ea-human-reconcile (OpenClaw managed skill, all agents)"
 Copy-Tree -Source (Join-Path $argoDir 'skills\ea-human-reconcile') -Destination (Join-Path (Join-Path $OpenClawHome 'skills') 'ea-human-reconcile')
+Write-Host "  argo\skills\ontology-authoring -> $OpenClawHome\skills\ontology-authoring (OpenClaw managed skill, all agents)"
+Copy-Tree -Source (Join-Path $argoDir 'skills\ontology-authoring') -Destination (Join-Path (Join-Path $OpenClawHome 'skills') 'ontology-authoring')
 # agent-search-diagnosis is OpenCode-only (it assumes `opencode` session export); not deployed to OpenClaw.
 
     Write-Host '  OpenClaw injects AGENTS.md into Project Context on every session, so the wakeup'
@@ -1349,7 +1360,7 @@ if ($SkipDoubao) {
     # custom connector UI (STDIO), not a config file, so the installer emits a
     # copy-paste connector recipe instead of writing a config.
     # agent-search-diagnosis is OpenCode-only (it assumes `opencode` session export); not deployed to Doubao.
-    $doubaoSkills = @('argo-init', 'ea-human-reconcile')
+    $doubaoSkills = @('argo-init', 'ea-human-reconcile', 'ontology-authoring')
     $doubaoSkillsSrc = Join-Path $argoDir 'skills'
     Write-Host '==> Deploying Doubao (desktop agent mode) integration'
     Copy-DoubaoSkills -Root (Join-Path $DoubaoWorkspace '.user_skills') -SourceSkillsRoot $doubaoSkillsSrc -SkillNames $doubaoSkills -Label 'workspace .user_skills'
@@ -1602,8 +1613,8 @@ if ($SkipCodex) {
     Write-Host "[Codex 1/3] argo\rules\archgraph.instructions.md -> $codexAgentsPath (Codex global AGENTS.md, frontmatter stripped)"
     Write-ArchGraphRuleBlock -DestPath $codexAgentsPath -RuleText $ruleSrcContent -Label 'Codex rule'
 
-    Write-Host "[Codex 2/3] argo\skills -> $codexSkillsRoot (Codex user skills: argo-init, ea-human-reconcile)"
-    Copy-DoubaoSkills -Root $codexSkillsRoot -SourceSkillsRoot (Join-Path $argoDir 'skills') -SkillNames @('argo-init', 'ea-human-reconcile') -Label 'Codex user skills'
+    Write-Host "[Codex 2/3] argo\skills -> $codexSkillsRoot (Codex user skills: argo-init, ea-human-reconcile, ontology-authoring)"
+    Copy-DoubaoSkills -Root $codexSkillsRoot -SourceSkillsRoot (Join-Path $argoDir 'skills') -SkillNames @('argo-init', 'ea-human-reconcile', 'ontology-authoring') -Label 'Codex user skills'
     # agent-search-diagnosis is OpenCode-only (it assumes `opencode` session export); not deployed to Codex.
 
     if ($SkipMcp) {

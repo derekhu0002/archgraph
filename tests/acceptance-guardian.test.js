@@ -87,6 +87,7 @@ const DELIVERABLE_GUARDS = [
   ['FEATURE: schema bundle (default + custom schema decoupling)', 'tests/schema-bundle.test.js'],
   ['FEATURE: schema bundle per-type attribute contracts (attributesByElementType)', 'tests/schema-attribute-contracts.test.js'],
   ['FEATURE: schema bundle extends inheritance (base + delta)', 'tests/schema-bundle-extends.test.js'],
+  ['FEATURE: agent-discoverable ontology authoring (schema:true contract + skill + Tier 3 guardrail)', 'tests/ontology-authoring-skill.test.js'],
   ['FEATURE: ontology validation extension (opt-in write-delta + init-full real engine)', 'tests/ontology-validation-extension.test.js'],
   ['FEATURE: ontology sidecar drift guard (sandbox copy == production)', 'tests/ontology-sidecar-drift.test.js'],
   ['FEATURE: Codex harness adaptation (rules/AGENTS.md + skills + MCP config.toml)', 'tests/argo-codex.test.js'],

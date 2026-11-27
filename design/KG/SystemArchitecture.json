@@ -4580,7 +4580,7 @@
       "name": "项目总管工作记忆摘要",
       "type": "Business Object",
       "parent": "project-overseer-001",
-      "description": "项目总管工作记忆摘要（会话 · 2026-11-03 · 任务结束记忆捕获协议 v2）\n\n【会话目标】处理 GitHub issue #18：任务/会话结束前的记忆捕获应由 ArchGraph 框架统一提供。\n\n【方案裁决（人类伙伴三次修订）】①只做任务结束、不是每轮（逐轮总结 token 成本高）；②框架定协议、Paperclip 做门禁；③Paperclip 在 done 前检查总结里的 `memory-capture: argo:<graphKey>#<elementId>`（未写为 `none: <原因>`），缺失则阻断两次并给模板，两次后直接放行、不升级人工；④框架不硬拦、不做 CLI/MCP 校验器、不感知任务状态。\n\n【交付】commit 1f25191（Tier 3）：argo/rules/archgraph.instructions.md 新增 <TaskMemoryCapture> + CoreRule 15 + SessionMemorySummarization 第5条；tests/argo-rules-task-memory-capture.test.js（7 条 AT，含标记解析器与无 CLI/MCP 负向验收）；acceptance-guardian 注册；archgraph-workflow-rules 挂 AT-rules-13；协议元素 overseer-mem-capture-session-scope-001（v2）。修复 overseer-ltm-layering 的陈旧成员断言（含 recall-before-acting）。\n\n【验证】npm test 848/848（0 fail 0 skip）；validateSystemArchitecture passed；argo-deploy 测试一次因 Doubao 文件占用失败、重跑 12/12 通过（环境瞬时）。\n\n【发布部署】76e4b1c 发布 archgraph-argo@0.29.31（shasum 6046be5f…）→ 第14次轮询可见 → npm i -g → argo-deploy -SkipEnv；opencode/dsh/codex/openclaw 的 AGENTS.md 均含 <TaskMemoryCapture>；OpenClaw ARGO_REPO_ROOT 未 pin（全局包运行导致，需 -OpenClawRepoRoot 可 pin）。\n\n【WSL2 更新（2026-11-03，ocpc/root）】npm i -g 0.29.31（0.29.30→0.29.31）；argo-deploy -SkipEnv 且 OPENCODE_SYSTEM_CONFIG_PATH=/etc/opencode/opencode.json：/etc/opencode/AGENTS.md 含 <TaskMemoryCapture>（4 处），/etc/opencode/opencode.json 保留 Paperclip runtime 指令与 experimental.mcp_timeout（备份 /root/.argo/backups/2026-11-03-pre-0.29.31/）；用户级 /root/.config/opencode/AGENTS.md 规则块按设计移除（运营内容 529B 保留）；DSH/Codex/Cursor/OpenClaw/Doubao 规则同步；WSL 与 Windows 共用 Neo4j 127.0.0.1:7687，archgraph 库 432/299/94 且含协议与发布元素，无需二次同步。\n\n【待办】①宿主重启/新会话加载新规则；②Paperclip 侧按协议适配（框架不提供接口）；③沿用旧待办：actionTasks 复测、argo-init skill PATH 说明等。\n\n【经验】常驻契约 + 控制面门禁 + 标记自检，比框架硬拦更轻且不卡任务链；放行后框架无法补写，只能记录 missed。WSL 与 Windows 共用 Neo4j，graph 更新会双向可见。\n\n【收尾（2026-11-03）】issue #18 已回复（comment 6605076259，issue 保持开启待 Paperclip 适配）；WSL2 ocpc 已更新 0.29.31 且 /etc/opencode 覆盖（备份 + 合并保留 Paperclip runtime/mcp_timeout）；graph 共用 Neo4j，archgraph 432/299/94 含新元素；最终提交 f079af5。待人类伙伴重启宿主验证；Paperclip 侧由其自行适配。",
+      "description": "项目总管工作记忆摘要（会话 · 2026-11-26 · 云端统一图谱服务讨论，已搁置）\n\n【会话目标】讨论把 ARGO MCP 逻辑上云、canonical JSON 继续留仓的多项目图谱统一服务。\n\n【结论】① 岔口已定：每项目独立 namespace 的统一读服务，不物理合并图（与联邦设计相容）。② 方向：边缘薄只落盘、读逻辑全在云、写逻辑（投影/校验/去重）上云、canonical 为写主权。③ 关键纠正：写不能『先投影→校验→落盘』（源/派生倒置、去重自匹配、幽灵漂移、TOCTOU）；canonical 的 git commit 是唯一提交点/线性化点，云投影派生+版本检查+可从任意 commit 重建、读者只看已提交。④ 写协议 A 乐观 dry-run / B 暂存两阶段（均未选）。⑤ Schema 云侧发版（版本+digest）、仓只 pin 一行、端机按 digest 缓存 bundle。⑥ 待接受代价：写必须在线、语义近重在并发下 best-effort。\n\n【状态】人类伙伴『先搁置』，未动手；详见 T2 元素 overseer-eval-mcp-cloud-hosting-001（已追写续论段）。\n\n【上一会话】issue #18 任务结束记忆捕获协议 v2（见 LTM，T1 不展开）。",
       "attributes": [
         {
           "name": "memoryTier",
@@ -4602,7 +4602,7 @@
         },
         {
           "name": "lastSummaryAt",
-          "value": "2026-11-03",
+          "value": "2026-11-26",
           "description": "Recall-before-acting 交付/发布/部署完成，等待重启后按 actionTasks 复测"
         },
         {
@@ -14489,7 +14489,7 @@
           "description": "design/KG/SystemArchitecture.json; archgraph.qea（记录云化可行性评估：分能力结论 + 三阶段推荐 + 待裁决 Q1-Q3）"
         }
       ],
-      "description": "评估（2026-11-26，项目总管，人类伙伴问『把本地 MCP 搬到云侧、客户端只接 URL』的可行性与最佳方案；纯分析，无代码/图结构变更）。\n【前提纠正】①已有远端：graph-mcp（https://argo.derekworkspacev5.com/mcp，默认写入部署包）＋联邦中心（registry-broker：register/discover/authorize/read，deny-by-default）＋镜像宿主（mirror_sync，真 Neo4j+embedding），但只是『图谱资产库 + 联邦读』，不是完整 19+ 工具面。②本地真正重依赖=Node(必需)＋Neo4j(语义/Cypher 需要)＋embedding(默认可配)＋repo 内 canonical JSON＋.qea；部署门槛主体是 Neo4j+embedding，不是 MCP 进程本身。③仓库/图中无 'Flux' 组件，需人类确认所指。\n【结论（分能力）】只读+语义检索上云=完全可行且已有大半；写入上云=可行但属架构变更（canonical 现为『repo 内被 git 版本化的文件』，云写它需二选一：云侧托管图谱存储脱离 repo，或云侧持有每租户 repo 写权限——多租户 git 工作树/并发/沙箱）；『只接一个 URL 就完事』仅对 MCP 传输成立，skills/rules/agents/AGENTS.md 仍需落本地宿主，repo 与 commit 追溯仍是契约（除非转托管知识库模型）；多租户 SaaS=大工程（认证/隔离/密钥/审计/备份/常驻 Neo4j+embedding 成本）。\n【推荐方案：一份代码两种部署模式，云化为部署/传输层，不写进 argo/** 核心】P1 托管只读+语义 MCP（每 workspace 一实例/库，客户端 url+token，吃掉约 80% 部署摩擦，复用镜像引擎与联邦鉴权骨架）；P2 托管写入且以 GitOps 持久化（服务成为 canonical owner，每次变更落 git 提交，把既有『commit+登记 commit id』契约平移到云侧，同时可导出回 repo；写权限从 FS 路径改为租户+workspace+token scope）；P3 保留本地/边缘模式供企业/离线（私有 repo、.qea、自建 embedding），与云共用同一 server。可选即时减阻：托管 Neo4j(Aura)/容器化一键 compose。\n【待人类裁决】Q1 canonical 图『跟 repo 走(git-native，现状)』还是『云侧托管(repo-independent 知识库)』——决定 P2 形态与能否只给 URL；Q2 目标客户=个人/小团队 vs 多租户 SaaS；Q3 数据主权/合规（架构图为敏感资产）；另需确认 'Flux' 具体指代。\n【关键证据】README Install/Dependencies（Node 唯一必需，Neo4j/embedding 决定语义能力）；docs/external-graph-query.md（联邦读 deny-by-default）；里程碑 graph-mcp 部署/联邦中心；workspace-write-guard（写权限=本地 FS 路径+sessionWorkspaceRoot 信任，需换租户身份）；graph-write-lock（整文件读-改-写，云侧需真实并发/存储层）；docs/tablet-archgraph-app-insight.md（已有『瘦客户端+Hub 远程前端』同向结论）。",
+      "description": "评估（2026-11-26，项目总管，人类伙伴问『把本地 MCP 搬到云侧、客户端只接 URL』的可行性与最佳方案；纯分析，无代码/图结构变更）。\n【前提纠正】①已有远端：graph-mcp（https://argo.derekworkspacev5.com/mcp，默认写入部署包）＋联邦中心（registry-broker：register/discover/authorize/read，deny-by-default）＋镜像宿主（mirror_sync，真 Neo4j+embedding），但只是『图谱资产库 + 联邦读』，不是完整 19+ 工具面。②本地真正重依赖=Node(必需)＋Neo4j(语义/Cypher 需要)＋embedding(默认可配)＋repo 内 canonical JSON＋.qea；部署门槛主体是 Neo4j+embedding，不是 MCP 进程本身。③仓库/图中无 'Flux' 组件，需人类确认所指。\n【结论（分能力）】只读+语义检索上云=完全可行且已有大半；写入上云=可行但属架构变更（canonical 现为『repo 内被 git 版本化的文件』，云写它需二选一：云侧托管图谱存储脱离 repo，或云侧持有每租户 repo 写权限——多租户 git 工作树/并发/沙箱）；『只接一个 URL 就完事』仅对 MCP 传输成立，skills/rules/agents/AGENTS.md 仍需落本地宿主，repo 与 commit 追溯仍是契约（除非转托管知识库模型）；多租户 SaaS=大工程（认证/隔离/密钥/审计/备份/常驻 Neo4j+embedding 成本）。\n【推荐方案：一份代码两种部署模式，云化为部署/传输层，不写进 argo/** 核心】P1 托管只读+语义 MCP（每 workspace 一实例/库，客户端 url+token，吃掉约 80% 部署摩擦，复用镜像引擎与联邦鉴权骨架）；P2 托管写入且以 GitOps 持久化（服务成为 canonical owner，每次变更落 git 提交，把既有『commit+登记 commit id』契约平移到云侧，同时可导出回 repo；写权限从 FS 路径改为租户+workspace+token scope）；P3 保留本地/边缘模式供企业/离线（私有 repo、.qea、自建 embedding），与云共用同一 server。可选即时减阻：托管 Neo4j(Aura)/容器化一键 compose。\n【待人类裁决】Q1 canonical 图『跟 repo 走(git-native，现状)』还是『云侧托管(repo-independent 知识库)』——决定 P2 形态与能否只给 URL；Q2 目标客户=个人/小团队 vs 多租户 SaaS；Q3 数据主权/合规（架构图为敏感资产）；另需确认 'Flux' 具体指代。\n【关键证据】README Install/Dependencies（Node 唯一必需，Neo4j/embedding 决定语义能力）；docs/external-graph-query.md（联邦读 deny-by-default）；里程碑 graph-mcp 部署/联邦中心；workspace-write-guard（写权限=本地 FS 路径+sessionWorkspaceRoot 信任，需换租户身份）；graph-write-lock（整文件读-改-写，云侧需真实并发/存储层）；docs/tablet-archgraph-app-insight.md（已有『瘦客户端+Hub 远程前端』同向结论）。\n\n【续论（同日 2026-11-26，已搁置）人类伙伴细化方向后达成】\n① Q1 已定：canonical 继续跟 repo 走（git-native、留仓），不上云托管存储；写主权在仓、云只做派生投影。\n② 目标＝每项目独立 namespace 的统一『读服务』+ 云侧治理/展示；不是把多项目图物理合并（与 design-federated-intent-graph-001、overseer-federation-vision-001 相容）。\n③ 端侧薄：本地 MCP 只落盘，读逻辑全在云，写逻辑（投影/校验/去重）上云。\n④ 写流程关键纠正：不可『先在云侧投影→校验→成功→端侧落盘』（源/派生倒置、去重自匹配、幽灵/漂移、TOCTOU）。铁律：canonical 的 git commit 是唯一提交点/线性化点；云投影派生、版本检查、可从任意 commit 重建、读者只看已提交。\n⑤ 写协议二选一（均未定）：A 乐观 dry-run（云只校验不改投影 → 端侧写+commit → 云幂等 apply+版本检查）；B 暂存两阶段 overlay（云暂存→签名 token→端侧 commit→云 publish，失败回滚）。\n⑥ Schema：云侧注册表/发版（版本+digest），仓只 pin 一行 {id,version,digest}，端机按 digest 缓存 bundle（仿 npm 缓存）。\n⑦ 待拍板代价：写是否接受『必须在线』；语义近重并发下 best-effort 是否可接受。\n【续论状态】人类伙伴『先搁置』，未动手。",
       "id": "overseer-eval-mcp-cloud-hosting-001",
       "name": "评估：ARGO MCP 云化可行性（托管只读 / 写入 GitOps / 多租户）",
       "parent": "project-overseer-001",
@@ -14699,6 +14699,42 @@
       "id": "overseer-argo-0-29-37-release-001",
       "name": "里程碑：发布 archgraph-argo@0.29.37（issue #20 收尾：remove 返回即 Aligned + 零关系 coherence 边缘）",
       "type": "Business Object"
+    },
+    {
+      "id": "wp-ontology-authoring-discoverability-001",
+      "name": "Agent 可发现并正确修改本体（ontologyAuthoring 自描述 + ontology-authoring skill + Tier 3 护栏）",
+      "type": "Work Package",
+      "description": "让消费项目里的 Agent 不靠外部文档就能发现“本体可替换”，并按正确方法修改：① queryNeo4jGraph {schema:true} 在默认/workspace/override 任一模式下都返回 ontologyAuthoring 自描述契约（workspaceBundleDir=.argo/schema、extendsDefault=default、分层文件、standalone 必须声明 actorElementType、自定义 schema 必须自建图、skill 名、Tier 3 + 需人类确认、绝不改 ~/.argo/schema）；② 随包部署 argo/skills/ontology-authoring/SKILL.md（四层文件 + 路线A extends default 增量 / 路线B standalone 整包 + 修改后 validateSystemArchitecture 与 argo-init 验收）；③ 常驻规则 <Ontology> 增补“本体可替换 + 结构性变更需人类伙伴确认 + 只改仓内 .argo/schema”；④ package.json files 与各 harness 部署清单同步，[1..22]/22 编号不变。验收 tests/ontology-authoring-skill.test.js。",
+      "testcases": [
+        {
+          "name": "AT-ontology-authoring-01",
+          "description": "GIVEN 默认（无 .argo/schema）或 workspace（有 .argo/schema）工作区；WHEN 调用 queryNeo4jGraph {schema:true}；THEN schema.ontologyAuthoring 均返回 supported=true、workspaceBundleDir=.argo/schema、extendsDefault=default、skill=ontology-authoring、requiresHumanApproval=true、requiresOwnGraph=true。",
+          "type": "Acceptance Test",
+          "Input": "tests/ontology-authoring-skill.test.js",
+          "acceptanceCriteria": "tests/ontology-authoring-skill.test.js"
+        },
+        {
+          "name": "AT-ontology-authoring-02",
+          "description": "GIVEN 已部署的 argo 包；WHEN Agent 命中“自定义本体/schema bundle/新增元素类型”触发词；THEN argo/skills/ontology-authoring/SKILL.md 存在且可被模型调用，给出四层文件、路线A（extends:default + addElementTypes/addRelationships/overrideMatrix，config-only 即可）与路线B（standalone 必须声明 actorElementType + 自建 design/KG/SystemArchitecture.json）、只改仓内 .argo/schema、改前人类确认、改后 validateSystemArchitecture + argo-init 验收。",
+          "type": "Acceptance Test",
+          "Input": "tests/ontology-authoring-skill.test.js",
+          "acceptanceCriteria": "tests/ontology-authoring-skill.test.js"
+        },
+        {
+          "name": "AT-ontology-authoring-03",
+          "description": "GIVEN npm 发布包与 install-argo 安装器；WHEN 打包/部署到 Copilot/Cursor/OpenCode/DSH/OpenClaw/Doubao/Codex；THEN package.json files 含 argo/skills/ontology-authoring，各 harness skill 根均含该 SKILL.md，且 [1..22]/22 步骤编号不变。",
+          "type": "Acceptance Test",
+          "Input": "tests/ontology-authoring-skill.test.js",
+          "acceptanceCriteria": "tests/ontology-authoring-skill.test.js"
+        },
+        {
+          "name": "AT-ontology-authoring-04",
+          "description": "GIVEN 常驻规则 argo/rules/archgraph.instructions.md；THEN <Ontology> 声明本体可替换（<workspace>/.argo/schema）、结构性变更需先经人类伙伴确认、只改仓内 bundle 不得改 ~/.argo/schema。",
+          "type": "Acceptance Test",
+          "Input": "tests/ontology-authoring-skill.test.js",
+          "acceptanceCriteria": "tests/ontology-authoring-skill.test.js"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -19097,7 +19133,8 @@
         "doc-external-graph-query-001",
         "argo-env-no-acl-guard-001",
         "wp-schema-attribute-contracts-001",
-        "wp-schema-bundle-extends-001"
+        "wp-schema-bundle-extends-001",
+        "wp-ontology-authoring-discoverability-001"
       ],
       "included_relationships": []
     },

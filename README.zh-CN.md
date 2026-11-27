@@ -117,7 +117,7 @@ argo-deploy
 
 1. **安装（一次）。** 同路线 A。
 
-2. **编写你的 schema。** 把你的建模语言放到 `.argo/schema/` 下。一份**独立** bundle —— 一个完整的 `SystemArchitecture.schema.json`，编辑其两个 `$defs` 枚举数组 `archimateElementType` 与 `archimateRelationshipType` —— **还必须**在 `schema-bundle.config.json` 中声明 `actorElementType`，设为你某个元素类型（若你的 schema 确实没有 actor 概念则设为 `null`），否则会加载失败即阻断（`bundleValidation.status: "failed"`），校验/写入都会被阻塞。仅 `extends: "default"` 的 bundle 只需那份 config。`schema-bundle.rules.json` 保持可选（没有它时端点检查较为宽松）。
+2. **编写你的 schema。** 把你的建模语言放到 `.argo/schema/` 下。一份**独立** bundle —— 一个完整的 `SystemArchitecture.schema.json`，编辑其两个 `$defs` 枚举数组 `archimateElementType` 与 `archimateRelationshipType` —— **还必须**在 `schema-bundle.config.json` 中声明 `actorElementType`，设为你某个元素类型（若你的 schema 确实没有 actor 概念则设为 `null`），否则会加载失败即阻断（`bundleValidation.status: "failed"`），校验/写入都会被阻塞。仅 `extends: "default"` 的 bundle 只需那份 config。`schema-bundle.rules.json` 保持可选（没有它时端点检查较为宽松）。Agent 不必被额外告知这套机制：它启动时的 `queryNeo4jGraph {schema:true}` 会返回 `ontologyAuthoring` 契约，随包部署的 `ontology-authoring` skill 给出完整步骤。这是 Tier 3 结构性变更——先经你批准，只改仓内 `.argo/schema`（绝不改 `~/.argo/schema`），改后跑 `validateSystemArchitecture` 与 `argo-init`。
 
 3. **自己编写图谱。** 使用自定义 schema 时，`argo-init` **不会**创建图谱 —— 打包的默认图与你的词汇不匹配 —— 它会**失败即阻断**并报 `NO_DEFAULT_GRAPH`。在任何 MCP 写入之前，手工创建 `design/KG/SystemArchitecture.json`，使用你自己的元素与关系类型以及你自己的根视图。然后让你的编码 Agent 运行 `argo-init` 来校验它。
 

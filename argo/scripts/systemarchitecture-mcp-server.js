@@ -3810,6 +3810,30 @@ function probeElementPresence(architecturePath, workspaceRoot, elementId) {
   }
 }
 
+// Self-describing ontology-authoring contract. The framework stays
+// modeling-language-neutral: this names only the GENERIC bundle files/fields,
+// never a modeling language. It is returned in every mode (default / workspace /
+// override) so an agent discovers, at its startup schema read, that the ontology
+// is replaceable and where the procedure lives — without an external doc.
+const ONTOLOGY_AUTHORING_CONTRACT = Object.freeze({
+  supported: true,
+  skill: 'ontology-authoring',
+  workspaceBundleDir: '.argo/schema',
+  extendsDefault: 'default',
+  files: {
+    types: 'SystemArchitecture.schema.json',
+    config: 'schema-bundle.config.json',
+    rules: 'schema-bundle.rules.json',
+    optional: ['ontology-axioms.json', 'GUIDE.md'],
+  },
+  standaloneRequires: ['types', 'config#actorElementType'],
+  requiresOwnGraph: true,
+  changeTier: 3,
+  requiresHumanApproval: true,
+  neverEdit: '~/.argo/schema (shared by every project)',
+  validateWith: ['validateSystemArchitecture', 'argo-init'],
+});
+
 function queryNeo4jGraphSchemaResult(architecturePath, workspaceRoot) {
   const schema = buildNeo4jGraphSchema(architecturePath);
   let typeEnums = {};
@@ -3856,6 +3880,7 @@ function queryNeo4jGraphSchemaResult(architecturePath, workspaceRoot) {
       ...schema,
       ...typeEnums,
       ...schemaBundleInfo,
+      ontologyAuthoring: ONTOLOGY_AUTHORING_CONTRACT,
     },
     usage: {
       scopeGraph: 'MATCH (e:Element {graphKey: $graphKey}) ...',

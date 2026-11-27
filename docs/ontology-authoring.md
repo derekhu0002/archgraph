@@ -83,6 +83,17 @@ Example:
 <your-repo>/design/KG/SystemArchitecture.json   # you author it (a custom schema fails closed without it)
 ```
 
+## How an agent discovers and applies this
+`queryNeo4jGraph` with `{schema:true}` always returns an `ontologyAuthoring`
+contract (workspace bundle dir, additive `extends` entry point, the layered
+files, the standalone `actorElementType` requirement, `requiresOwnGraph`, change
+tier, and the shared `~/.argo/schema` that must never be edited). The
+`ontology-authoring` skill — shipped in the npm package and deployed to every
+harness skill root — carries the step-by-step procedure (route A `extends`
+delta vs. route B standalone, validation, and failure recovery). Treat a change
+as Tier 3: confirm with the human partner, edit only `<workspace>/.argo/schema`,
+then run `validateSystemArchitecture` and `argo-init`.
+
 Runnable references: the prebuilt bundles under [`custom-schema/`](../custom-schema/README.md)
 (Team Graph, Finance CDM, Industry 4.0 AAS, STIX Threat Intelligence, UML 2, SysML, IPD, Mathematics)
 and the ontology-engine samples (Team Graph + PROV-O) under

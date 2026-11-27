@@ -40,6 +40,7 @@ Resolve the workspace modeling language before acting; do not assume ArchiMate. 
 2. `schemaKind` `workspace`/`override`: the repository's own schema bundle. Its element/relationship types, endpoint rules, root-view name, per-view element limit and guide govern every read and write — never assume ArchiMate types here.
 3. `actorElementType` is the element type whose members are Actors (default `Business Actor`; `null` = no actor concept → skip Actor identification). Host override: ARGO_ACTOR_ELEMENT_TYPE.
 4. If `bundleValidation.status` is `failed`, the workspace schema is misconfigured: report it to the human partner and do not write until it is fixed.
+5. The ontology is replaceable, and `queryNeo4jGraph` `{schema:true}` returns an `ontologyAuthoring` contract saying so in every mode. A workspace may ship its own bundle under `<workspace>/.argo/schema/` (`extends:"default"` + `addElementTypes`/`addRelationships`/`overrideMatrix` for an additive profile). Changing the ontology is a Tier 3 structural change: get the human partner's approval first, edit ONLY the workspace bundle (never `~/.argo/schema`, which is shared by every project), then run `validateSystemArchitecture` and `argo-init`. The `ontology-authoring` skill holds the procedure; a custom schema must also author its own graph.
 </Ontology>
 
 <PrincipleIndexGuideline>
