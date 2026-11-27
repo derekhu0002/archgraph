@@ -4580,7 +4580,7 @@
       "name": "项目总管工作记忆摘要",
       "type": "Business Object",
       "parent": "project-overseer-001",
-      "description": "项目总管工作记忆摘要（会话 · 2026-11-26 · 云端统一图谱服务讨论，已搁置）\n\n【会话目标】讨论把 ARGO MCP 逻辑上云、canonical JSON 继续留仓的多项目图谱统一服务。\n\n【结论】① 岔口已定：每项目独立 namespace 的统一读服务，不物理合并图（与联邦设计相容）。② 方向：边缘薄只落盘、读逻辑全在云、写逻辑（投影/校验/去重）上云、canonical 为写主权。③ 关键纠正：写不能『先投影→校验→落盘』（源/派生倒置、去重自匹配、幽灵漂移、TOCTOU）；canonical 的 git commit 是唯一提交点/线性化点，云投影派生+版本检查+可从任意 commit 重建、读者只看已提交。④ 写协议 A 乐观 dry-run / B 暂存两阶段（均未选）。⑤ Schema 云侧发版（版本+digest）、仓只 pin 一行、端机按 digest 缓存 bundle。⑥ 待接受代价：写必须在线、语义近重在并发下 best-effort。\n\n【状态】人类伙伴『先搁置』，未动手；详见 T2 元素 overseer-eval-mcp-cloud-hosting-001（已追写续论段）。\n\n【上一会话】issue #18 任务结束记忆捕获协议 v2（见 LTM，T1 不展开）。",
+      "description": "项目总管工作记忆摘要（会话 · 2026-11-27 · 本体编辑可发现性）\\n\\n【本会话】人类伙伴问“装了 argo 的机器上跑新项目，Agent 会自己改本体吗？它怎么知道有这个功能？”。结论：框架只声明了概念、没给方法（docs/ontology-authoring.md 与 custom-schema/ 均未随包部署，argo-init 只报告 schema kind）。已落地 commit cf1fb46：① schema:true 全模式返回 ontologyAuthoring 自描述；② 随包 ontology-authoring skill 并部署到全部 harness；③ <Ontology> 第 5 条护栏（Tier 3、需人类伙伴批准、只改仓内 .argo/schema、绝不改 ~/.argo/schema）。npm test 869/0/0，validateSystemArchitecture passed。详见 overseer-task-ontology-authoring-skills-001。\\n\\n【上一会话（未展开）】2026-11-26 ARGO MCP 云化讨论，人类伙伴搁置；结论见 overseer-eval-mcp-cloud-hosting-001。",
       "attributes": [
         {
           "name": "memoryTier",
@@ -4602,7 +4602,7 @@
         },
         {
           "name": "lastSummaryAt",
-          "value": "2026-11-26",
+          "value": "2026-11-27",
           "description": "Recall-before-acting 交付/发布/部署完成，等待重启后按 actionTasks 复测"
         },
         {
@@ -14734,6 +14734,42 @@
           "Input": "tests/ontology-authoring-skill.test.js",
           "acceptanceCriteria": "tests/ontology-authoring-skill.test.js"
         }
+      ],
+      "attributes": [
+        {
+          "name": "commit",
+          "value": "cf1fb46",
+          "description": "argo/scripts/systemarchitecture-mcp-server.js（schema:true 新增 ontologyAuthoring 契约）; argo/skills/ontology-authoring/SKILL.md（新 skill）; argo/rules/archgraph.instructions.md（<Ontology> 第5条 + 护栏）; package.json（files）; install-argo.ps1（Copilot/Cursor/OpenCode/DSH/OpenClaw/Doubao/Codex + managed 层部署）; tests/ontology-authoring-skill.test.js（4 AT）; tests/acceptance-guardian.test.js; tests/argo-doubao.test.js; README.md; README.zh-CN.md; docs/ontology-authoring.md; design/KG/SystemArchitecture.json"
+        },
+        {
+          "name": "deliveryStatus",
+          "value": "delivered"
+        }
+      ]
+    },
+    {
+      "id": "overseer-task-ontology-authoring-skills-001",
+      "name": "任务总结：让消费项目 Agent 自主发现并正确修改本体（ontologyAuthoring + ontology-authoring skill）",
+      "type": "Business Object",
+      "description": "【结果】消费项目的 Agent 在启动 schema 读取时即可发现“本体可替换”并拿到修改方法：queryNeo4jGraph {schema:true} 在 default/workspace/override 任一模式返回 ontologyAuthoring 契约（workspaceBundleDir=.argo/schema、extendsDefault=default、四层文件、standalone 需 config#actorElementType、requiresOwnGraph、Tier 3、需人类批准、neverEdit ~/.argo/schema、validateWith）；随包新增 argo/skills/ontology-authoring（路线A extends 增量 / 路线B standalone + 失败排查 + 验收），并部署到 Copilot/Cursor/OpenCode/DSH/OpenClaw/Doubao/Codex 与 OpenCode managed 层；常驻规则 <Ontology> 增第 5 条护栏。commit cf1fb46；文件：argo/scripts/systemarchitecture-mcp-server.js；argo/skills/ontology-authoring/SKILL.md；argo/rules/archgraph.instructions.md；package.json；install-argo.ps1；tests/ontology-authoring-skill.test.js；tests/acceptance-guardian.test.js；tests/argo-doubao.test.js；README.md；README.zh-CN.md；docs/ontology-authoring.md；design/KG/SystemArchitecture.json。\\n\\n【验证】npm test 869 pass / 0 fail / 0 skip；validateSystemArchitecture passed；4 条 AT（AT-ontology-authoring-01..04）。\\n\\n【决策】① 自描述放在每次唤醒必读的 schema:true（不依赖未随包部署的 docs/ 与 custom-schema/）；② 方法放随包 skill（渐进披露），不把步骤塞进常驻规则正文；③ 明确“改本体=Tier 3 + 人类批准 + 只改仓内 .argo/schema”，防止 Agent 悄悄换掉记忆宇宙或污染全机共享的 ~/.argo/schema。拒绝：把 docs 打进包（体积/漂移）、让规则硬编码 bundle 细节（耦合本体，违反框架↔本体解耦）。\\n\\n【踩坑】① 安装器里 $diagSkillSrc 变量名不可顺手改（OpenCode 步骤仍引用原名）；② tests/argo-doubao.test.js 对 Doubao skill 根有精确清单断言，新增 skill 必须同步，否则 1 fail；③ extends-only 的 workspace bundle 仍 requiresOwnGraph（initializeWorkspace 只在纯 default 时拷贝打包图，否则 NO_DEFAULT_GRAPH）——skill 已写明“类型与 base 兼容时可先复制 ~/.argo/defaults/design/KG/SystemArchitecture.json”的前提。\\n\\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-task-ontology-authoring-skills-001",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "ACTIVE"
+        },
+        {
+          "name": "lastSummaryAt",
+          "value": "2026-11-27"
+        },
+        {
+          "name": "commit",
+          "value": "cf1fb46",
+          "description": "design/KG/SystemArchitecture.json（登记本任务总结元素）"
+        }
       ]
     }
   ],
@@ -19758,7 +19794,8 @@
       "parent_element_name": "项目总管",
       "description": "项目总管 T2 记忆分层视图：自定义本体 bundle 与联邦资产（提交/复用）的工作记录。",
       "included_elements": [
-        "overseer-milestone-mathematics-ontology-001"
+        "overseer-milestone-mathematics-ontology-001",
+        "overseer-task-ontology-authoring-skills-001"
       ],
       "included_relationships": []
     },
