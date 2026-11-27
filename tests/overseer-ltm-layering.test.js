@@ -49,6 +49,7 @@ const MEMBERS_BY_VIEW = {
   ],
   'overseer-ontology-001': [
     'overseer-milestone-mathematics-ontology-001',
+    'overseer-task-ontology-authoring-skills-001',
   ],
 };
 
