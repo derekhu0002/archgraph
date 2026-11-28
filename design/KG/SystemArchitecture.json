@@ -14935,6 +14935,12 @@
       "id": "overseer-argo-0-29-39-release-001",
       "name": "里程碑：发布 archgraph-argo@0.29.39（规则分层落地 + Windows/WSL 双端部署与验证）",
       "type": "Business Object"
+    },
+    {
+      "description": "【任务】人类伙伴指出：ARG-25 把 memory capture 等「几乎每个任务都遵守」的规则下沉到 skill，Agent 看不到 → 规则失效。要求按「高频→常驻、特殊场景→skill」重新排查全部分层。\n【判据】唯一标准：规则是否几乎每个任务都要遵守；是则必须常驻完整正文，仅特殊场景（委派/联邦/本体/初始化/诊断/对账）才可进 skill。\n【结果与证据】commit 2b0431d（10 files, +268/-216）。常驻 argo/rules/archgraph.instructions.md 13.9KB→27.9KB，新增全量正文：QueryPriorityGuideline、ExplorationGuideline、ToolsGuideline、MemoryTriggerTiming、SessionMemorySummarization、TaskMemoryCapture（含 memory-capture 标记语法与两次阻断语义）、MemoryRecallGuideline、MemoryTierConventions、ArmingFirst、IntentArchitectureFirst、AcceptanceTestFirst、ChangeTierGate、GraphDeduplication、LosslessWrite、ContentStoragePolicy；新增 CoreRule 17（只做本 Actor 的工作，越界改委派）。skill 缩减为「工具机制」：argo-graph-write 的 WriteToolDetails/WriteValidation、argo-memory-ops 的 MemoryOperatorDetails、argo-retrieval 的 GraphQueryGuideline；delegation 删去「只做本角色工作」（升为 CoreRule 17）与重复的 Actor 记忆位置（改指向 MemoryTierConventions）。AT-rules-14 重写：高频规则常驻且正文>200 字符、场景章节不常驻、常驻规则不得在 skill 中重复、常驻<32KB、路由表与部署链完整。\n【验证】npm test 878 pass / 0 fail / 0 skip；validateSystemArchitecture passed；commit 13b5b68 登记本 commit 于 archgraph-workflow-rules 元素。\n【关键决策】保留 argo-graph-write/argo-memory-ops/argo-retrieval 三个 skill 但只放工具机制（参数名、preview/apply、墓碑台账、视图与属性 id、Cypher 只读规则），规则与机制严格不重复（由 AT 守护）。被否方案：删除这三个 skill（会丢工具细节、波及部署链）；只回流 memory（graph-write 的验收/分级仍不可见）。\n【坑与修复】① 失效模式是反向的：ARG-25 只优化了上下文成本，牺牲了规则可见性；本次以可见性优先。② 常驻回升到 27.9KB（整改前 29.9KB），仅省约 7%：真正的收益是不再出现「规则不在场」。③ 部署未做：按仓规只能从 registry 发布包部署（npm publish + argo-deploy -SkipEnv），本次仅完成仓库侧 + 图谱登记，各宿主仍是旧规则。④ 新增 AT：常驻规则禁止在过程 skill 中重复，防两边漂浮。\n【与 ARG-25 的关系】本任务推翻 ARG-25 的核心取舍（高频规则下沉），但保留其产物（分层文件、路由表、corpus 测试器）；ARG-25 元素保留为历史记录，本元素记录修正。\n【T2 元素】overseer-task-rules-resident-rollback-2026-11-28（视图 overseer-rules-001，Actor 归属按历史惯例记为项目总管，若不符需迁移）。\n\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-task-rules-resident-rollback-2026-11-28",
+      "id": "overseer-task-rules-resident-rollback-2026-11-28",
+      "name": "任务总结：高频规则回流常驻（推翻 ARG-25 过度下沉，commit 2b0431d）",
+      "type": "Business Object"
     }
   ],
   "relationships": [
@@ -19179,7 +19185,8 @@
         "overseer-mem-issue17-argo-init-entry-001",
         "overseer-mem-capture-session-scope-001",
         "overseer-eval-mcp-cloud-hosting-001",
-        "overseer-task-global-rules-slimming-2026-11-28"
+        "overseer-task-global-rules-slimming-2026-11-28",
+        "overseer-task-rules-resident-rollback-2026-11-28"
       ],
       "included_relationships": []
     },
