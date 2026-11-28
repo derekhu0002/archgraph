@@ -15008,6 +15008,11 @@
         {
           "name": "openIssue",
           "value": "WSL 规则双注入（2026-11-28 验证发现）：/etc/opencode/opencode.json 的 instructions 同时列出 /root/.config/opencode/AGENTS.md 与 /etc/opencode/AGENTS.md，而两者都含完整 ARGO 规则块（28,362B / 27,846B，用户层 mtime 18:28:01 晚于系统层 18:27:51）→ 每次会话重复注入约 28KB。设计上 Write-OpenCodeSystemConfig 经 RemoveRuleFromAgentsPath 应把用户层规则块剥离、只留 516B 用户内容；疑似随后又执行了一次不带 OPENCODE_SYSTEM_CONFIG_PATH 的部署或显式刷新用户层。修复：WSL 以 OPENCODE_SYSTEM_CONFIG_PATH=/etc/opencode/opencode.json 重跑 argo-deploy -SkipEnv（幂等，会重新剥离），或手工仅删除 /root/.config/opencode/AGENTS.md 的 ARGO 规则块（保留 516B 用户内容）。Windows 单层（用户级）无此问题。"
+        },
+        {
+          "name": "commit",
+          "value": "cf1f15d",
+          "description": "design/KG/SystemArchitecture.json; archgraph.qea（0.29.40 重启后双端部署验证记录 + WSL 规则双注入 openIssue）"
         }
       ]
     }
