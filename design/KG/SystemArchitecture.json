@@ -14872,6 +14872,11 @@
           "name": "commit",
           "value": "8459335",
           "description": "chore(release): archgraph-argo@0.29.39 — 分层规则发布；Windows/WSL 双端 npm i -g + argo-deploy -SkipEnv，部署后双端验证通过（skills/规则/版本）"
+        },
+        {
+          "name": "commit",
+          "value": "6f1e85d",
+          "description": "design/KG/SystemArchitecture.json — 记录 ARG-27 全局规则瘦身优化效果复测（常驻 -53.3%、按需 18–47%、契约 7/7+44/44、部署一致、全量 857 pass 无回归）"
         }
       ]
     },
