@@ -168,10 +168,7 @@ test('queryNeo4jGraph is registered in the tool list', () => {
 
 test('archgraph-rules-document-queryNeo4jGraph', () => {
   // GIVEN the global ARGO workflow rules file
-  const rules = fs.readFileSync(
-    path.join(__dirname, '..', 'argo', 'rules', 'archgraph.instructions.md'),
-    'utf8',
-  );
+  const rules = require('./_argo-rules-corpus').readCorpus();
   // THEN it documents the queryNeo4jGraph interface and its read-only contract
   assert.match(rules, /queryNeo4jGraph/);
   assert.match(rules, /GraphQueryGuideline/);

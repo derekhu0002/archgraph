@@ -109,7 +109,7 @@ test('AT read-friction: both MCP gateways advertise the same one-field contract'
 });
 
 test('AT read-friction: the rule text sends one field, not two', () => {
-  const rules = fs.readFileSync(RULES, 'utf8');
+  const rules = require('./_argo-rules-corpus').readCorpus();
   const tools = rules.match(/<ToolsGuideline>([\s\S]*?)<\/ToolsGuideline>/);
   const priority = rules.match(/<QueryPriorityGuideline>([\s\S]*?)<\/QueryPriorityGuideline>/);
   assert.ok(tools && priority);

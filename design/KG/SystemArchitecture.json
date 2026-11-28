@@ -14826,6 +14826,12 @@
           "value": "Windows host MCP/skill live after restart; WSL server probe live (client restart pending)"
         }
       ]
+    },
+    {
+      "type": "Business Object",
+      "name": "任务总结：全局规则瘦身与按需技能化（ARG-25 方案）",
+      "description": "【问题】人类伙伴问是否有优化方案：简化 30KB 级常驻全局规则，把过程性内容下沉到 skill，模型真正执行某任务时才按需拉取。\n【现状证据】常驻框架规则 argo/rules/archgraph.instructions.md = 25 个顶层段、29703 字节（约 9K tokens），每个 harness 每会话全量加载。前五大段：WakeupGuideline 2786 / CoreRules 2669 / PrincipleIndexGuideline 2479 / Ontology 1730 / QueryPriorityGuideline 1648。真正红线闸门（Wakeup+CoreRules）≈5.4KB，其余 ~24KB 是过程性细节。\n【关键判断】可安全下沉的判据：该规则是否已被 MCP/控制面机械强制。已被代码强制的（去重 reuse/allowDuplicate、无损写 acknowledgeLoss、schema 校验、memory-capture 标记、任务不结束）天然可把说明搬到 skill——漏加载也绕不过代码闸门，最坏是被挡住后重试。纯文本无强制的红线（绝不直改 JSON、经 MCP 读写、先检索后动手、commit 后登记）必须压缩成一行常驻 CoreRules。\n【方案】规则分三层，对齐记忆 Tier 与既有 Principle Index 渐进披露：R0 常驻=Wakeup 精简 + CoreRules 红线一行索引 + Attention + 触发路由表（任务类型→加载哪个 skill，约 1–2KB）；R1 按需 skill 六簇：argo-graph-write（Dedup+Lossless+IAF+Tier+AT+ContentStorage ~5.9KB）、argo-memory-ops（Summary+Timing+Capture+Recall+Tiers ~5.4KB）、argo-retrieval（QueryPriority+Exploration+GraphQuery+Tools ~3.4KB）、argo-delegation（Coperation+CapabilityDelegation ~1.7KB）、argo-federation（~1.3KB）、ontology 并入现有 ontology-authoring（Ontology ~1.7KB）。目标常驻 ~7KB（约 -75%）。\n【验证】遵循 framework-optimization-cross-scenario-001：场景（S-write/S-memory/S-retrieval/S-delegation/S-federation/S-ontology/S-readonly-QA）×规模，度量常驻字节、轮次、工具调用、红线违规（以规则验收用例通过为准）、任务成功率；改善须 token 下降且违规不增且无场景劣化，复用 memory-retrieval-profile.test.js 与 agent-cost-eval-view-001。\n【可行性坑】tests/argo-rules-*.test.js 共 11 个用例直接断言各 section 文本在 rules 文件内；搬迁需同步把断言迁移到对应 SKILL.md 并保留触发路由，属 Tier 2/3，须先改测试。\n【诚实评估】9K tokens 约为中等上下文 5–9%，收益更多来自注意力聚焦而非常规 token 成本，不应夸大。\n【状态】Phase 0 方案已交付人类伙伴，等待批准后实施 Phase 1（先搬 memory-ops 与 graph-write 两簇）。未改动任何规则文件或图结构。\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-task-global-rules-slimming-2026-11-28",
+      "id": "overseer-task-global-rules-slimming-2026-11-28"
     }
   ],
   "relationships": [
@@ -19068,7 +19074,8 @@
         "overseer-milestone-graph-write-lock-001",
         "overseer-mem-issue17-argo-init-entry-001",
         "overseer-mem-capture-session-scope-001",
-        "overseer-eval-mcp-cloud-hosting-001"
+        "overseer-eval-mcp-cloud-hosting-001",
+        "overseer-task-global-rules-slimming-2026-11-28"
       ],
       "included_relationships": []
     },

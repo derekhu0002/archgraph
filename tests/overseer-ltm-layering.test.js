@@ -33,6 +33,7 @@ const MEMBERS_BY_VIEW = {
     'overseer-milestone-critical-reasoning-001', 'overseer-milestone-graph-write-lock-001',
     'overseer-mem-issue17-argo-init-entry-001', 'overseer-milestone-lossless-write-001',
     'overseer-mem-capture-session-scope-001', 'overseer-principle-index-001',
+    'overseer-task-global-rules-slimming-2026-11-28',
   ],
   'overseer-retrieval-001': [
     'overseer-community-probe-001', 'overseer-harness-view-relations-001', 'overseer-mem-agent-cost-harness-001',

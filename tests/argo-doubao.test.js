@@ -111,7 +111,8 @@ test('install-argo.ps1 deploys the ArchGraph skills into both Doubao skill roots
 
     const workspaceSkills = path.join(paths.doubaoWorkspace, '.user_skills');
     const globalSkills = path.join(paths.doubaoHome, 'skills');
-    const skills = ['argo-init', 'ea-human-reconcile', 'ontology-authoring'];
+    const skills = ['argo-init', 'ea-human-reconcile', 'ontology-authoring',
+      'argo-graph-write', 'argo-memory-ops', 'argo-retrieval', 'argo-delegation', 'argo-federation'];
 
     // AT-doubao-01: every skill is deployed to BOTH the workspace .user_skills
     // root and the global ~/Doubao/skills root.
@@ -260,8 +261,9 @@ test('install-argo.ps1 refreshes an existing Doubao skill in place (idempotent)'
     // No duplicate skill folders created by the refresh.
     assert.deepEqual(
       fs.readdirSync(path.join(paths.doubaoWorkspace, '.user_skills')).sort(),
-      ['archgraph-argo', 'argo-init', 'ea-human-reconcile', 'ontology-authoring'],
-      'the skill root must contain exactly the four ArchGraph skills (agent-search-diagnosis is OpenCode-only)',
+      ['archgraph-argo', 'argo-delegation', 'argo-federation', 'argo-graph-write', 'argo-init',
+        'argo-memory-ops', 'argo-retrieval', 'ea-human-reconcile', 'ontology-authoring'],
+      'the skill root must contain exactly the ArchGraph skills (agent-search-diagnosis is OpenCode-only)',
     );
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

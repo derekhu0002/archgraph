@@ -5,10 +5,10 @@ const path = require('node:path');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 
-const rulesPath = path.join(__dirname, '..', 'argo', 'rules', 'archgraph.instructions.md');
+const { readCorpus } = require('./_argo-rules-corpus');
 
 function readRules() {
-  return fs.readFileSync(rulesPath, 'utf8');
+  return readCorpus();
 }
 
 test('archgraph-rules-document-capability-delegation', () => {

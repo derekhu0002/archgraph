@@ -95,7 +95,8 @@ test('install-argo.ps1 deploys OpenClaw rules, skill, and MCP registration', () 
     assert.ok(!agents.startsWith('---'), 'OpenClaw AGENTS.md must not start with YAML frontmatter');
     assert.match(agents, /<WakeupGuideline>/, 'must carry the wakeup gate');
     assert.match(agents, /<CoreRules>/, 'must carry the core rules');
-    assert.match(agents, /<ToolsGuideline>/, 'must carry the tools guideline');
+    assert.match(agents, /<RuleRouting>/, 'must carry the skill routing table (layered rules)');
+    assert.match(agents, /argo-retrieval/, 'routing must point at the on-demand retrieval skill');
     assert.match(agents, /UNCONDITIONAL STARTUP GATE/, 'must carry the rule body verbatim');
     assert.doesNotMatch(agents, /OpenClaw adapter note|OpenClaw edition|OpenClaw-specific/,
       'must not inject adapter/deployment prose into the working rule');
@@ -104,6 +105,9 @@ test('install-argo.ps1 deploys OpenClaw rules, skill, and MCP registration', () 
     const skill = fs.readFileSync(path.join(openClawHome, 'skills', 'argo-init', 'SKILL.md'), 'utf8');
     assert.match(skill, /name: argo-init/, 'skill must keep its OpenClaw-compatible frontmatter');
     assert.ok(fs.existsSync(path.join(openClawHome, 'skills', 'ea-human-reconcile', 'SKILL.md')), 'OpenClaw ea-human-reconcile skill must be deployed');
+    for (const name of ['argo-graph-write', 'argo-memory-ops', 'argo-retrieval', 'argo-delegation', 'argo-federation']) {
+      assert.ok(fs.existsSync(path.join(openClawHome, 'skills', name, 'SKILL.md')), `OpenClaw ${name} skill must be deployed`);
+    }
 
     // AT-2780-03: MCP -> ~/.openclaw/openclaw.json mcp.servers.argo.
     // OpenClaw is a fixed-workspace host; the workspace is pinned explicitly

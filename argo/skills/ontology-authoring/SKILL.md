@@ -104,3 +104,14 @@ argument-hint: "modeling language / new element or relationship types"
 | `schema bundle extends '...' could not be resolved` | 用保留名 `default`，或相对 bundle 目录的路径。 |
 
 MCP 每次工具调用都会重新解析 bundle，改完下一次调用即生效；只有客户端缓存了工具列表时才需要重启客户端。
+
+## 9. 建模语言解析契约（原名：常驻规则 `<Ontology>` 的细节）
+
+> 以下是原常驻规则 `<Ontology>` 的完整解析契约，已下沉到本 skill 按需加载；常驻规则只保留成立红线与触发路由。
+
+Resolve the workspace modeling language before acting; do not assume ArchiMate. `queryNeo4jGraph` with `{schema:true}` returns `schemaKind`, `schemaLanguage`, the element/relationship type enums, `actorElementType`, `bundleValidation` and `guidePath`.
+1. `schemaKind` `default`: the built-in ArchiMate 3.2 modeling language (with ARGO extensions). Reference files under ~/.argo: structure `~/.argo/schema/SystemArchitecture.schema.json`; types `~/.argo/schema/archimate3.2.md`.
+2. `schemaKind` `workspace`/`override`: the repository's own schema bundle. Its element/relationship types, endpoint rules, root-view name, per-view element limit and guide govern every read and write — never assume ArchiMate types here.
+3. `actorElementType` is the element type whose members are Actors (default `Business Actor`; `null` = no actor concept → skip Actor identification). Host override: ARGO_ACTOR_ELEMENT_TYPE.
+4. If `bundleValidation.status` is `failed`, the workspace schema is misconfigured: report it to the human partner and do not write until it is fixed.
+5. The ontology is replaceable, and `queryNeo4jGraph` `{schema:true}` returns an `ontologyAuthoring` contract saying so in every mode. A workspace may ship its own bundle under `<workspace>/.argo/schema/` (`extends:"default"` + `addElementTypes`/`addRelationships`/`overrideMatrix` for an additive profile). Changing the ontology is a Tier 3 structural change: get the human partner's approval first, edit ONLY the workspace bundle (never `~/.argo/schema`, which is shared by every project), then run `validateSystemArchitecture` and `argo-init`. A custom schema must also author its own graph.

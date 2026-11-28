@@ -24,7 +24,7 @@ const RULES = path.join(ROOT, 'argo', 'rules', 'archgraph.instructions.md');
 const DEFAULT_BUNDLE_CONFIG = path.join(ROOT, 'argo', 'schema', 'schema-bundle.config.json');
 
 function readRules() {
-  return fs.readFileSync(RULES, 'utf8').replace(/^\uFEFF/, '');
+  return require('./_argo-rules-corpus').readCorpus().replace(/^\uFEFF/, '');
 }
 
 test('AT principle-index: the rule declares the skill-style principle loading contract', () => {

@@ -282,7 +282,8 @@ test('install-argo.ps1 deploys the whole framework config into an opt-in OpenCod
     );
 
     // Every OpenCode skill is copied and its root is registered.
-    for (const name of ['argo-init', 'ea-human-reconcile', 'agent-search-diagnosis']) {
+    for (const name of ['argo-init', 'ea-human-reconcile', 'agent-search-diagnosis',
+      'argo-graph-write', 'argo-memory-ops', 'argo-retrieval', 'argo-delegation', 'argo-federation']) {
       assert.ok(fs.existsSync(path.join(systemSkillsRoot, name, 'SKILL.md')), `managed skills must include ${name}`);
     }
     assert.deepEqual(
@@ -547,12 +548,13 @@ test('install-argo.ps1 replaces a rule block whose final section is not </ToolsG
     assert.equal(result.status, 0, `install script exited with ${result.status}: ${result.stderr}`);
 
     const agents = fs.readFileSync(paths.openCodeAgentsPath, 'utf8');
-    assert.match(agents, /Never add what the graph already has/, 'must carry the current rule');
+    assert.match(agents, /<RuleRouting>/, 'must carry the current (layered) rule');
+    assert.match(agents, /argo-graph-write/, 'must carry the routing table to the process skills');
     assert.match(agents, /# My OpenCode notes/, 'unrelated user content must be preserved');
     assert.match(agents, /keep this line/, 'unrelated user content must be preserved');
     assert.equal((agents.match(/ArchGraph ARGO Workflow Rules/g) || []).length, 1, 'rules block must appear once');
     assert.equal((agents.match(/<\/Attention>/g) || []).length, 1, 'block tail must not be duplicated');
-    assert.equal((agents.match(/<\/GraphQueryGuideline>/g) || []).length, 1, 'block tail must not be duplicated');
+    assert.equal((agents.match(/<\/RuleRouting>/g) || []).length, 1, 'block tail must not be duplicated');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -630,7 +632,8 @@ test('install-argo.ps1 deploys DeepSeek Harness integration from the single-sour
     assert.ok(!agents.startsWith('---'), 'DSH AGENTS.md must not start with YAML frontmatter');
     assert.match(agents, /<WakeupGuideline>/, 'must carry the wakeup gate');
     assert.match(agents, /<CoreRules>/, 'must carry the core rules');
-    assert.match(agents, /<ToolsGuideline>/, 'must carry the tools guideline');
+    assert.match(agents, /<RuleRouting>/, 'must carry the skill routing table (layered rules)');
+    assert.match(agents, /argo-retrieval/, 'routing must point at the on-demand retrieval skill');
     assert.match(agents, /UNCONDITIONAL STARTUP GATE/, 'must carry the rule body verbatim');
     assert.doesNotMatch(agents, /DSH adapter note|Multi-workspace note|DeepSeek Harness edition/,
       'must not inject adapter/deployment prose into the working rule');
@@ -639,6 +642,9 @@ test('install-argo.ps1 deploys DeepSeek Harness integration from the single-sour
     const skill = fs.readFileSync(path.join(dshHome, 'skills', 'argo-init', 'SKILL.md'), 'utf8');
     assert.match(skill, /name: argo-init/, 'skill must keep its DSH-compatible frontmatter');
     assert.ok(fs.existsSync(path.join(dshHome, 'skills', 'ea-human-reconcile', 'SKILL.md')), 'DSH ea-human-reconcile skill must be deployed');
+    for (const name of ['argo-graph-write', 'argo-memory-ops', 'argo-retrieval', 'argo-delegation', 'argo-federation']) {
+      assert.ok(fs.existsSync(path.join(dshHome, 'skills', name, 'SKILL.md')), `DSH ${name} skill must be deployed`);
+    }
     assert.ok(!fs.existsSync(path.join(dshHome, 'skills', 'agent-search-diagnosis', 'SKILL.md')), 'DSH must NOT get the OpenCode-only agent-search-diagnosis skill');
 
     // 3+4) bridge + wakeup rows -> ~/.dsh/cordis.patch.yml (managed block).

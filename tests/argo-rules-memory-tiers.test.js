@@ -7,6 +7,7 @@ const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
 const RULES = path.join(ROOT, 'argo', 'rules', 'archgraph.instructions.md');
+const { readCorpus } = require('./_argo-rules-corpus');
 
 // External-view acceptance tests for the SessionMemorySummarization /
 // MemoryTriggerTiming rules update (ACTOR three-tier memory model, Phase 1):
@@ -16,7 +17,7 @@ const RULES = path.join(ROOT, 'argo', 'rules', 'archgraph.instructions.md');
 
 test('AT rules: SessionMemorySummarization makes milestone immediate writes the reliable backbone', () => {
   // GIVEN the workflow rules' long-term memory capture section
-  const rules = fs.readFileSync(RULES, 'utf8');
+  const rules = readCorpus();
   // THEN it declares milestone immediate writes as the reliable backbone
   assert.match(rules, /Milestone immediate writes are the RELIABLE BACKBONE/, 'must declare milestone writes as backbone');
   assert.match(rules, /<MemoryTriggerTiming>/, 'must reference MemoryTriggerTiming');
@@ -24,7 +25,7 @@ test('AT rules: SessionMemorySummarization makes milestone immediate writes the 
 });
 
 test('AT rules: the session summary is opportunistic + idempotent, not dependent on detecting session end', () => {
-  const rules = fs.readFileSync(RULES, 'utf8');
+  const rules = readCorpus();
   // THEN it must not rely on precisely detecting session end
   assert.match(rules, /MUST NOT rely on precisely detecting when a session ends/, 'must not depend on session-end detection');
   // AND it is written by overwriting the single T1 element, never appending
@@ -36,7 +37,7 @@ test('AT rules: the session summary is opportunistic + idempotent, not dependent
 });
 
 test('AT rules: the three-tier memory model is present (T1/T2/T3)', () => {
-  const rules = fs.readFileSync(RULES, 'utf8');
+  const rules = readCorpus();
   // THEN the rules declare the three-tier model
   assert.match(rules, /T1 working memory/, 'must mention T1 working memory');
   assert.match(rules, /T2 long-term memory/, 'must mention T2 long-term memory');
@@ -46,7 +47,7 @@ test('AT rules: the three-tier memory model is present (T1/T2/T3)', () => {
 });
 
 test('AT rules: WakeupGuideline STEP 0 loads only T1 working memory (T2/T3 on demand)', () => {
-  const rules = fs.readFileSync(RULES, 'utf8');
+  const rules = readCorpus();
   // THEN STEP 0 loads only the T1 working-memory digest
   assert.match(rules, /load ONLY the T1 working-memory digest/, 'STEP 0 must load only the T1 digest');
   assert.match(rules, /Do NOT bulk-load the T2 long-term memory or T3 archive/, 'must not bulk-load T2/T3');
@@ -58,7 +59,7 @@ test('AT rules: WakeupGuideline STEP 0 loads only T1 working memory (T2/T3 on de
 });
 
 test('AT rules: MemoryRecallGuideline mandates two-step recall + loose/strict threshold layering', () => {
-  const rules = fs.readFileSync(RULES, 'utf8');
+  const rules = readCorpus();
   // THEN the framework rules declare the two-step recall (locate then full content)
   assert.match(rules, /MemoryRecallGuideline/, 'must have a MemoryRecallGuideline section');
   assert.match(rules, /TWO steps/, 'must mandate two-step recall');
@@ -73,7 +74,7 @@ test('AT rules: MemoryRecallGuideline mandates two-step recall + loose/strict th
 });
 
 test('AT rules: MemoryTierConventions operate the tiers directly from the always-loaded rule (no skill)', () => {
-  const rules = fs.readFileSync(RULES, 'utf8');
+  const rules = readCorpus();
   // THEN the rule declares the three sub-view conventions and memoryTier attribute
   assert.match(rules, /MemoryTierConventions/, 'must have a MemoryTierConventions section');
   assert.match(rules, /<actor>-wm-001/, 'must declare the T1 working-memory view convention');

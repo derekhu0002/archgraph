@@ -9,7 +9,7 @@ const ROOT = path.resolve(__dirname, '..');
 const RULES = path.join(ROOT, 'argo', 'rules', 'archgraph.instructions.md');
 
 function readRules() {
-  return fs.readFileSync(RULES, 'utf8');
+  return require('./_argo-rules-corpus').readCorpus();
 }
 
 function taskCaptureSection() {
