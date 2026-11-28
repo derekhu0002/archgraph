@@ -173,6 +173,36 @@ test('rules-layering: CoreRules keep every contract as a one-line red line', () 
   assert.match(core, /allowDuplicate/);
 });
 
+test('rules-layering: the daily-loop rules come BEFORE the reference sections', () => {
+  const rules = read(RULES);
+  // Section DEFINITIONS only: a CoreRule may name a section inline (e.g.
+  // "(`<TaskMemoryCapture>`)"), so a bare indexOf would measure the mention.
+  const starts = new Map();
+  const re = /<([A-Za-z]+)>[\s\S]*?<\/\1>/g;
+  let match;
+  while ((match = re.exec(rules)) !== null) {
+    if (!starts.has(match[1])) starts.set(match[1], match.index);
+  }
+  const pos = (tag) => {
+    const name = tag.replace(/[<>]/g, '');
+    assert.ok(starts.has(name), `${tag} must exist as a section`);
+    return starts.get(name);
+  };
+  // The startup gate opens the file, then the red lines, then the judgment
+  // stance — the three things an agent must internalize before doing anything.
+  assert.ok(pos('<WakeupGuideline>') < pos('<CoreRules>'), 'the startup gate opens the file');
+  assert.ok(pos('<CoreRules>') < pos('<CriticalReasoningGuideline>'), 'the red lines precede the stance');
+  assert.ok(pos('<CriticalReasoningGuideline>') < pos('<QueryPriorityGuideline>'), 'the stance precedes the procedures');
+  // The daily procedures precede the reference/mechanism sections, so a rule
+  // that is violated most often is never buried under lookup material.
+  for (const procedure of ['<QueryPriorityGuideline>', '<AcceptanceTestFirst>', '<ChangeTierGate>', '<GraphDeduplication>', '<LosslessWrite>', '<TaskMemoryCapture>']) {
+    assert.ok(pos(procedure) < pos('<Ontology>'), `${procedure} must precede <Ontology>`);
+    assert.ok(pos(procedure) < pos('<RuleRouting>'), `${procedure} must precede <RuleRouting>`);
+  }
+  // The deploy chain keys the rule-block end on the final tag: keep it last.
+  assert.ok(pos('<Attention>') > pos('<RuleRouting>'), '<Attention> stays the final section (deploy block anchor)');
+});
+
 test('rules-layering: the npm package and every harness installer ship the new skills', () => {
   const pkg = JSON.parse(read(PKG));
   const install = read(INSTALL);
