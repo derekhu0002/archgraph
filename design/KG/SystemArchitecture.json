@@ -14996,6 +14996,18 @@
           "name": "commit",
           "value": "ee42e93",
           "description": "chore(release): archgraph-argo@0.29.40 — npm publish（shasum 5cb3ce2d）→ 第 7 次轮询可见 → Windows/WSL 双端 npm i -g → argo-deploy -SkipEnv（WSL 额外 OPENCODE_SYSTEM_CONFIG_PATH=/etc/opencode/opencode.json）；部署验证：各宿主 22 段、capture=3"
+        },
+        {
+          "name": "verification",
+          "value": "2026-11-28 重启后双端核验 archgraph-argo@0.29.40：Windows 全局安装=registry @latest=0.29.40；live MCP 于 18:32 启动且命令指向 ~/.argo/scripts/argo-mcp-server.js，argo-mcp-server.js / systemarchitecture-mcp-server.js sha256 与包内逐字节一致（ed9b5486… / 1a2073bb…）；本会话注入的常驻规则 22 段，顺序 STEP0→16 条红线→CriticalReasoning→日常流程→参考区→Attention 末，capture=3（与 2b0431d/cb82705 一致）；opencode/codex/cursor/copilot/openclaw/dsh 规则副本均 22 段、Attention 末、capture=3；opencode/codex/copilot/cursor/dsh 五宿主 6 个 skill 均 6/6；WSL(ocpc) 全局 0.29.40、两个 server sha256 一致、/etc/opencode 与 /root/.config/opencode 规则 22 段、7 个 skill 根 6/6、opencode.json 含 mcp argo+graph-mcp；git 工作树干净（HEAD eae6f4d）。"
+        },
+        {
+          "name": "lastVerifiedAt",
+          "value": "2026-11-28"
+        },
+        {
+          "name": "openIssue",
+          "value": "WSL 规则双注入（2026-11-28 验证发现）：/etc/opencode/opencode.json 的 instructions 同时列出 /root/.config/opencode/AGENTS.md 与 /etc/opencode/AGENTS.md，而两者都含完整 ARGO 规则块（28,362B / 27,846B，用户层 mtime 18:28:01 晚于系统层 18:27:51）→ 每次会话重复注入约 28KB。设计上 Write-OpenCodeSystemConfig 经 RemoveRuleFromAgentsPath 应把用户层规则块剥离、只留 516B 用户内容；疑似随后又执行了一次不带 OPENCODE_SYSTEM_CONFIG_PATH 的部署或显式刷新用户层。修复：WSL 以 OPENCODE_SYSTEM_CONFIG_PATH=/etc/opencode/opencode.json 重跑 argo-deploy -SkipEnv（幂等，会重新剥离），或手工仅删除 /root/.config/opencode/AGENTS.md 的 ARGO 规则块（保留 516B 用户内容）。Windows 单层（用户级）无此问题。"
         }
       ]
     }
