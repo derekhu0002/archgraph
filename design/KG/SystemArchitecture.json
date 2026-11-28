@@ -15013,6 +15013,10 @@
           "name": "commit",
           "value": "cf1f15d",
           "description": "design/KG/SystemArchitecture.json; archgraph.qea（0.29.40 重启后双端部署验证记录 + WSL 规则双注入 openIssue）"
+        },
+        {
+          "name": "issueResolved",
+          "value": "2026-11-28 已修复 WSL 规则双注入：以 OPENCODE_SYSTEM_CONFIG_PATH=/etc/opencode/opencode.json 重跑 /opt/node24/bin/argo-deploy -SkipEnv（archgraph-argo@0.29.40，22/22 + managed config written）。结果：/root/.config/opencode/AGENTS.md 由 28,362B→529B（0 个规则章节，仅保留 tooling-efficiency 用户内容）；/etc/opencode/AGENTS.md 27,847B、22 段、Attention 末、capture=3；instructions 仍列双文件但完整规则仅存一份（单源）；7 个 harness skill 根均 6/6；opencode.json 的 mcp argo+graph-mcp、skills.paths、plugin 完好且 JSON 可解析；两 server sha256 与包一致。部署前备份：/root/.argo/backups/20261128-185507-{_etc_opencode_AGENTS.md,_etc_opencode_opencode.json,_root_.config_opencode_AGENTS.md,_root_.config_opencode_opencode.json}。openIssue 保留为历史发现记录。"
         }
       ]
     }
