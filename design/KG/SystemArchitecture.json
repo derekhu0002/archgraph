@@ -2931,11 +2931,11 @@
           "acceptanceCriteria": "tests/argo-rules-task-memory-capture.test.js"
         },
         {
-          "name": "AT-rules-14",
-          "type": "Acceptance Test",
           "Input": "tests/argo-rules-layering.test.js",
           "acceptanceCriteria": "tests/argo-rules-layering.test.js",
-          "description": "GIVEN 规则按「高频常驻、特殊场景入 skill」分层；WHEN 检查常驻规则、过程 skill 与部署链；THEN 高频规则（检索顺序、记忆回忆/触发/任务捕获、改动契约：定位/验收/分级/去重/无损/内容存储）以完整正文常驻且每条正文 >200 字符（不是仅一行指针），仅 GraphQueryGuideline/CoperationGuideline/CapabilityDelegationGuideline/FederationGuideline 属场景 skill 且不常驻，常驻规则不得在任一过程 skill 中重复，常驻文件 <32KB，路由表点名全部 skill 并带触发词，package.json 与 install-argo.ps1 部署全部 skill。"
+          "description": "GIVEN 规则按「高频常驻、特殊场景入 skill」分层且按显著性排序；WHEN 检查常驻规则、过程 skill 与部署链；THEN 高频规则（检索顺序、记忆回忆/触发/任务捕获、改动契约）以完整正文常驻且每条 >200 字符；文件顺序为 WakeupGuideline→CoreRules→CriticalReasoningGuideline→日常流程→参考区（Ontology/RuleRouting）且 Attention 居末（部署块锚点）；仅 GraphQueryGuideline/CoperationGuideline/CapabilityDelegationGuideline/FederationGuideline 属场景 skill 不常驻；常驻规则不得在 skill 中重复；常驻 <32KB；路由表与部署链完整。",
+          "name": "AT-rules-14",
+          "type": "Acceptance Test"
         }
       ],
       "attributes": [
@@ -3147,6 +3147,11 @@
           "name": "commit",
           "value": "2b0431d",
           "description": "argo/rules/archgraph.instructions.md; argo/skills/argo-graph-write/SKILL.md; argo/skills/argo-memory-ops/SKILL.md; argo/skills/argo-retrieval/SKILL.md; argo/skills/argo-delegation/SKILL.md; tests/argo-rules-layering.test.js; tests/_argo-rules-corpus.js; tests/acceptance-guardian.test.js; design/KG/SystemArchitecture.json（高频规则回流常驻 + AT-rules-14 重写）"
+        },
+        {
+          "name": "commit",
+          "value": "cb82705",
+          "description": "argo/rules/archgraph.instructions.md（按显著性重排：STEP0 → 16 条红线（按违反频率排序，memory capture/recall 提前）→ CriticalReasoning → 日常流程 → 参考区；CoreRules 内联引用改用反引号以免被当成章节起点）；tests/argo-rules-layering.test.js（新增排序 AT）"
         }
       ],
       "subdiagram_views": []
@@ -14968,6 +14973,11 @@
           "name": "commit",
           "value": "e3bb82c",
           "description": "design/KG/SystemArchitecture.json; tests/overseer-ltm-layering.test.js（本任务 T2 记忆元素）"
+        },
+        {
+          "name": "commit",
+          "value": "cb82705",
+          "description": "argo/rules/archgraph.instructions.md + tests/argo-rules-layering.test.js（显著性排序：STEP0→红线→CriticalReasoning→日常流程→参考区；新增排序 AT）"
         }
       ]
     }
