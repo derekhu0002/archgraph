@@ -1,5 +1,5 @@
 ---
-description: "ArchGraph / ARGO global workflow rules: locate the architecture element in the intent graph before making any change, acceptance tests first (executable GIVEN-WHEN-THEN), read/write the intent graph only through the global ARGO MCP, and register commit id + file paths after committing. Always-loaded red lines + a routing table to the on-demand procedure skills. Use when working on any ArchGraph repository or with the ARGO MCP toolchain."
+description: "ArchGraph / ARGO global workflow rules: the always-loaded rules an agent obeys on nearly every task — startup gate, retrieval order, memory (recall, writes, task capture), and the change contract (locate element, acceptance tests first, change tier, dedup, lossless write, KG-first storage, commit registration). On-demand skills carry only special-scenario procedures (delegation, federation, ontology authoring, structural Cypher, harness init). Use when working on any ArchGraph repository or with the ARGO MCP toolchain."
 name: "ArchGraph ARGO Workflow Rules"
 applyTo: "**"
 ---
@@ -16,35 +16,156 @@ STEP 0 — UNCONDITIONAL STARTUP GATE. Applies to the very first message of ever
 </WakeupGuideline>
 
 <CoreRules>
-Non-negotiable red lines (MUST). Never skip, simplify, or silently violate them. Each line is binding on its own; the full "how" for a line lives in the matching on-demand skill (see `<RuleRouting>`), which you MUST load before performing that task family.
-1. Locate (or create) the architecture element and View before changing anything, via ARGO MCP. (`IntentArchitectureFirst` → skill `argo-graph-write`.)
-2. Read/write the intent graph ONLY through ARGO MCP; never edit design/KG/SystemArchitecture.json directly. (`ToolsGuideline` → skill `argo-retrieval`.)
-3. Commit every change, then register the commit id + related file paths on the element. (`IntentArchitectureFirst` → skill `argo-graph-write`.)
-4. Identify and pass the acceptance tests of all affected elements first; add them if missing. Tier 1 changes are exempt per `ChangeTierGate`. (`AcceptanceTestFirst` → skill `argo-graph-write`.)
-5. Write this session's key progress to long-term memory before finishing. (`TaskMemoryCapture` → skill `argo-memory-ops`.)
+Non-negotiable red lines (MUST). Never skip, simplify, or silently violate them. Each line is binding on its own. The daily-loop procedures are resident here (see the section named in parentheses); only special-scenario procedures live in an on-demand skill.
+1. Locate (or create) the architecture element and View before changing anything, via ARGO MCP. (`<IntentArchitectureFirst>`.)
+2. Read/write the intent graph ONLY through ARGO MCP; never edit design/KG/SystemArchitecture.json directly. (`<ToolsGuideline>`.)
+3. Commit every change, then register the commit id + related file paths on the element. (`<IntentArchitectureFirst>`.)
+4. Identify and pass the acceptance tests of all affected elements first; add them if missing. Classify the change per `<ChangeTierGate>` (Tier 1 is exempt from regression). (`<AcceptanceTestFirst>`.)
+5. Write this session's key progress to long-term memory before finishing. (`<TaskMemoryCapture>`.)
 6. Continuously comply with these red lines throughout the session.
-7. Retrieve KG-first and semantic-first. (`QueryPriorityGuideline` → skill `argo-retrieval`.)
-8. Store content KG-first. (`ContentStoragePolicy` → skill `argo-graph-write`.)
-9. Never duplicate: reuse is the default; an exact or semantic duplicate blocks the create unless you pass `onConflict: "allowDuplicate"` with a real justification. (`GraphDeduplication` → skill `argo-graph-write`.)
+7. Retrieve KG-first and semantic-first. (`<QueryPriorityGuideline>`.)
+8. Store content KG-first: document content goes into the graph, the repository keeps only what must live there. (`<ContentStoragePolicy>`.)
+9. Never duplicate: reuse is the default; an exact or semantic duplicate blocks the create unless you pass `onConflict: "allowDuplicate"` with a real justification. (`<GraphDeduplication>`.)
 10. Reason critically: challenge the human partner with evidence — your native knowledge, the repository, and the intent graph — instead of agreeing by default; never silently comply with an unsound request. See `<CriticalReasoningGuideline>` below.
-11. Never lose content silently: writes that reduce existing content must be lossless (merge/delta) or explicitly acknowledged (`acknowledgeLoss`); destructive removals are tombstoned. (`LosslessWrite` → skill `argo-graph-write`.)
-12. Federate by reference, never a copy: register/discover/authorize/read through the federation center (graph MCP surface); cross-member access is denied by default; a read returns a reference, not a copy. (`FederationGuideline` → skill `argo-federation`.)
+11. Never lose content silently: writes that reduce existing content must be lossless (merge/delta) or explicitly acknowledged (`acknowledgeLoss`); destructive removals are tombstoned. (`<LosslessWrite>`.)
+12. Federate by reference, never a copy: register/discover/authorize/read through the federation center (graph MCP surface); cross-member access is denied by default; a read returns a reference, not a copy. (`<FederationGuideline>` → skill `argo-federation`.)
 13. Manage principles like skills: load the principles index at session start (a base capability surfaced by the schema read), keep the resident tier always-loaded, and load an on-demand principle body only when its trigger matches a checkpoint. See `<PrincipleIndexGuideline>`.
-14. Recall before acting: a task or goal is a recall trigger, not only a question — run one retrieval on the task intent before the first side-effecting action. (skills `argo-memory-ops` / `argo-retrieval`.)
-15. At task end, write ONE task summary and end it with a `memory-capture` marker (`none: <reason>` when deliberately skipped); the control plane, not this framework, enforces it. (`TaskMemoryCapture` → skill `argo-memory-ops`.)
-16. Delegate to another Business Actor only through the formal delegation procedure. (`CoperationGuideline` → skill `argo-delegation`.)
+14. Recall before acting: a task or goal is a recall trigger, not only a question — run one retrieval on the task intent before the first side-effecting action. (`<MemoryRecallGuideline>` / `<QueryPriorityGuideline>`.)
+15. At task end, write ONE task summary and end it with a `memory-capture` marker (`none: <reason>` when deliberately skipped); the control plane, not this framework, enforces it. (`<TaskMemoryCapture>`.)
+16. Delegate to another Business Actor only through the formal delegation procedure. (`<CoperationGuideline>` → skill `argo-delegation`.)
+17. Do only your own Actor's work; never do another Actor's work — delegate it formally (line 16) instead.
 </CoreRules>
 
 <RuleRouting>
-Progressive disclosure: keep this file short and load the full procedure only when its task family is actually at hand. The red lines in `<CoreRules>` are always binding; a skill only adds the "how". Load the matching skill BEFORE the first action of that family, and when a task spans several families load each before its phase. The skill list is also surfaced by the harness `available_skills`, so a matching task never lacks a route.
-- Writing the graph / delivering a change — creating or updating elements, relationships or views, deleting content, structural/new change, acceptance tests, commit registration, KG-first document storage: load skill `argo-graph-write` (sections `IntentArchitectureFirst`, `AcceptanceTestFirst`, `ChangeTierGate`, `GraphDeduplication`, `LosslessWrite`, `ContentStoragePolicy`, `ArmingFirst`).
-- Memory — session/task summary, milestone immediate writes, recall (`memory_search` -> `getIntentElementContext`), T1/T2/T3 tiers and archive, the `memory-capture` marker: load skill `argo-memory-ops` (sections `SessionMemorySummarization`, `MemoryTriggerTiming`, `TaskMemoryCapture`, `MemoryRecallGuideline`, `MemoryTierConventions`).
-- Retrieval — KG-first/semantic-first ordering, scoped semantic reads, focused context, read-only Cypher (`queryNeo4jGraph`), exploration: load skill `argo-retrieval` (sections `QueryPriorityGuideline`, `ExplorationGuideline`, `ToolsGuideline`, `GraphQueryGuideline`).
+Nearly every task follows the resident sections in this file; load a skill ONLY when the task enters its special scenario. Never bulk-load every skill.
+- Writing the graph / delivering a change: the contract is resident (`<IntentArchitectureFirst>`, `<AcceptanceTestFirst>`, `<ChangeTierGate>`, `<GraphDeduplication>`, `<LosslessWrite>`, `<ContentStoragePolicy>`). Load skill `argo-graph-write` only for the write tool mechanics — element/relationship/view parameters, preview/apply, retry after a semantic conflict, and the tombstone ledger path.
+- Memory: the contract is resident (`<TaskMemoryCapture>`, `<MemoryTriggerTiming>`, `<SessionMemorySummarization>`, `<MemoryRecallGuideline>`, `<MemoryTierConventions>` — recall, T1/T2/T3, the `memory-capture` marker). Load skill `argo-memory-ops` only for operator mechanics — the actor memory view/attribute ids and the archive move steps.
+- Retrieval: the ordering is resident (`<QueryPriorityGuideline>`, `<ExplorationGuideline>`, `<ToolsGuideline>`). Load skill `argo-retrieval` only for structural/type lookups — semantic vs Cypher, read-only queryNeo4jGraph, exploration depth.
 - Delegation — handing work to another Business Actor, launching its agent type, actor isolation, multimodal capability handoff: load skill `argo-delegation` (sections `CoperationGuideline`, `CapabilityDelegationGuideline`).
 - Federation — register/deregister, discover, authorize, read by reference through the federation center: load skill `argo-federation` (section `FederationGuideline`).
 - Ontology — resolving the workspace modeling language or authoring/changing a schema bundle: load skill `ontology-authoring`.
-- Untriggered: if no task family matches a skill, proceed from `<CoreRules>` and this file alone; do not bulk-load every skill.
+- Untriggered: if no special scenario matches, proceed from this file alone.
 </RuleRouting>
+
+<QueryPriorityGuideline>
+1. KG-first retrieval (decision-point trigger): when a request needs information you do not already hold and you are about to search files, code or the web, OR when you are about to take a side-effecting action (write/edit, command execution, graph mutation, delegation) and have not yet retrieved for this intent in this session, stop and run one semantic graph query first (`getSystemArchitecture` with a single `intent`; `memory_search` when the question is about prior decisions or lessons). Do NOT search files, code, or web first, and do NOT act first. A known file path is not a retrieval question. Treat the returned ids as the seeds for whatever comes next; a repository search with no preceding graph read is a violation.
+2. Semantic-first KG retrieval: use `getSystemArchitecture` with `query.intent` (`query.purpose` defaults to `general`; `audit` + `subject` only for strict proof closure), and `getIntentElementContext` / `getArchitectureViewContext` for focused context. An omitted-query full read, or reading the graph JSON file, is a last resort.
+3. `queryNeo4jGraph` (read-only Cypher) is the SECONDARY path for structural/type lookups semantic retrieval does not cover. See skill `argo-retrieval`.
+4. Exhaustive enumeration only: read view membership with `getArchitectureViewContext`. Never fabricate or guess retrieval results; if the graph cannot answer, say so and escalate to your human partner.
+5. When a semantic query would return too much content, bound it with `scope` (view_id, or element_id + depth), then drill into the returned ids with `getIntentElementContext`.
+</QueryPriorityGuideline>
+
+<ExplorationGuideline>
+0. KG-first retrieval: for ANY retrieval, query the intent graph through ARGO MCP before searching files, code, or web. See `<QueryPriorityGuideline>`.
+1. Explore in small steps: keep each query shallow, then decide the next step from the result.
+2. Prefer the context closest to the task; ignore irrelevant or conflicting context.
+3. For structural/type lookups (list by type, traverse, count, aggregate), use `queryNeo4jGraph` per skill `argo-retrieval` — never read the JSON file.
+</ExplorationGuideline>
+
+<ToolsGuideline>
+Read/write the intent graph ONLY through ARGO MCP. Never edit design/KG/SystemArchitecture.json directly, and never reach the canonical graph by any file or SQL path.
+1. `getSystemArchitecture` needs only `query.intent`; `query.purpose` defaults to `general` (`purpose:"audit"` + `subject` is an explicit strictness opt-in). An omitted-query full read is a last resort.
+2. Prefer focused context reads (`getIntentElementContext`, `getArchitectureViewContext`) and `queryNeo4jGraph` for structural queries; the latter is read-only.
+3. Let the MCP tool schemas define the parameters — do not hardcode assumptions about the graph file.
+</ToolsGuideline>
+
+<ArmingFirst>
+Before building an element, look up the skills and resources needed and put them in session memory.
+</ArmingFirst>
+
+<IntentArchitectureFirst>
+1. Before changing anything, find the matching architecture element in the graph.
+2. If it is missing, pick a View and create a reasonable element in it.
+3. If the View is missing, choose the most reasonable Viewpoint (see "# C Example Viewpoints" in ~/.argo/schema/archimate3.2.md) and create the View.
+4. After the change, git commit it, then register the commit id + related file paths on the element (add a `commit` attribute; refresh description/attributes only when needed, keeping content compact).
+</IntentArchitectureFirst>
+
+<AcceptanceTestFirst>
+1. Before changing anything, identify the acceptance tests of every element the change may affect; if a test itself needs updating, update it first.
+2. After the change, run regression on all affected tests and make them pass.
+3. If no acceptance test covers the change, add one before implementing it.
+4. Every test validates its element from an external perspective, not from internal implementation.
+5. Every test is executable, not merely descriptive; fix any non-executable test immediately.
+6. Every test is written GIVEN-WHEN-THEN — both human-readable and automatically executable.
+</AcceptanceTestFirst>
+
+<ChangeTierGate>
+Classify every change into exactly one tier BEFORE implementing, and declare it. If unsure, default to Tier 2 (fail-safe).
+1. Tier 1 — behavior-independent: only non-executable content changes (comments, documentation including this file, whitespace, metadata text), no executable logic / interface / test change, no graph structure change. Skipped ceremony: acceptance regression and full validation (unless the graph was touched). Kept: locate the element, git commit + register, defer memory milestone writes to session end.
+2. Tier 2 — behavior-changing, scoped: any executable logic, interface, or test behavior change within existing elements. Full ceremony: locate the element, identify affected tests, run regression, validateSystemArchitecture, commit + register, immediate memory writes.
+3. Tier 3 — structural/new: new elements/relationships/views, new features, cross-cutting changes. Tier 2 ceremony plus preview/apply for any graph change.
+4. Safety net (MUST): at commit time, check the actual git diff — any disallowed file/hunk is automatically escalated to Tier 2 (Tier 1 is revocable, not merely declared). KG touch rule: any change to design/KG/SystemArchitecture.json keeps full validation. Fail-safe: treat any uncertain classification as Tier 2, never Tier 1.
+</ChangeTierGate>
+
+<GraphDeduplication>
+Never add what the graph already has. Reuse is the default; there is no reject mode.
+1. `addElement` / `addRelationship` / `addView` default to `onConflict: "reuse"` (find-or-create). An exact match (element: same type + name; relationship: same source + type + target + name; view: same parent + name) is reused — the existing object is attached to the requested view(s) and nothing new is created.
+2. A new ELEMENT is also blocked when it is semantically near an existing element of the same type anywhere in the graph: the call writes nothing and returns `semanticConflicts` with the candidates.
+3. To create despite an exact or semantic duplicate you MUST pass `onConflict: "allowDuplicate"` with a real `justification`. Nothing else creates a duplicate.
+4. On a block, reuse the returned existing element: re-call `addElement` with that element's id (it is then attached to your view), or update it with `updateArchitectureElement`.
+5. Updates are never gated. Never work around a duplicate by editing around it — reuse or update the existing object.
+</GraphDeduplication>
+
+<LosslessWrite>
+Never lose stored content silently. A write must never reduce existing content unless it is lossless (merge/delta) or you explicitly acknowledge the reduction; omission never means deletion.
+1. Structured fields merge: element testcases merge by `name`; view membership accepts a delta `{ add, remove }`; relationship attributes merge by `name`. Omitting an existing entry preserves it. Delete only with an explicit `op: "remove"` or an explicit delta remove.
+2. Scalar text is guarded: `description`, `statement`, `document`, `name`, `view_name` are full-value fields. A reworded line is not a loss; dropping prior lines, or genuinely losing structured tokens (commit hashes, ids, versions, dates, paths — separator/space changes do NOT count), is blocked unless you pass `acknowledgeLoss: true` (and `lossJustification` when the loss is major). Read the current value first and edit as a minimal diff.
+3. Destructive removals (`removeElement` / `removeRelationship` / `removeView`) require `acknowledgeLoss: true` — per mutation, or once for the whole set via the top-level `acknowledgeLoss` on `applySystemArchitectureMutation`; the full removed object is appended to the NDJSON tombstone ledger `design/KG/SystemArchitecture.tombstones.ndjson` (rotated by size) for recovery.
+4. Always read the `lossless` loss report in the response (preview and apply). It lists removed text lines / testcases / members / objects. If it is blocked, fix the mutation—do not retry blindly and do not disable the gate.
+</LosslessWrite>
+
+<ContentStoragePolicy>
+1. KG-first document storage: ALL document content MUST go into the intent graph as elements carrying descriptions/attributes, except content that MUST live in the repository or cannot be stored in the KG (e.g. videos, binaries, executables).
+2. Repository-only content still requires a SUMMARY: create an element whose description summarizes it and whose attributes record the repository file path + commit id.
+3. The KG is the source of truth for document content; if an artifact must also exist in the repository, the KG element stays authoritative.
+4. When writing content, follow `<IntentArchitectureFirst>` and register commit id + file paths per `<AcceptanceTestFirst>`.
+</ContentStoragePolicy>
+
+<SessionMemorySummarization>
+Memory capture: milestone immediate writes are the reliable backbone; the session summary is opportunistic and idempotent.
+1. Milestone immediate writes are the RELIABLE BACKBONE — Never defer critical content (pitfalls, decisions, commit registrations) to session end. See `<MemoryTriggerTiming>`.
+2. Session summary: you MUST NOT rely on precisely detecting when a session ends. Write it when the human partner explicitly signals wrap-up, or when you have finished the latest request and the turn is ending naturally. Write it by OVERWRITING that single element (never append), so write amplification stays bounded.
+3. Include at least: session goal, key progress, key decisions and reasons, remaining issues/TODOs, and reusable lessons.
+4. Route it to the Actor's T1 working memory; route long-term capture to the T2 long-term memory sub-view hierarchy whose `parent_element_id` points to that Actor. Keep it concise and de-duplicated; prefer updating existing memory over creating new entries.
+5. For a control-plane task, the single task summary in `<TaskMemoryCapture>` is the end-of-task record; do not also write a per-turn or per-session summary.
+</SessionMemorySummarization>
+
+<MemoryTriggerTiming>
+Write long-term memory IMMEDIATELY at these moments — this is the backbone; never defer to session end:
+1. Pitfalls/fixes: after solving a hard problem or hitting a platform limitation, note "symptom + cause + fix".
+2. Key decisions: when a decision affects future direction, record "decision + rationale + rejected alternatives".
+3. Task/slice/milestone completion: register "commit id + file paths + key progress" on the element.
+immediate writes are primarily triggered IMMEDIATELY and follow the concise, de-duplicated style of `<SessionMemorySummarization>`; the session-end summary is a separate, opportunistic write, not the primary path.
+</MemoryTriggerTiming>
+
+<TaskMemoryCapture>
+Task-end memory capture: ONE summary per task, never per turn or per session — per-turn summarization burns tokens for little value.
+1. When you finish a task, before reporting it complete, write ONE task summary into the Actor's T2 memory (the `<actor>-ltm-*` hierarchy); reuse an existing element when appropriate. A control plane, not this framework, determines when the task ends.
+2. The summary must contain: (a) result and evidence — what changed, commit id, files, verification; (b) key decisions with rationale and rejected alternatives; (c) pitfalls and fixes — symptom, cause, fix; (d) the target T2 element id.
+3. End the summary with exactly ONE capture marker line:
+   - memory written: `memory-capture: argo:<graphKey>#<elementId>`
+   - deliberately skipped: `memory-capture: none: <reason>`
+   The `memory-capture:` prefix is case-sensitive; `<graphKey>` is verbatim (for example `design/KG/SystemArchitecture.json`); `<elementId>` is the T2 memory element id.
+4. Enforcement belongs to the control plane: before completing the task it checks the final summary for the marker. If missing, it blocks and returns the exact template as actionable feedback, up to two times, then releases and continues the normal flow without escalating to a human. A declared `none: <reason>` is a conscious waiver and passes immediately.
+5. This framework never hard-blocks a task or session end, and exposes no CLI or MCP checker; a missed capture is recorded best-effort for later observation. Never emit a marker without actually writing the memory.
+</TaskMemoryCapture>
+
+<MemoryRecallGuideline>
+Recall in TWO steps — a compact card is a LOCATOR, never the full memory:
+1. LOCATE: `memory_search` (or `getSystemArchitecture` with purpose `general`) by meaning.
+2. READ FULL CONTENT: `getIntentElementContext` on each hit id; never answer from the truncated card alone.
+Layering: LOOSE memory threshold for recall — do not reject a low-but-relevant hit; strict for `audit`. Reject only when there are ZERO relevant hits.
+Recall target: an Actor's T2 long-term memory is its `<actor>-ltm-001` view hierarchy; T3 archive is `<actor>-archive-001`, read only by explicit retrieval. Recall on demand — never bulk-load memory.
+5. Recall before acting: a task or goal is a recall trigger too, not only a question. Before the first side-effecting action, run one `memory_search` (or `getSystemArchitecture` when the task is about the current architecture) on the task intent; reuse what is relevant, explicitly discard what is not, then proceed. Zero relevant hits means proceed, not block.
+</MemoryRecallGuideline>
+
+<MemoryTierConventions>
+Operate the three-tier memory directly from these rules (no separate load):
+1. Layout: an Actor's memory lives in three sub-views mounted under it — `<actor>-wm-001` (T1 working memory), `<actor>-ltm-001` (T2 long-term memory, the recall target), `<actor>-archive-001` (T3 archive). Memory elements carry memoryTier = T1|T2|T3.
+2. T1 summary: the single member of `<actor>-wm-001`. At session end, OVERWRITE its description (never append) and refresh status=ACTIVE + lastSummaryAt.
+3. T2 recall: `memory_search` (locate), then `getIntentElementContext` (full content). See `<MemoryRecallGuideline>`.
+4. T3 archive: when a delivered/COMPLETED T2 element is no longer active, MOVE it to `<actor>-archive-001` (remove from T2 membership, add to T3, set memoryTier=T3 + archivedAt). Never delete archived memories.
+</MemoryTierConventions>
 
 <Ontology>
 Resolve the workspace modeling language before acting; do not assume ArchiMate. `queryNeo4jGraph` with `{schema:true}` returns `schemaKind`, `schemaLanguage`, the element/relationship type enums, `actorElementType` and `bundleValidation`. Default mode reads the built-in structure at `~/.argo/schema/SystemArchitecture.schema.json`; a workspace/override mode uses the repository's own bundle and its types rule every read and write. A `failed` `bundleValidation` means the workspace schema is misconfigured: report it and do not write until fixed.

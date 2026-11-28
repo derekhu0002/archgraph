@@ -5,15 +5,14 @@ description: "Full ARGO delegation procedure: delegate work to another Business 
 
 # ARGO delegation (on-demand)
 
-The red lines stay resident in `argo/rules/archgraph.instructions.md` (<CoreRules>).
-This skill is the full delegation procedure: who to delegate to, how to launch
-them, how to keep actors isolated, and how to hand off multimodal content.
+The role boundary ("do only your own Actor's work") is a resident red line
+(`<CoreRules>` line 17). This skill is the special-scenario delegation procedure:
+who to delegate to, how to launch them, and how to keep actors isolated.
 
 <CoperationGuideline>
-0. Do only your assigned role's work; never do another `Business Actor`'s work. If you need another Actor, delegate formally.
 1. To delegate, look up the Actor by its stable identity (name/id); if it does not exist, create the `Business Actor` and register a globally unique name.
 2. Before delegating, read the Actor's `agent` attribute: if present, launch an Agent of that type; if absent or launch fails, delegate to a general-purpose Agent passing the Actor's description.
-3. An Actor's long-term memory is the SUBVIEW hierarchy whose Views' `parent_element_id` points to that Actor (with their elements and nested sub-views) — NOT the View that merely includes the Actor. It holds all of that Actor's historical work.
+3. An Actor's long-term memory is the SUBVIEW hierarchy whose Views' `parent_element_id` points to that Actor (with their elements and nested sub-views) — NOT the View that merely includes the Actor. Its tier convention is resident in `<MemoryTierConventions>` (`<actor>-wm-001` / `<actor>-ltm-001` / `<actor>-archive-001`).
 4. Keep Actors isolated: each works in its own session/context and must not interfere with others.
 </CoperationGuideline>
 

@@ -1,12 +1,15 @@
 'use strict';
 
-// Acceptance test for the layered ARGO rules (R0 resident red lines + R1
-// on-demand procedure skills).
+// Acceptance test for the layered ARGO rules (resident rules = the daily loop).
 //
-// The always-loaded rule file must stay small and carry only the red lines plus
-// a routing table; the full "how" for each task family lives in an on-demand
-// skill under argo/skills/<name>/SKILL.md. This test proves the split is real
-// (procedures left R0, arrived in R1, and are routed), not a rename.
+// Judgment rule: a rule that nearly EVERY task must obey lives in the
+// always-loaded file (argo/rules/archgraph.instructions.md). Only a procedure
+// that fires in a genuine special scenario (delegation, federation, ontology
+// authoring, structural Cypher, harness init) may live in an on-demand skill.
+//
+// This test guards that boundary: the daily-loop sections are resident, the
+// scenario-only sections are NOT resident, and the routing table names every
+// scenario skill with trigger vocabulary.
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -19,28 +22,23 @@ const SKILLS_DIR = path.join(ROOT, 'argo', 'skills');
 const PKG = path.join(ROOT, 'package.json');
 const INSTALL = path.join(ROOT, 'install-argo.ps1');
 
-// section tag -> skill that now owns it
-const MOVED = {
-  IntentArchitectureFirst: 'argo-graph-write',
-  AcceptanceTestFirst: 'argo-graph-write',
-  ChangeTierGate: 'argo-graph-write',
-  GraphDeduplication: 'argo-graph-write',
-  LosslessWrite: 'argo-graph-write',
-  ContentStoragePolicy: 'argo-graph-write',
-  ArmingFirst: 'argo-graph-write',
-  SessionMemorySummarization: 'argo-memory-ops',
-  MemoryTriggerTiming: 'argo-memory-ops',
-  TaskMemoryCapture: 'argo-memory-ops',
-  MemoryRecallGuideline: 'argo-memory-ops',
-  MemoryTierConventions: 'argo-memory-ops',
-  QueryPriorityGuideline: 'argo-retrieval',
-  ExplorationGuideline: 'argo-retrieval',
-  ToolsGuideline: 'argo-retrieval',
-  GraphQueryGuideline: 'argo-retrieval',
-  CoperationGuideline: 'argo-delegation',
-  CapabilityDelegationGuideline: 'argo-delegation',
-  FederationGuideline: 'argo-federation',
-};
+// Sections that nearly every task needs -> MUST be resident, in full.
+const DAILY_LOOP_RESIDENT = [
+  'QueryPriorityGuideline',
+  'ExplorationGuideline',
+  'ToolsGuideline',
+  'MemoryTriggerTiming',
+  'SessionMemorySummarization',
+  'TaskMemoryCapture',
+  'MemoryRecallGuideline',
+  'MemoryTierConventions',
+  'IntentArchitectureFirst',
+  'AcceptanceTestFirst',
+  'ChangeTierGate',
+  'GraphDeduplication',
+  'LosslessWrite',
+  'ContentStoragePolicy',
+];
 
 const RESIDENT = [
   'WakeupGuideline',
@@ -50,7 +48,19 @@ const RESIDENT = [
   'PrincipleIndexGuideline',
   'CriticalReasoningGuideline',
   'Attention',
+  // Resident too, but intentionally one sentence: the body-length check below
+  // only applies to the multi-step daily-loop procedures.
+  'ArmingFirst',
+  ...DAILY_LOOP_RESIDENT,
 ];
+
+// Sections that only fire in a special scenario -> skill only, never resident.
+const SCENARIO_SKILL = {
+  GraphQueryGuideline: 'argo-retrieval',
+  CoperationGuideline: 'argo-delegation',
+  CapabilityDelegationGuideline: 'argo-delegation',
+  FederationGuideline: 'argo-federation',
+};
 
 const PROCESS_SKILLS = ['argo-graph-write', 'argo-memory-ops', 'argo-retrieval', 'argo-delegation', 'argo-federation'];
 
@@ -67,35 +77,49 @@ function skillPath(name) {
   return path.join(SKILLS_DIR, name, 'SKILL.md');
 }
 
-test('rules-layering: the resident rule file is small and keeps only the red lines', () => {
+test('rules-layering: the daily-loop rules are resident in full, not routed away', () => {
   const rules = read(RULES);
-  // THEN the always-loaded file is materially smaller than the former ~30KB rule
-  const bytes = Buffer.byteLength(rules, 'utf8');
-  assert.ok(bytes < 16000, `resident rules must stay small (was ${bytes} bytes)`);
-  assert.ok(bytes > 4000, 'resident rules must still carry the red lines');
-  // AND the red-line sections stay resident
   for (const name of RESIDENT) {
     assert.ok(section(rules, name), `resident section <${name}> must exist`);
   }
-  // AND the migration still has the startup gate every host depends on
+  // AND "resident" means the actual procedure, not a one-line pointer: a
+  // daily-loop rule that shrank to a stub is the failure this test exists for.
+  for (const name of DAILY_LOOP_RESIDENT) {
+    const body = section(rules, name);
+    assert.ok(body.trim().length > 200, `<${name}> must carry the full rule body, got ${body.trim().length} chars`);
+  }
+  // AND the startup gate every host depends on stays
   assert.match(rules, /UNCONDITIONAL STARTUP GATE/);
 });
 
-test('rules-layering: migrated procedures no longer live in the resident rule file', () => {
+test('rules-layering: the resident file stays bounded', () => {
+  const bytes = Buffer.byteLength(read(RULES), 'utf8');
+  assert.ok(bytes < 32000, `resident rules must stay bounded (was ${bytes} bytes)`);
+  assert.ok(bytes > 4000, 'resident rules must still carry the red lines');
+});
+
+test('rules-layering: scenario-only procedures do not stay resident', () => {
   const rules = read(RULES);
-  for (const name of Object.keys(MOVED)) {
-    assert.equal(section(rules, name), null, `<${name}> must not stay resident (it moved to a skill)`);
+  for (const name of Object.keys(SCENARIO_SKILL)) {
+    assert.equal(section(rules, name), null, `<${name}> must live only in its scenario skill`);
   }
 });
 
-test('rules-layering: every migrated procedure lives in exactly its designated skill', () => {
-  for (const [name, skill] of Object.entries(MOVED)) {
+test('rules-layering: every scenario procedure lives in exactly its designated skill', () => {
+  for (const [name, skill] of Object.entries(SCENARIO_SKILL)) {
     const body = section(read(skillPath(skill)), name);
     assert.ok(body, `<${name}> must live in skill ${skill}`);
-    // AND it did not leak into any other process skill
     for (const other of PROCESS_SKILLS) {
       if (other === skill) continue;
       assert.equal(section(read(skillPath(other)), name), null, `<${name}> must not leak into ${other}`);
+    }
+  }
+});
+
+test('rules-layering: no daily-loop rule is duplicated into a process skill', () => {
+  for (const name of DAILY_LOOP_RESIDENT) {
+    for (const skill of PROCESS_SKILLS) {
+      assert.equal(section(read(skillPath(skill)), name), null, `<${name}> is resident and must not be duplicated in ${skill}`);
     }
   }
 });

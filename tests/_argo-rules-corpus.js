@@ -2,13 +2,15 @@
 
 // Shared reader for the layered ARGO rules.
 //
-// The always-loaded rule file (argo/rules/archgraph.instructions.md) keeps only
-// the red lines + the skill routing table (R0). The full procedure for each
-// task family lives in an on-demand skill under argo/skills/<name>/SKILL.md (R1).
+// The always-loaded rule file (argo/rules/archgraph.instructions.md) carries the
+// DAILY-LOOP rules in full: startup gate, retrieval order, memory (recall,
+// writes, task capture) and the change contract. Only special-scenario
+// procedures live in an on-demand skill under argo/skills/<name>/SKILL.md.
 //
 // Tests that guard a procedure's TEXT read the corpus (rules + process skills)
-// so a phrase can move from R0 to R1 without silently deleting it. The R0/R1
-// split itself is guarded by tests/argo-rules-layering.test.js.
+// so a phrase can move between the resident file and a skills without silently
+// deleting it. The resident/skill boundary itself is guarded by
+// tests/argo-rules-layering.test.js.
 
 const fs = require('node:fs');
 const path = require('node:path');
