@@ -3152,6 +3152,15 @@
           "name": "commit",
           "value": "cb82705",
           "description": "argo/rules/archgraph.instructions.md（按显著性重排：STEP0 → 16 条红线（按违反频率排序，memory capture/recall 提前）→ CriticalReasoning → 日常流程 → 参考区；CoreRules 内联引用改用反引号以免被当成章节起点）；tests/argo-rules-layering.test.js（新增排序 AT）"
+        },
+        {
+          "name": "release",
+          "value": "archgraph-argo@0.29.40"
+        },
+        {
+          "name": "commit",
+          "value": "ee42e93",
+          "description": "chore(release): archgraph-argo@0.29.40 — 发布并双端部署（Windows + WSL ocpc）；覆盖 /etc/opencode 系统配置；各宿主 AGENTS.md 均为 22 段重排版（capture=3, sections=22）"
         }
       ],
       "subdiagram_views": []
@@ -14978,6 +14987,15 @@
           "name": "commit",
           "value": "cb82705",
           "description": "argo/rules/archgraph.instructions.md + tests/argo-rules-layering.test.js（显著性排序：STEP0→红线→CriticalReasoning→日常流程→参考区；新增排序 AT）"
+        },
+        {
+          "name": "release",
+          "value": "archgraph-argo@0.29.40"
+        },
+        {
+          "name": "commit",
+          "value": "ee42e93",
+          "description": "chore(release): archgraph-argo@0.29.40 — npm publish（shasum 5cb3ce2d）→ 第 7 次轮询可见 → Windows/WSL 双端 npm i -g → argo-deploy -SkipEnv（WSL 额外 OPENCODE_SYSTEM_CONFIG_PATH=/etc/opencode/opencode.json）；部署验证：各宿主 22 段、capture=3"
         }
       ]
     }
