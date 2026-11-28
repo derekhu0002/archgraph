@@ -3142,6 +3142,11 @@
           "name": "commit",
           "value": "8459335",
           "description": "package.json（release archgraph-argo@0.29.39：分层规则 + 五个按需 skill + 部署链）；发布后 Windows/WSL 双端部署并验证"
+        },
+        {
+          "name": "commit",
+          "value": "2b0431d",
+          "description": "argo/rules/archgraph.instructions.md; argo/skills/argo-graph-write/SKILL.md; argo/skills/argo-memory-ops/SKILL.md; argo/skills/argo-retrieval/SKILL.md; argo/skills/argo-delegation/SKILL.md; tests/argo-rules-layering.test.js; tests/_argo-rules-corpus.js; tests/acceptance-guardian.test.js; design/KG/SystemArchitecture.json（高频规则回流常驻 + AT-rules-14 重写）"
         }
       ],
       "subdiagram_views": []
