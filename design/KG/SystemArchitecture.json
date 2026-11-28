@@ -3137,6 +3137,11 @@
           "name": "commit",
           "value": "962c8ce",
           "description": "argo/rules/archgraph.instructions.md; argo/skills/argo-graph-write; argo/skills/argo-memory-ops; argo/skills/argo-retrieval; argo/skills/argo-delegation; argo/skills/argo-federation; argo/skills/ontology-authoring/SKILL.md; dsh-argo-wakeup/index.js; install-argo.ps1; package.json; tests/argo-rules-layering.test.js; tests/_argo-rules-corpus.js; tests/argo-rules-*.test.js; tests/design/KG/SystemArchitecture.json（分层规则落地：常驻 29.7KB→13.9KB + 五个按需 skill + 路由表）"
+        },
+        {
+          "name": "commit",
+          "value": "8459335",
+          "description": "package.json（release archgraph-argo@0.29.39：分层规则 + 五个按需 skill + 部署链）；发布后 Windows/WSL 双端部署并验证"
         }
       ],
       "subdiagram_views": []
@@ -14853,8 +14858,68 @@
           "name": "commit",
           "value": "962c8ce",
           "description": "argo/rules/archgraph.instructions.md; argo/skills/argo-graph-write; argo/skills/argo-memory-ops; argo/skills/argo-retrieval; argo/skills/argo-delegation; argo/skills/argo-federation; argo/skills/ontology-authoring/SKILL.md; dsh-argo-wakeup/index.js; install-argo.ps1; package.json; tests/argo-rules-layering.test.js; tests/_argo-rules-corpus.js; tests/argo-rules-*.test.js; tests/read-friction.test.js; tests/neo4j-cypher-query.test.js; tests/argo-deploy.test.js; tests/argo-doubao.test.js; tests/argo-openclaw.test.js; tests/acceptance-guardian.test.js; tests/overseer-ltm-layering.test.js; design/KG/SystemArchitecture.json（分层规则落地交付）"
+        },
+        {
+          "name": "commit",
+          "value": "ef4b2f8",
+          "description": "design/KG/SystemArchitecture.json（记录 ARG-26 独立验证 10/10 PASS 于 ARG-25 任务记忆）"
+        },
+        {
+          "name": "release",
+          "value": "archgraph-argo@0.29.39"
+        },
+        {
+          "name": "commit",
+          "value": "8459335",
+          "description": "chore(release): archgraph-argo@0.29.39 — 分层规则发布；Windows/WSL 双端 npm i -g + argo-deploy -SkipEnv，部署后双端验证通过（skills/规则/版本）"
         }
       ]
+    },
+    {
+      "attributes": [
+        {
+          "name": "release",
+          "value": "archgraph-argo@0.29.39"
+        },
+        {
+          "name": "npmTag",
+          "value": "latest"
+        },
+        {
+          "name": "shasum",
+          "value": "02690ce3b95a11dc7a3a99edca2893ffc09b4ab9"
+        },
+        {
+          "name": "deployment",
+          "value": "Windows host + WSL ocpc; npm i -g 0.29.39; argo-deploy -SkipEnv (22/22) both; WSL OPENCODE_SYSTEM_CONFIG_PATH=/etc/opencode/opencode.json + /root/.config/opencode refresh"
+        },
+        {
+          "name": "verification",
+          "value": "both ends global 0.29.39; all harness skill roots contain the 5 new skills; resident rules contain <RuleRouting> with 0 sunk-section tags (Win opencode 13930B, codex 13355B, cursor mdc 13843B; WSL /etc/opencode 13886B, paperclip opencode 13873B); validate passed; layered-rule + deploy tests green (Windows-only OS-sim case excluded)"
+        },
+        {
+          "name": "lastVerifiedAt",
+          "value": "2026-11-28"
+        },
+        {
+          "name": "status",
+          "value": "COMPLETED"
+        },
+        {
+          "name": "commit",
+          "value": "962c8ce",
+          "description": "feat(rules): layer process rules into on-demand skills (R0 red lines + R1 routing)"
+        },
+        {
+          "name": "commit",
+          "value": "8459335",
+          "description": "chore(release): archgraph-argo@0.29.39"
+        }
+      ],
+      "description": "发布里程碑（2026-11-28，项目总管）：archgraph-argo@0.29.39 发布 + Windows 与 WSL(ocpc) 双端部署（部署后双端验证）。\\n【内容】分层规则（962c8ce）：常驻 argo/rules/archgraph.instructions.md 29,925B→13,872B，只留 Wakeup/CoreRules 红线/RuleRouting 路由表/Ontology/PrincipleIndex/CriticalReasoning/Attention；新增五个按需 skill（argo-graph-write、argo-memory-ops、argo-retrieval、argo-delegation、argo-federation），<Ontology> 细节并入 ontology-authoring；部署链覆盖 Copilot/Cursor/OpenCode/managed-OpenCode/DSH/OpenClaw/Doubao/Codex。\\n【发布】npm publish archgraph-argo@0.29.39（tag latest，111 files，package size 1.4MB，shasum 02690ce3b95a11dc7a3a99edca2893ffc09b4ab9）；registry 约 160s 后可见 0.29.39 且 @latest 指向 0.29.39；release commit 8459335。\\n【部署】Windows host（node v24.15.0，npm 11.12.1）：npm i -g archgraph-argo@0.29.39 → argo-deploy -SkipEnv（22/22；覆盖 .config/opencode、.codex、.copilot、.cursor、.dsh）。WSL（root，node v24.22.0）：npm i -g 0.29.39 → OPENCODE_SYSTEM_CONFIG_PATH=/etc/opencode/opencode.json argo-deploy -SkipEnv，并显式刷新 /root/.config/opencode 用户层（skills/agents/opencode.json）；系统托管层 /etc/opencode/AGENTS.md 13,886B、skills 五个齐备，opencode.json 含 mcp argo+graph-mcp 与 skills.paths。\\n【验证（部署后）】双端全局版本均 0.29.39；双端全部 harness skill 根均含五个新 skill（Windows：.config/opencode、.codex、.copilot、.cursor、.dsh；WSL：/etc/opencode、/root/.config/opencode、.copilot、.cursor、.dsh、.openclaw、.codex、paperclip opencode 层）；常驻规则双端均含 <RuleRouting> 且下沉章节标签命中 0（Windows opencode AGENTS.md 13,930B、codex 13,355B、cursor archgraph.mdc 13,843B；WSL /etc/opencode 13,886B、paperclip opencode 层 13,873B）；validateSystemArchitecture passed；规则分层/部署相关测试通过（layering 7/7、argo-rules+read-friction、deploy/doubao/openclaw/codex/linux 在 pwsh shim 下通过）。\\n【已知】① Add-AgentsRule 在 Linux 上重复部署会在 AGENTS.md 尾部累积空 CRLF（本次 /etc 尾部 6 行≈12B，不影响加载；install-argo.ps1 相对 HEAD 无内容差异，属既有行为，未在本次修复）；② tests/argo-deploy.test.js 的 hard-disables…on Windows 依赖真实 OS=Windows_NT，Linux 平台无法通过；③ 宿主 MCP 客户端（OpenCode/VS Code/Cursor/DSH/OpenClaw/Codex）需重启以加载新部署。",
+      "id": "overseer-argo-0-29-39-release-001",
+      "name": "里程碑：发布 archgraph-argo@0.29.39（规则分层落地 + Windows/WSL 双端部署与验证）",
+      "type": "Business Object"
     }
   ],
   "relationships": [
@@ -19075,7 +19140,8 @@
         "overseer-argo-0-29-35-release-001",
         "overseer-argo-0-29-36-release-001",
         "overseer-argo-0-29-37-release-001",
-        "overseer-argo-0-29-38-release-001"
+        "overseer-argo-0-29-38-release-001",
+        "overseer-argo-0-29-39-release-001"
       ],
       "included_relationships": []
     },
