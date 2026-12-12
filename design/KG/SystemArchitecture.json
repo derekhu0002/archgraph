@@ -15024,6 +15024,34 @@
           "description": "design/KG/SystemArchitecture.json; archgraph.qea（记录 WSL 规则双注入已修复）"
         }
       ]
+    },
+    {
+      "name": "会话级白板模型的 MCP 共享读写",
+      "type": "Work Package",
+      "description": "为 ArchGraph 本地 Web 白板与 Harness Agent 提供共享的会话级模型。用户在 Web UI 创建会话白板；Agent 通过同一 ARGO MCP 的 getSessionBoard/updateSessionBoard 按 sessionId 读取与修改；Web UI 通过本地服务转调同一工具组并轮询展示更新。会话模型位于 .argo/temp/session-boards，带过期时间，不写入持久化 workspace 图谱；省略 session 目标的既有 MCP 行为保持不变。原型仅作本地开发体验，发布部署验证另行执行。",
+      "testcases": [
+        {
+          "name": "AT-session-board-mcp-01",
+          "type": "Acceptance Test",
+          "description": "GIVEN Web UI 创建会话白板且 Agent 通过 ARGO MCP 使用相同 sessionId；WHEN Agent 更新模型且 UI 再次读取；THEN UI 显示相同模型，且 workspace 的 SystemArchitecture.json 字节内容保持不变。",
+          "Input": "tests/session-board-mcp.test.js",
+          "acceptanceCriteria": "tests/session-board-mcp.test.js"
+        }
+      ],
+      "id": "mcp",
+      "attributes": [
+        {
+          "name": "commit",
+          "value": "ee362cf",
+          "description": "argo/scripts/{argo-mcp-server.js,systemarchitecture-mcp-server.js,session-board.js,workspace-write-guard.js}; scripts/ea-web-service.js; web/{app.js,index.html,style.css}; tests/{session-board-mcp.test.js,acceptance-guardian.test.js}"
+        }
+      ]
+    },
+    {
+      "name": "里程碑：会话级白板通过 ARGO MCP 共享读写原型",
+      "type": "Business Object",
+      "description": "Result: implemented shared ephemeral model board for Harness Agent and local Web UI. Natural language remains in Harness; UI creates a board and exposes sessionId; Agent reads/writes it with getSessionBoard/updateSessionBoard. Data is under .argo/temp/session-boards with 24h expiry; workspace graph remains unchanged by board edits. Existing MCP default behavior unchanged; JSON import/export is auxiliary. Commit ee362cfc9cb2014a3f4af7a718f55d0d05829322. Files: argo/scripts/argo-mcp-server.js, systemarchitecture-mcp-server.js, session-board.js, workspace-write-guard.js; scripts/ea-web-service.js; web/app.js, index.html, style.css; tests/session-board-mcp.test.js, acceptance-guardian.test.js. Verification: 41 related tests and follow-up 10 tests passed, zero fail/skip; validateSystemArchitecture passed. Pitfall: create response nests sessionId in board; corrected. Existing archgraph.qea changes preserved; deployment validation deferred. memory-capture: argo:design/KG/SystemArchitecture.json#argo-mcp",
+      "id": "argo-mcp"
     }
   ],
   "relationships": [
@@ -18958,7 +18986,8 @@
         "overseer-site-refresh-0.26.2-001",
         "overseer-diagram-redraw-dark-001",
         "overseer-doubao-adaptation-001",
-        "overseer-milestone-schema-bundle-decoupling-001"
+        "overseer-milestone-schema-bundle-decoupling-001",
+        "argo-mcp"
       ],
       "included_relationships": [
         "overseer-wiki-eval-rel-001",
@@ -19207,7 +19236,8 @@
         "2789",
         "2791",
         "2792",
-        "ea-human-draft-script-001"
+        "ea-human-draft-script-001",
+        "mcp"
       ],
       "included_relationships": [
         "2785-realizes-2760",
