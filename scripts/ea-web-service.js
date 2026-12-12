@@ -1193,6 +1193,24 @@ function createService(options = {}) {
   }
 
   async function handleProjectRoute(req, res, projectId, rest) {
+    if (rest === '/session-boards' && req.method === 'POST') {
+      const project=getProject(projectId); const body=await readJsonBody(req,MAX_BODY_BYTES);
+      const sessionId=`board_${require('node:crypto').randomUUID().replace(/-/g,'')}`;
+      const board=require('../argo/scripts/session-board.js').write(project.root,sessionId,{model:body.model,note:body.note||'',createdAt:new Date().toISOString()});
+      return sendJson(res,200,{board});
+    }
+    const boardMatch=rest.match(/^\/session-boards\/([A-Za-z0-9_-]+)$/);
+    if(boardMatch&&req.method==='GET'){
+      const project=getProject(projectId); const result=await mcpAdapter.callTool('getSessionBoard',{sessionId:boardMatch[1]},project.root);
+      if(!result.ok)throw new HttpError(404,result.error?.message||'session board not found');
+      return sendJson(res,200,result.payload);
+    }
+    if(boardMatch&&req.method==='PUT'){
+      const project=getProject(projectId); const body=await readJsonBody(req,MAX_BODY_BYTES);
+      const result=await mcpAdapter.callTool('updateSessionBoard',{sessionId:boardMatch[1],patch:body},project.root);
+      if(!result.ok)throw new HttpError(404,result.error?.message||'session board not found');
+      return sendJson(res,200,result.payload);
+    }
     if (rest === '' || rest === '/') {
       return sendJson(res, 200, { project: computeStatus(getProject(projectId)) });
     }

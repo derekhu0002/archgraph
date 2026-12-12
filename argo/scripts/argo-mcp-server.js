@@ -74,7 +74,11 @@ const SYSTEM_ARCHITECTURE_TOOL_NAMES = new Set([
   'removeArchitectureView',
   'queryNeo4jGraph',
   'memory_search',
+  'getSessionBoard',
+  'updateSessionBoard',
 ]);
+// Session-board writes mutate only the bounded ephemeral cache; route them
+// through the same workspace write guard as graph mutations.
 
 const TOOLS = [
   {

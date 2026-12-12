@@ -28,6 +28,10 @@
     resizeHandler: null,
     layoutSaveTimer: null,
     lastSavedLayout: '',
+    sourceGraph: null,
+    boardId: null,
+    boardUpdatedAt: null,
+    boardPoll: null,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -55,6 +59,47 @@
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
   }
+
+  function makeModelMessage() {
+    if (!state.graph) throw new Error('请先打开一个模型视图');
+    return { format: 'archgraph-model-message', version: 1,
+      project: state.projects.find(p => p.id === state.selectedProjectId)?.name || 'Project',
+      view: { id: state.currentViewId, name: $('graph-title').textContent },
+      note: $('session-note').value.trim(), nodes: state.graph.nodes || [], edges: state.graph.edges || [],
+      sentAt: new Date().toISOString() };
+  }
+  async function exportModelMessage(download) {
+    try {
+      const payload = makeModelMessage(); const json = JSON.stringify(payload, null, 2);
+      if (download) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([json], {type:'application/json'})); a.download='archgraph-model-message.json'; a.click(); URL.revokeObjectURL(a.href); }
+      else if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(json);
+      else { const t=document.createElement('textarea'); t.value=json; document.body.append(t); t.select(); document.execCommand('copy'); t.remove(); }
+      $('session-feedback').textContent = download ? '模型消息已下载，可附到 Harness 会话。' : '已复制模型消息，粘贴到 Harness 会话并附上说明。';
+    } catch(e) { $('session-feedback').textContent=e.message; }
+  }
+  function importModelMessage(file) {
+    const reader=new FileReader(); reader.onload=()=>{ try {
+      const incoming=JSON.parse(String(reader.result));
+      if(incoming.format!=='archgraph-model-message'||!Array.isArray(incoming.nodes)||!Array.isArray(incoming.edges)) throw new Error('文件不是 ArchGraph 模型消息');
+      const current=makeModelMessage(); const before=new Map(current.nodes.map(n=>[String(n.id),JSON.stringify(n)])); const after=new Map(incoming.nodes.map(n=>[String(n.id),JSON.stringify(n)]));
+      const added=[...after.keys()].filter(id=>!before.has(id)).length, changed=[...after.keys()].filter(id=>before.has(id)&&before.get(id)!==after.get(id)).length, removed=[...before.keys()].filter(id=>!after.has(id)).length;
+      if(!state.sourceGraph) state.sourceGraph=current;
+      state.graph={...state.graph,nodes:incoming.nodes,edges:incoming.edges}; renderGraph();
+      const box=$('model-diff'); box.hidden=false; box.innerHTML=`<strong>Agent 回复 · 会话草稿</strong><span>新增 ${added} · 修改 ${changed} · 移除 ${removed}</span><button id="btn-restore-source" class="secondary">恢复原图</button><p>${escapeHtml(incoming.note||'Agent 模型已载入画布，可继续查看。')}　<em>尚未写入项目图谱</em></p>`;
+      $('btn-restore-source').addEventListener('click',()=>{state.graph={...state.graph,nodes:state.sourceGraph.nodes,edges:state.sourceGraph.edges};state.sourceGraph=null;renderGraph();box.hidden=true;$('session-feedback').textContent='已恢复项目原图；草稿未写入图谱。';});
+      $('session-feedback').textContent=`已载入 ${incoming.nodes.length} 个概念、${incoming.edges.length} 条关系；当前为会话草稿。`;
+    } catch(e){$('session-feedback').textContent='导入失败：'+e.message;} }; reader.readAsText(file);
+  }
+  async function syncSessionBoard(create=false){
+    try{
+      const payload=makeModelMessage();
+      if(!state.boardId||create){const r=await api(`/api/projects/${state.selectedProjectId}/session-boards`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:{nodes:payload.nodes,edges:payload.edges},note:payload.note})});state.boardId=r.board.sessionId;$('board-id').textContent=`ID: ${state.boardId}`;$('btn-copy-board').hidden=false;}
+      else await api(`/api/projects/${state.selectedProjectId}/session-boards/${state.boardId}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:{nodes:payload.nodes,edges:payload.edges},note:payload.note})});
+      $('session-feedback').textContent='白板已同步。把 ID 发给 Harness 中的 Agent，让它调用 getSessionBoard / updateSessionBoard。';
+      if(state.boardPoll)clearInterval(state.boardPoll);state.boardPoll=setInterval(pollSessionBoard,1800);
+    }catch(e){$('session-feedback').textContent='白板同步失败：'+e.message;}
+  }
+  async function pollSessionBoard(){if(!state.boardId||!state.selectedProjectId)return;try{const r=await api(`/api/projects/${state.selectedProjectId}/session-boards/${state.boardId}`);const b=r.board;if(!b||b.updatedAt===state.boardUpdatedAt)return;state.boardUpdatedAt=b.updatedAt;if(b.model&&Array.isArray(b.model.nodes)&&Array.isArray(b.model.edges)){state.graph={...state.graph,nodes:b.model.nodes,edges:b.model.edges};renderGraph();$('session-feedback').textContent='收到白板更新（MCP）；Agent 与你正在查看同一模型。';}}catch{/* Board may expire when session ends. */}}
 
   // ------------------------------------------------------------------
   // 项目（顶栏）：列表 / 添加 / 移除（WP2787 能力全保留）
@@ -710,6 +755,13 @@
     });
     $('btn-toggle-left').addEventListener('click', () => togglePanel('left-panel'));
     $('btn-toggle-right').addEventListener('click', () => togglePanel('right-panel'));
+    $('btn-session').addEventListener('click',()=>{ $('conversation-dock').scrollIntoView({behavior:'smooth'}); $('session-note').focus(); });
+    $('btn-export-model').addEventListener('click',()=>exportModelMessage(false));
+    $('btn-download-model').addEventListener('click',()=>exportModelMessage(true));
+    $('btn-import-model').addEventListener('click',()=>$('model-file').click());
+    $('btn-create-board').addEventListener('click',()=>syncSessionBoard(!state.boardId));
+    $('btn-copy-board').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(state.boardId);$('session-feedback').textContent='白板 ID 已复制。';}catch{$('session-feedback').textContent=`白板 ID：${state.boardId}`;}});
+    $('model-file').addEventListener('change',e=>{if(e.target.files[0])importModelMessage(e.target.files[0]);e.target.value='';});
     $('tab-properties').addEventListener('click', () => switchRightTab('properties'));
     $('tab-advanced').addEventListener('click', () => switchRightTab('advanced'));
     $('edit-op').addEventListener('change', (event) => renderEditForm(event.target.value));

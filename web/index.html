@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ArchGraph 本地知识图谱工具</title>
+  <title>ArchGraph · 模型会话白板</title>
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/vendor/maxgraph/maxgraph.css">
 </head>
 <body>
   <header>
-    <h1>ArchGraph 本地知识图谱工具</h1>
-    <p class="subtitle">面向无 EA 经验的用户：导入 / 导出 / 查看 / 编辑本地知识图谱（三栏编辑器外壳 · 全区域自适应）</p>
+    <h1>ArchGraph <span class="brand-light">模型会话白板</span></h1>
+    <p class="subtitle">把模型作为消息，与 Agent 一起讲解、修改和往返</p>
   </header>
 
   <main id="app-shell">
@@ -43,6 +43,7 @@
         <input id="import-file" type="file" accept="application/json,.json" hidden>
         <button id="btn-toggle-left" title="展开 / 收起左侧模型树面板">左栏</button>
         <button id="btn-toggle-right" title="展开 / 收起右侧属性面板">右栏</button>
+        <button id="btn-session" class="session-primary" title="把当前视图作为模型消息导出">分享模型消息</button>
       </div>
       <div id="search-dropdown" hidden>
         <ul id="search-results"></ul>
@@ -63,10 +64,16 @@
       <section id="center-panel">
         <div id="no-selection" class="placeholder">请从顶部项目列表选择一个项目，再从左侧模型树打开视图。</div>
         <div id="graph-panel" hidden>
-          <h3 id="graph-title">图形化视图</h3>
+          <div class="canvas-heading"><div><span class="eyebrow">SHARED MODEL</span><h3 id="graph-title">图形化视图</h3></div><span id="canvas-mode" class="state-pill">项目图谱</span></div>
           <div id="graph-container"></div>
           <p class="hint">MaxGraph 画布：拖动背景平移 / 滚轮缩放 / 点选查看详情 / 拖动顶点（坐标自动持久化到布局侧车），随窗口自适应。</p>
         </div>
+        <section id="conversation-dock" aria-label="模型会话">
+          <div class="dock-top"><div><span class="eyebrow">SESSION BOARD · MCP</span><strong>与 Agent 共用这块白板</strong><p>自然语言继续留在 Harness。创建白板后，把白板 ID 发给 Agent；双方通过 MCP 读写同一模型。</p></div><span class="draft-indicator"><i></i>会话模型</span></div>
+          <textarea id="session-note" rows="2" placeholder="补充背景或问题，例如：请检查这个方案的职责边界，并说明你建议调整的原因。"></textarea>
+          <div class="dock-actions"><button id="btn-create-board">创建 / 更新会话白板</button><button id="btn-copy-board" class="secondary" hidden>复制白板 ID</button><button id="btn-export-model" class="secondary">导出模型消息</button><button id="btn-download-model" class="secondary">下载 JSON</button><button id="btn-import-model" class="secondary">导入回复预览</button><input id="model-file" type="file" accept="application/json,.json" hidden><span id="board-id" class="board-id"></span><span id="session-feedback" role="status"></span></div>
+          <div id="model-diff" hidden></div>
+        </section>
       </section>
 
       <aside id="right-panel">
