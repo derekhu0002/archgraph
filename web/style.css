@@ -16,6 +16,8 @@
   box-sizing: border-box;
 }
 
+[hidden] { display: none !important; }
+
 html,
 body {
   height: 100%;
@@ -592,6 +594,11 @@ button.secondary { background: #f1f5f9; color: #475569; border: 1px solid #e2e8f
 #graph-panel { min-height: 0; }
 .canvas-heading { padding: 2px 3px 8px; }
 .canvas-heading h3 { font-size: 15px; }
+.canvas-heading-actions { display: flex; align-items: center; gap: 10px; }
+.canvas-tools { display: flex; align-items: center; gap: 5px; }
+.canvas-tools button { min-height: 30px; border-radius: 8px; padding: 0 10px; font-size: 11px; }
+.canvas-tools button:not(:disabled) { color: #0f766e; border-color: #c8e2de; background: #f0fdfa; }
+.canvas-tools button:disabled { opacity: .45; cursor: not-allowed; }
 #graph-container { border-color: #e8edf2; border-radius: 9px; background-color: #fbfcfd; }
 .hint { font-size: 10px; margin-top: 5px; }
 #conversation-dock { position: absolute; z-index: 10; right: 18px; bottom: 18px; width: min(480px, calc(100% - 36px)); max-height: min(48vh, 480px); overflow: auto; margin: 0; padding: 12px 14px; border-color: #b8dcd7; border-radius: 13px; box-shadow: 0 14px 42px rgba(15,56,53,.17); backdrop-filter: blur(12px); }
@@ -610,6 +617,19 @@ button.secondary { background: #f1f5f9; color: #475569; border: 1px solid #e2e8f
 .board-id { max-width: 100%; overflow-wrap: anywhere; }
 #no-selection { position: absolute; inset: 10px; z-index: 1; display: grid; place-content: center; padding: 24px; border: 0; background: radial-gradient(ellipse at center, #f1f8f7 0, #fff 70%); color: #64748b; }
 #no-selection[hidden] { display: none; }
+.canvas-editor { width: min(480px, calc(100vw - 28px)); max-height: min(86vh, 720px); padding: 0; border: 1px solid #dce7e6; border-radius: 16px; color: var(--text); box-shadow: 0 24px 80px rgba(15,23,42,.25); }
+.canvas-editor::backdrop { background: rgba(15,23,42,.34); backdrop-filter: blur(3px); }
+.canvas-editor form { padding: 20px; }
+.editor-heading { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 18px; }
+.editor-heading h2 { margin: 4px 0 0; font-size: 19px; }
+.icon-button { width: 30px; height: 30px; border-radius: 50%; padding: 0; background: #f1f5f9; color: #64748b; font-size: 20px; }
+.editor-fields { display: grid; gap: 12px; }
+.editor-fields label { margin: 0; color: #475569; font-size: 11px; }
+.editor-fields input, .editor-fields select { width: 100%; min-height: 38px; margin-top: 5px; padding: 7px 10px; background: #fff; border-color: #dce4ec; font-size: 13px; }
+.editor-fields textarea { width: 100%; margin-top: 5px; padding: 8px 10px; border-color: #dce4ec; font-size: 13px; }
+.editor-footer { display: flex; align-items: center; gap: 8px; margin-top: 18px; padding-top: 13px; border-top: 1px solid #edf1f5; }
+.editor-footer span { flex: 1; color: #8491a1; font-size: 10px; }
+.editor-footer button { min-height: 34px; padding: 0 13px; border-radius: 8px; }
 footer { padding: 2px 14px 4px; font-size: 10px; }
 
 @media (max-width: 700px) {
@@ -619,6 +639,10 @@ footer { padding: 2px 14px 4px; font-size: 10px; }
   #tools-menu { margin-left: 0; }
   #center-panel { min-height: 55vh; }
   #conversation-dock { right: 9px; bottom: 9px; width: calc(100% - 18px); max-height: 55vh; }
+  .canvas-heading-actions { gap: 5px; }
+  .canvas-tools { gap: 3px; }
+  .canvas-tools button { min-height: 28px; padding: 0 7px; font-size: 10px; }
+  .canvas-heading .state-pill { display: none; }
   .board-setup { grid-template-columns: 1fr 1fr; }
   .board-setup button { grid-column: 1 / -1; }
 }

@@ -33,6 +33,8 @@
     boardUpdatedAt: null,
     boardPoll: null,
     boardName: null,
+    ontology: null,
+    canvasEditMode: null,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -122,6 +124,15 @@
       return Array.isArray(roots) ? roots : [];
     } catch {
       return [];
+    }
+  }
+
+  async function loadOntology() {
+    try {
+      state.ontology = await api(`/api/projects/${state.selectedProjectId}/schema`);
+    } catch (error) {
+      state.ontology = null;
+      $('status-bar').textContent = `无法读取当前工作区本体类型：${error.message}`;
     }
   }
 
@@ -228,7 +239,7 @@
     $('current-project').textContent = `当前项目：${project ? project.name : id}`;
     $('current-view-hint').textContent = '';
     clearProperties();
-    await Promise.all([loadStatus(), loadViews()]);
+    await Promise.all([loadStatus(), loadViews(), loadOntology()]);
   }
 
   async function loadStatus() {
@@ -333,6 +344,7 @@
     destroyGraph();
     const container = $('graph-container');
     container.innerHTML = '';
+    updateCanvasActionState();
     if (!state.graph) {
       return;
     }
@@ -422,6 +434,116 @@
       }
     };
     window.addEventListener('resize', state.resizeHandler);
+  }
+
+  function updateCanvasActionState() {
+    const canEdit = Boolean(state.graph && (state.boardId || state.currentViewId));
+    $('btn-add-concept').disabled = !canEdit;
+    $('btn-add-relationship').disabled = !canEdit || (state.graph?.nodes || []).length < 2;
+  }
+
+  function fillOptions(select, values, selectedValue) {
+    select.innerHTML = '';
+    const unique = [...new Set((values || []).filter((value) => typeof value === 'string' && value.length > 0))];
+    for (const value of unique) {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = value;
+      select.appendChild(option);
+    }
+    if (selectedValue && unique.includes(selectedValue)) select.value = selectedValue;
+  }
+
+  function openCanvasEditor(mode) {
+    if (!state.graph || (!state.boardId && !state.currentViewId)) {
+      $('status-bar').textContent = '先打开一个模型视图，或创建会话白板，再从画布添加内容。';
+      return;
+    }
+    state.canvasEditMode = mode;
+    const isElement = mode === 'element';
+    $('canvas-editor-title').textContent = isElement ? '添加元素' : '创建关系';
+    $('btn-editor-submit').textContent = isElement ? '添加元素' : '创建关系';
+    $('canvas-editor-hint').textContent = state.boardId ? '更改只写入本次会话白板。' : '更改会写入当前项目图谱和视图。';
+    $('element-fields').hidden = !isElement;
+    $('relationship-fields').hidden = isElement;
+    $('element-fields').querySelectorAll('input,select,textarea').forEach((field) => { field.disabled = !isElement; });
+    $('relationship-fields').querySelectorAll('input,select,textarea').forEach((field) => { field.disabled = isElement; });
+    if (isElement) {
+      const existing = state.graph.nodes.map((node) => node.type).filter(Boolean);
+      fillOptions($('concept-type'), state.ontology?.elementTypes, existing[0]);
+      $('concept-name').value = '';
+      $('concept-description').value = '';
+    } else {
+      const nodes = state.graph.nodes || [];
+      for (const id of ['relation-source', 'relation-target']) {
+        const select = $(id);
+        select.innerHTML = '';
+        for (const node of nodes) {
+          const option = document.createElement('option');
+          option.value = node.id;
+          option.textContent = `${node.label || node.id} · ${node.type || ''}`;
+          select.appendChild(option);
+        }
+      }
+      if (nodes.length > 1) $('relation-target').selectedIndex = 1;
+      fillOptions($('relation-type'), state.ontology?.relationshipTypes, state.ontology?.relationshipTypes?.[0]);
+      $('relation-name').value = '';
+    }
+    $('canvas-editor').showModal();
+    $(isElement ? 'concept-name' : 'relation-source').focus();
+  }
+
+  async function saveCanvasEdit(event) {
+    event.preventDefault();
+    const isElement = state.canvasEditMode === 'element';
+    const id = `${isElement ? 'concept' : 'relation'}_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+    const viewIds = state.currentViewId ? [state.currentViewId] : [];
+    let op;
+    let payload;
+    if (isElement) {
+      const name = $('concept-name').value.trim();
+      if (!name || !$('concept-type').value) return;
+      op = 'addElement';
+      payload = { element: { id, name, type: $('concept-type').value, description: $('concept-description').value.trim() }, view_ids: viewIds };
+    } else {
+      const source = $('relation-source').value;
+      const target = $('relation-target').value;
+      if (!source || !target || !$('relation-type').value) return;
+      if (source === target) {
+        $('session-feedback').textContent = '关系的起点和终点请选择两个不同元素。';
+        return;
+      }
+      const type = $('relation-type').value;
+      op = 'addRelationship';
+      payload = { relationship: { id, name: $('relation-name').value.trim() || type, type, source_id: source, target_id: target }, view_ids: viewIds };
+    }
+    try {
+      if (state.boardId) {
+        const nodes = [...(state.graph.nodes || [])];
+        const edges = [...(state.graph.edges || [])];
+        if (isElement) {
+          nodes.push({ id, label: payload.element.name, type: payload.element.type, layer: '', x: 140 + (nodes.length % 4) * 190, y: 100 + Math.floor(nodes.length / 4) * 100, data: { description: payload.element.description } });
+        } else {
+          const relation = payload.relationship;
+          edges.push({ id, source: relation.source_id, target: relation.target_id, type: relation.type, label: relation.name });
+        }
+        state.graph = { ...state.graph, nodes, edges };
+        renderGraph();
+        await syncSessionBoard(false);
+        $('session-feedback').textContent = isElement ? '已添加元素到会话白板；项目图谱未修改。' : '已添加关系到会话白板；项目图谱未修改。';
+      } else {
+        await api(`/api/projects/${state.selectedProjectId}/edit`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op, payload }) });
+        const viewId = state.currentViewId;
+        const viewName = state.views.find((view) => view.view_id === viewId)?.view_name;
+        await Promise.all([loadStatus(), loadViews()]);
+        if (viewId) await openView(viewId, viewName || viewId);
+        $('edit-feedback').textContent = isElement ? '元素已添加到当前视图。' : '关系已添加到当前视图。';
+      }
+      $('canvas-editor').close();
+    } catch (error) {
+      if (state.boardId) $('session-feedback').textContent = `白板更新失败：${error.message}`;
+      else $('edit-feedback').textContent = `添加失败：${error.message}`;
+    }
   }
 
   function destroyGraph() {
@@ -789,6 +911,11 @@
     $('btn-create-board').addEventListener('click',()=>syncSessionBoard(true));
     $('btn-sync-board').addEventListener('click',()=>syncSessionBoard(false));
     $('btn-copy-board').addEventListener('click',async()=>{const p=state.projects.find(x=>x.id===state.selectedProjectId);const handoff=`请只操作当前会话白板，不要修改项目持久化图谱。白板：${state.boardName}；项目：${p?.name||'当前项目'}；sessionId：${state.boardId}。先调用 getSessionBoard(sessionId) 读取；修改时调用 updateSessionBoard(sessionId, patch)；完成后在本 Harness session 用自然语言说明改了什么。`;try{await navigator.clipboard.writeText(handoff);$('session-feedback').textContent='操作指令已复制。粘贴到 Harness session，Agent 会按唯一 sessionId 操作。';}catch{$('session-feedback').textContent=handoff;}});
+    $('btn-add-concept').addEventListener('click', () => openCanvasEditor('element'));
+    $('btn-add-relationship').addEventListener('click', () => openCanvasEditor('relationship'));
+    $('canvas-editor-form').addEventListener('submit', saveCanvasEdit);
+    $('btn-editor-close').addEventListener('click', () => $('canvas-editor').close());
+    $('btn-editor-cancel').addEventListener('click', () => $('canvas-editor').close());
     $('board-seed').addEventListener('change',e=>{if(e.target.value==='view'&&!state.currentViewId){e.target.value='blank';$('session-feedback').textContent='请先在左侧打开一个视图，再选择它作为白板起始内容。';}});
     $('model-file').addEventListener('change',e=>{if(e.target.files[0])importModelMessage(e.target.files[0]);e.target.value='';});
     $('tab-properties').addEventListener('click', () => switchRightTab('properties'));

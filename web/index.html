@@ -58,7 +58,7 @@
       <section id="center-panel">
         <div id="no-selection" class="placeholder">从左上角选择一个工作区，然后打开模型视图或创建会话白板开始建模。</div>
         <div id="graph-panel" hidden>
-          <div class="canvas-heading"><div><span class="eyebrow">SHARED MODEL</span><h3 id="graph-title">图形化视图</h3></div><span id="canvas-mode" class="state-pill">项目图谱</span></div>
+          <div class="canvas-heading"><div><span class="eyebrow">SHARED MODEL</span><h3 id="graph-title">图形化视图</h3></div><div class="canvas-heading-actions"><div id="canvas-tools" class="canvas-tools"><button id="btn-add-concept" class="secondary" disabled>＋ 元素</button><button id="btn-add-relationship" class="secondary" disabled>连接关系</button></div><span id="canvas-mode" class="state-pill">项目图谱</span></div></div>
           <div id="graph-container"></div>
           <p class="hint">MaxGraph 画布：拖动背景平移 / 滚轮缩放 / 点选查看详情 / 拖动顶点（坐标自动持久化到布局侧车），随窗口自适应。</p>
         </div>
@@ -70,6 +70,23 @@
           <details class="model-transfer"><summary>模型文件（备用导入 / 导出）</summary><div class="dock-actions"><button id="btn-export-model" class="secondary">复制 JSON</button><button id="btn-download-model" class="secondary">下载 JSON</button><button id="btn-import-model" class="secondary">导入 Agent 回复</button><input id="model-file" type="file" accept="application/json,.json" hidden></div></details>
           <div id="model-diff" hidden></div>
         </section>
+        <dialog id="canvas-editor" class="canvas-editor">
+          <form id="canvas-editor-form">
+            <div class="editor-heading"><div><span class="eyebrow">ONTOLOGY MODEL</span><h2 id="canvas-editor-title">添加元素</h2></div><button type="button" id="btn-editor-close" class="icon-button" aria-label="关闭">×</button></div>
+            <div id="element-fields" class="editor-fields">
+              <label>名称<input id="concept-name" required maxlength="160" placeholder="例如：订单履约服务"></label>
+              <label>本体类型<select id="concept-type" required></select></label>
+              <label>说明（可选）<textarea id="concept-description" rows="3" placeholder="补充这个概念在当前模型中的含义"></textarea></label>
+            </div>
+            <div id="relationship-fields" class="editor-fields" hidden>
+              <label>起点<select id="relation-source" required></select></label>
+              <label>关系类型<select id="relation-type" required></select></label>
+              <label>终点<select id="relation-target" required></select></label>
+              <label>关系名称（可选）<input id="relation-name" maxlength="160" placeholder="留空时使用关系类型"></label>
+            </div>
+            <div class="editor-footer"><span id="canvas-editor-hint">元素会加入当前视图。</span><button type="button" id="btn-editor-cancel" class="secondary">取消</button><button type="submit" id="btn-editor-submit">添加元素</button></div>
+          </form>
+        </dialog>
       </section>
 
       <aside id="right-panel">

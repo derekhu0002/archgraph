@@ -50,6 +50,8 @@ const MIME = Object.freeze({
  */
 const EDIT_OP_TOOL_MAP = Object.freeze({
   addElement: 'addArchitectureElement',
+  addRelationship: 'addArchitectureRelationship',
+  addRelationship: 'addArchitectureRelationship',
   updateElement: 'updateArchitectureElement',
   removeElement: 'removeArchitectureElement',
   addView: 'addArchitectureView',
@@ -460,6 +462,10 @@ function buildEditArgs(op, payload) {
   switch (op) {
     case 'addElement':
       return { element: p.element, view_ids: p.view_ids };
+    case 'addRelationship':
+      return { relationship: p.relationship, view_ids: p.view_ids };
+    case 'addRelationship':
+      return { relationship: p.relationship, view_ids: p.view_ids };
     case 'updateElement':
       return { id: p.id, patch: p.patch };
     case 'removeElement':
@@ -511,6 +517,10 @@ function deriveInverseCommand(op, args, beforeDoc) {
   switch (op) {
     case 'addElement':
       return { tool: 'removeArchitectureElement', args: { id: args.element.id } };
+    case 'addRelationship':
+      return { tool: 'removeArchitectureRelationship', args: { id: args.relationship.id } };
+    case 'addRelationship':
+      return { tool: 'removeArchitectureRelationship', args: { id: args.relationship.id } };
     case 'addView':
       return { tool: 'removeArchitectureView', args: { view_id: args.view.view_id } };
     case 'removeElement': {
@@ -1228,6 +1238,28 @@ function createService(options = {}) {
     }
     if (req.method === 'GET' && rest === '/status') {
       return sendJson(res, 200, computeStatus(getProject(projectId)));
+    }
+    if (req.method === 'GET' && rest === '/schema') {
+      const project = getProject(projectId);
+      const result = await mcpAdapter.callTool('queryNeo4jGraph', { schema: true }, project.root);
+      if (!result.ok) throw new HttpError(502, `无法读取工作区本体：${JSON.stringify(result.error || result.payload)}`);
+      const schema = result.payload?.schema || {};
+      return sendJson(res, 200, {
+        language: schema.schemaLanguage || '',
+        elementTypes: Array.isArray(schema.archimateElementTypes) ? schema.archimateElementTypes : [],
+        relationshipTypes: Array.isArray(schema.archimateRelationshipTypes) ? schema.archimateRelationshipTypes : [],
+      });
+    }
+    if (req.method === 'GET' && rest === '/schema') {
+      const project = getProject(projectId);
+      const result = await mcpAdapter.callTool('queryNeo4jGraph', { schema: true }, project.root);
+      if (!result.ok) throw new HttpError(502, `无法读取工作区本体：${JSON.stringify(result.error || result.payload)}`);
+      const schema = result.payload?.schema || {};
+      return sendJson(res, 200, {
+        language: schema.schemaLanguage || '',
+        elementTypes: Array.isArray(schema.archimateElementTypes) ? schema.archimateElementTypes : [],
+        relationshipTypes: Array.isArray(schema.archimateRelationshipTypes) ? schema.archimateRelationshipTypes : [],
+      });
     }
     if (req.method === 'GET' && rest === '/views') {
       const project = getProject(projectId);

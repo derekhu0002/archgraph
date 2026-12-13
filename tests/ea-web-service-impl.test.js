@@ -70,6 +70,9 @@ function createFakeAdapter() {
     available: true,
     mode: 'fake',
     callTool(toolName, args, projectRoot) {
+      if (toolName === 'queryNeo4jGraph' && args.schema) {
+        return { ok: true, payload: { schema: { archimateElementTypes: ['Application Component', 'Business Object'], archimateRelationshipTypes: ['Serving', 'Association'] } } };
+      }
       const graphPath = path.join(projectRoot, ...GRAPH_REL);
       const doc = readGraph(graphPath);
       switch (toolName) {
@@ -83,6 +86,21 @@ function createFakeAdapter() {
               view.included_elements = [...(view.included_elements || []), args.element.id];
             }
           }
+          break;
+        }
+        case 'addArchitectureRelationship': {
+          if (!doc.relationships.some((r) => r.id === args.relationship.id)) doc.relationships.push(args.relationship);
+          for (const viewId of args.view_ids || []) {
+            const view = doc.views.find((v) => v.view_id === viewId);
+            if (view && !(view.included_relationships || []).includes(args.relationship.id)) {
+              view.included_relationships = [...(view.included_relationships || []), args.relationship.id];
+            }
+          }
+          break;
+        }
+        case 'removeArchitectureRelationship': {
+          for (const view of doc.views) view.included_relationships = (view.included_relationships || []).filter((id) => id !== args.id);
+          doc.relationships = doc.relationships.filter((r) => r.id !== args.id);
           break;
         }
         case 'removeArchitectureElement': {
@@ -235,6 +253,7 @@ test('编辑 op → ARGO MCP 接口名映射正确', () => {
   // WHEN 检查映射表
   // THEN 每个 op 映射到对应的 ARGO MCP 写图接口
   assert.equal(EDIT_OP_TOOL_MAP.addElement, 'addArchitectureElement');
+  assert.equal(EDIT_OP_TOOL_MAP.addRelationship, 'addArchitectureRelationship');
   assert.equal(EDIT_OP_TOOL_MAP.updateElement, 'updateArchitectureElement');
   assert.equal(EDIT_OP_TOOL_MAP.removeElement, 'removeArchitectureElement');
   assert.equal(EDIT_OP_TOOL_MAP.addView, 'addArchitectureView');
@@ -253,6 +272,10 @@ test('编辑载荷 → MCP 参数构造正确', () => {
     buildEditArgs('addElement', { element: { id: '9', name: 'C', type: 'Application Component' }, view_ids: ['100'] }),
     { element: { id: '9', name: 'C', type: 'Application Component' }, view_ids: ['100'] },
   );
+  assert.deepEqual(
+    buildEditArgs('addRelationship', { relationship: { id: '11', name: 'Serving', type: 'Serving', source_id: '1', target_id: '2' }, view_ids: ['100'] }),
+    { relationship: { id: '11', name: 'Serving', type: 'Serving', source_id: '1', target_id: '2' }, view_ids: ['100'] },
+  );
   assert.deepEqual(buildEditArgs('updateElement', { id: '1', patch: { description: 'x' } }), { id: '1', patch: { description: 'x' } });
   assert.deepEqual(buildEditArgs('removeElement', { id: '1' }), { id: '1' });
   assert.deepEqual(buildEditArgs('removeElement', { id: '1', view_ids: ['100'] }), { id: '1', view_ids: ['100'] });
@@ -260,7 +283,7 @@ test('编辑载荷 → MCP 参数构造正确', () => {
   assert.deepEqual(buildEditArgs('applyMutation', { mutations: [{ type: 'addView', view: { view_id: '101', view_name: 'V' } }] }), { mutations: [{ type: 'addView', view: { view_id: '101', view_name: 'V' } }] });
 });
 
-test('逆操作推导：addElement/updateElement 生成正确逆调用', () => {
+test('逆操作推导：addElement/addRelationship/updateElement 生成正确逆调用', () => {
   // GIVEN 编辑前文档
   // WHEN 调用 deriveInverseCommand
   // THEN addElement 的逆是 removeArchitectureElement，updateElement 的逆恢复旧值
@@ -268,6 +291,10 @@ test('逆操作推导：addElement/updateElement 生成正确逆调用', () => {
   const addInverse = deriveInverseCommand('addElement', { element: { id: '9', name: 'C', type: 'Application Component' }, view_ids: ['100'] }, before);
   assert.equal(addInverse.tool, 'removeArchitectureElement');
   assert.deepEqual(addInverse.args, { id: '9' });
+
+  const relationInverse = deriveInverseCommand('addRelationship', { relationship: { id: '11', name: 'Serving', type: 'Serving', source_id: '1', target_id: '2' }, view_ids: ['100'] }, before);
+  assert.equal(relationInverse.tool, 'removeArchitectureRelationship');
+  assert.deepEqual(relationInverse.args, { id: '11' });
 
   const updateInverse = deriveInverseCommand('updateElement', { id: '1', patch: { description: 'new' } }, before);
   assert.equal(updateInverse.tool, 'updateArchitectureElement');
@@ -294,6 +321,24 @@ test('撤销/重做：addElement 后 undo 回退、redo 前进（真实文件状
 
   await service.redoProject(project.id);
   assert.ok(readGraph(graphPath).elements.some((e) => e.id === '9'), 'redo 后元素应恢复');
+});
+
+test('撤销/重做：addRelationship 后 undo 回退、redo 前进（真实文件状态）', async () => {
+  // GIVEN 一个注入 fake MCP 适配器的项目与已有端点
+  // WHEN addRelationship → undo → redo
+  // THEN 关系及视图成员关系均按操作往返
+  const { tmp, graphPath } = makeFixture();
+  const service = createService({ searchRoots: [tmp], projectsConfigPath: path.join(tmp, 'projects.json'), mcpAdapter: createFakeAdapter() });
+  service.refreshProjects();
+  const project = [...service.state.projects.values()][0];
+  const relationship = { id: '11', name: 'Serving', type: 'Serving', source_id: '1', target_id: '2' };
+  await service.editProject(project.id, 'addRelationship', { relationship, view_ids: ['100'] });
+  assert.ok(readGraph(graphPath).relationships.some((r) => r.id === '11'));
+  assert.ok(readGraph(graphPath).views[0].included_relationships.includes('11'));
+  await service.undoProject(project.id);
+  assert.ok(!readGraph(graphPath).relationships.some((r) => r.id === '11'));
+  await service.redoProject(project.id);
+  assert.ok(readGraph(graphPath).relationships.some((r) => r.id === '11'));
 });
 
 test('搜索 local：子串检索命中元素/关系/视图', () => {
@@ -437,6 +482,12 @@ test('服务端点：POST /select 与 GET /context 可用', async () => {
     const projectsRes = await fetch(`http://127.0.0.1:${port}/api/projects`);
     const { projects } = await projectsRes.json();
     const id = projects[0].id;
+
+    const schemaRes = await fetch(`http://127.0.0.1:${port}/api/projects/${id}/schema`);
+    assert.equal(schemaRes.status, 200);
+    const ontology = await schemaRes.json();
+    assert.ok(ontology.elementTypes.includes('Business Object'));
+    assert.ok(ontology.relationshipTypes.includes('Serving'));
 
     const selectRes = await fetch(`http://127.0.0.1:${port}/api/projects/${id}/select`, { method: 'POST' });
     assert.equal(selectRes.status, 200);
