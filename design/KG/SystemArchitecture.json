@@ -11135,6 +11135,11 @@
           "name": "commit",
           "value": "23e5cdd",
           "description": "docs/mcp-acceptance.md; scripts/mcp-acceptance.js; package.json (acceptance script)"
+        },
+        {
+          "name": "commit",
+          "value": "c7334c7",
+          "description": "docs/mcp-acceptance.md (19 MCP tools, session board round-trip in default/custom schema acceptance); sandbox/schema-decoupling/verify-all.js"
         }
       ]
     },
@@ -15049,6 +15054,21 @@
           "name": "commit",
           "value": "8455bd7",
           "description": "scripts/ea-web-service.js; web/{app.js,index.html,style.css}; tests/{ea-web-shell.test.js,session-board-mcp.test.js}（会话白板默认空白、显式选择局部视图、显示名称/项目/scope/sessionId、一键复制Agent MCP指令；会话模式元素/关系编辑仅更新临时白板；浏览器回归覆盖图谱不变）"
+        },
+        {
+          "name": "commit",
+          "value": "91c5874",
+          "description": "argo/scripts/{argo-mcp-server.js,systemarchitecture-mcp-server.js,session-board.js,workspace-write-guard.js}; scripts/ea-web-service.js; web/{app.js,index.html,style.css}; tests/{session-board-mcp.test.js,acceptance-guardian.test.js} (session board MCP implementation rebased onto latest beta)"
+        },
+        {
+          "name": "commit",
+          "value": "f38db00",
+          "description": "scripts/ea-web-service.js; web/{app.js,index.html,style.css}; tests/{ea-web-shell.test.js,session-board-mcp.test.js} (blank-first board UX and explicit Agent handoff identity on beta line)"
+        },
+        {
+          "name": "commit",
+          "value": "c7334c7",
+          "description": "package.json; sandbox/{schema-decoupling/verify-all.js,navigation-agent-eval.js}; tests/{navigation-agent-eval.test.js,overseer-ltm-layering.test.js}; docs/mcp-acceptance.md (beta release 0.30.0-beta.11 with 19-tool Docker acceptance coverage)"
         }
       ]
     },
