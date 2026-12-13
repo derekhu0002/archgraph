@@ -127,7 +127,8 @@ test('AT-2788-S1B-02：真实浏览器打开视图 → MaxGraph SVG 挂载/按�
 
     // 打开页面 → 选中项目 → 打开视图 → 等待 MaxGraph SVG 挂载
     await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'load' });
-    await page.waitForSelector('#project-list li');
+    await page.waitForSelector('#project-list li', { state: 'attached' });
+    await page.locator('#project-menu > summary').click();
     await page.click('#project-list li:has-text("proj")');
     await page.waitForSelector('#view-list li:has-text("V100")');
     await page.click('#view-list li:has-text("V100")');

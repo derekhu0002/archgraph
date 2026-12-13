@@ -128,6 +128,8 @@
   function renderProjects() {
     const list = $('project-list');
     list.innerHTML = '';
+    const current = state.projects.find((project) => project.id === state.selectedProjectId);
+    $('project-current').textContent = current ? current.name : '选择项目';
     for (const project of state.projects) {
       const li = document.createElement('li');
       const valid = project.valid ? '有效' : '无效';
@@ -213,6 +215,8 @@
     if(state.boardPoll)clearInterval(state.boardPoll);
     state.boardPoll=null;state.boardId=null;state.boardName=null;$('board-identity').hidden=true;$('board-setup').hidden=false;
     state.selectedProjectId = id;
+    $('workspace').classList.add('has-project');
+    $('project-menu').open = false;
     state.currentViewId = null;
     const viewOption=$('board-seed').querySelector('option[value="view"]');viewOption.disabled=true;viewOption.textContent='从当前打开的视图开始';$('board-seed').value='blank';
     state.graph = null;
@@ -775,7 +779,10 @@
     });
     $('btn-toggle-left').addEventListener('click', () => togglePanel('left-panel'));
     $('btn-toggle-right').addEventListener('click', () => togglePanel('right-panel'));
-    $('btn-session').addEventListener('click',()=>{ $('conversation-dock').scrollIntoView({behavior:'smooth'}); $('session-note').focus(); });
+    const dock=$('conversation-dock');
+    const toggleDock=(open)=>{dock.classList.toggle('is-collapsed',!open);$('btn-dock-toggle').setAttribute('aria-expanded',String(open));$('btn-dock-toggle').innerHTML=open?'收起 <span>⌄</span>':'新建白板 <span>⌃</span>';if(open)setTimeout(()=>$('board-name').focus(),80);};
+    $('btn-session').addEventListener('click',()=>{if(!state.selectedProjectId){$('project-menu').open=true;return;}toggleDock(dock.classList.contains('is-collapsed'));});
+    $('btn-dock-toggle').addEventListener('click',()=>toggleDock(dock.classList.contains('is-collapsed')));
     $('btn-export-model').addEventListener('click',()=>exportModelMessage(false));
     $('btn-download-model').addEventListener('click',()=>exportModelMessage(true));
     $('btn-import-model').addEventListener('click',()=>$('model-file').click());

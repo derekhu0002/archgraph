@@ -16,34 +16,28 @@
   <main id="app-shell">
     <div id="topbar">
       <div class="topbar-row" id="project-bar">
-        <span class="topbar-label">项目</span>
-        <ul id="project-list"></ul>
-        <button id="refresh-projects" title="重新扫描项目">刷新</button>
-        <input id="add-project-path" placeholder="项目根目录绝对路径（含 design/KG）">
-        <button id="btn-add-project" title="校验并添加该目录为项目（需含 design/KG/SystemArchitecture.json）">添加项目</button>
-        <button id="btn-remove-project" title="移除当前选中的手动项目（自动发现的项目不可移除）">移除项目</button>
-        <span id="add-project-feedback" class="feedback"></span>
-      </div>
-      <div class="topbar-row" id="action-bar">
+        <details id="project-menu" class="toolbar-menu">
+          <summary><span class="topbar-label">工作区</span><strong id="project-current">选择项目</strong><span class="chevron">⌄</span></summary>
+          <div class="menu-popover project-popover">
+            <div class="popover-heading"><strong>切换项目</strong><span>选择要查看或编辑的本体</span></div>
+            <ul id="project-list"></ul>
+            <div class="project-management">
+              <div class="popover-heading"><strong>管理项目</strong></div>
+              <div class="project-add-row"><input id="add-project-path" placeholder="项目根目录绝对路径（含 design/KG）"><button id="btn-add-project">添加</button></div>
+              <div class="project-manage-actions"><button id="refresh-projects" class="secondary">重新扫描</button><button id="btn-remove-project" class="secondary">移除当前手动项目</button><span id="add-project-feedback" class="feedback"></span></div>
+            </div>
+          </div>
+        </details>
         <span id="current-project" class="muted"></span>
         <span id="current-view-hint" class="muted"></span>
-        <div id="search-box">
-          <input id="search-input" placeholder="搜索元素 / 关系 / 视图">
-          <select id="search-mode">
-            <option value="local">本地检索</option>
-            <option value="semantic">语义检索</option>
-            <option value="context">上下文检索</option>
-          </select>
-          <button id="btn-search">搜索</button>
-        </div>
-        <button id="btn-export" title="导出当前项目图谱 JSON">导出</button>
-        <button id="btn-import" title="导入外部图谱 JSON（整体替换）">导入</button>
-        <button id="btn-undo" title="撤销上一步编辑">撤销</button>
-        <button id="btn-redo" title="重做">重做</button>
-        <input id="import-file" type="file" accept="application/json,.json" hidden>
-        <button id="btn-toggle-left" title="展开 / 收起左侧模型树面板">左栏</button>
-        <button id="btn-toggle-right" title="展开 / 收起右侧属性面板">右栏</button>
         <button id="btn-session" class="session-primary" title="创建或查看会话白板">会话白板</button>
+        <details id="tools-menu" class="toolbar-menu tools-menu">
+          <summary>工具 <span class="chevron">⌄</span></summary>
+          <div class="menu-popover tools-popover">
+            <div id="search-box"><input id="search-input" placeholder="搜索元素 / 关系 / 视图"><select id="search-mode"><option value="local">本地检索</option><option value="semantic">语义检索</option><option value="context">上下文检索</option></select><button id="btn-search">搜索</button></div>
+            <div class="tool-actions"><button id="btn-export" class="secondary">导出</button><button id="btn-import" class="secondary">导入</button><button id="btn-undo" class="secondary">撤销</button><button id="btn-redo" class="secondary">重做</button><button id="btn-toggle-left" class="secondary">模型树</button><button id="btn-toggle-right" class="secondary">属性</button><input id="import-file" type="file" accept="application/json,.json" hidden></div>
+          </div>
+        </details>
       </div>
       <div id="search-dropdown" hidden>
         <ul id="search-results"></ul>
@@ -62,14 +56,14 @@
       </aside>
 
       <section id="center-panel">
-        <div id="no-selection" class="placeholder">请从顶部项目列表选择一个项目，再从左侧模型树打开视图。</div>
+        <div id="no-selection" class="placeholder">从左上角选择一个工作区，然后打开模型视图或创建会话白板开始建模。</div>
         <div id="graph-panel" hidden>
           <div class="canvas-heading"><div><span class="eyebrow">SHARED MODEL</span><h3 id="graph-title">图形化视图</h3></div><span id="canvas-mode" class="state-pill">项目图谱</span></div>
           <div id="graph-container"></div>
           <p class="hint">MaxGraph 画布：拖动背景平移 / 滚轮缩放 / 点选查看详情 / 拖动顶点（坐标自动持久化到布局侧车），随窗口自适应。</p>
         </div>
-        <section id="conversation-dock" aria-label="模型会话">
-          <div class="dock-top"><div><span class="eyebrow">SESSION BOARD · MCP</span><strong>创建一块会话白板</strong><p>默认从空白开始。只有选择“当前打开的视图”时，才会把那个局部模型带入白板。</p></div><span class="draft-indicator"><i></i>本次会话</span></div>
+        <section id="conversation-dock" class="is-collapsed" aria-label="模型会话">
+          <div class="dock-top"><div><span class="eyebrow">SESSION BOARD · MCP</span><strong>会话白板</strong><p>与 Agent 在同一张临时模型上协作</p></div><div class="dock-top-actions"><span class="draft-indicator"><i></i>本次会话</span><button id="btn-dock-toggle" class="dock-toggle" aria-expanded="false">新建白板 <span>⌃</span></button></div></div>
           <div id="board-setup" class="board-setup"><label>白板名称<input id="board-name" value="模型讨论" maxlength="120"></label><label>起始内容<select id="board-seed"><option value="blank">空白画布</option><option value="view" disabled>从当前打开的视图开始</option></select></label><button id="btn-create-board">创建白板</button></div>
           <textarea id="session-note" rows="2" placeholder="写给 Agent 的模型背景或问题，例如：请基于这张图检查职责边界，并把建议直接画在白板上。"></textarea>
           <div id="board-identity" hidden><div class="identity-line"><span class="eyebrow">当前协作目标</span><strong id="board-title"></strong><span id="board-project" class="state-pill"></span><span id="board-scope" class="state-pill">空白会话模型</span><span id="board-id" class="board-id"></span></div><div class="dock-actions"><button id="btn-copy-board" class="session-primary">复制给 Agent 的 MCP 指令</button><button id="btn-sync-board" class="secondary">同步我的修改</button><span id="session-feedback" role="status"></span></div></div>

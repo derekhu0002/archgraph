@@ -84,12 +84,21 @@ function attachDiagnostics(page, sink) {
 
 async function openProjectAndView(page, port) {
   await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'load' });
-  await page.waitForSelector('#project-list li');
+  await page.waitForSelector('#project-list li', { state: 'attached' });
+  await page.locator('#project-menu > summary').click();
   await page.click('#project-list li:has-text("proj")');
   await page.waitForSelector('#view-list li:has-text("V100")');
   await page.click('#view-list .tree-view-row:has-text("V100")');
   await page.waitForSelector('#graph-container svg', { timeout: 20000 });
   await page.waitForSelector('#graph-container svg rect[rx]', { timeout: 20000 });
+}
+
+async function clickTool(page, selector) {
+  if (!(await page.locator('#tools-menu').evaluate((el) => el.open))) {
+    await page.locator('#tools-menu > summary').click();
+  }
+  await page.click(selector);
+  await page.locator('#tools-menu').evaluate((el) => { el.open = false; });
 }
 
 async function assertNoHorizontalOverflow(page, label) {
@@ -125,21 +134,31 @@ test('AT-2788-S2-01：三栏外壳全区域自适应（1600/1024/640 三档视�
     attachDiagnostics(page, sink);
 
     await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'load' });
-    await page.waitForSelector('#project-list li');
+    await page.waitForSelector('#project-list li', { state: 'attached' });
 
-    // ① 三栏外壳区域均存在
-    for (const selector of ['#topbar', '#left-panel', '#center-panel', '#right-panel']) {
+    // 项目选择器应保持收起，顶部不应被完整项目目录占满。
+    assert.equal(await page.locator('#project-menu').evaluate((el) => el.open), false);
+    assert.equal(await page.locator('#left-panel').isVisible(), false, '尚未选择项目时应收起空模型树');
+    assert.equal(await page.locator('#right-panel').isVisible(), false, '尚未选择项目时应收起空属性面板');
+    await page.locator('#project-menu > summary').click();
+
+    // ① 未选项目时只保留工作区和画布；选择项目后展开三栏工作区。
+    for (const selector of ['#topbar', '#center-panel']) {
       assert.ok(await page.locator(selector).isVisible(), `外壳区域应存在且可见: ${selector}`);
     }
     await page.click('#project-list li:has-text("proj")');
     await page.waitForSelector('#view-list li:has-text("V100")');
+    assert.equal(await page.locator('#left-panel').isVisible(), true, '选择项目后显示模型树');
+    assert.equal(await page.locator('#right-panel').isVisible(), true, '选择项目后显示属性面板');
 
     // 模型树列出视图与成员（打开视图前：视图行已列出）
     assert.ok(await page.locator('#view-list .tree-view-row:has-text("V100")').isVisible(), '模型树应列出视图');
 
     // Session whiteboard starts blank; user explicitly opts into seeding a project view.
+    await page.click('#btn-session');
     await page.click('#btn-create-board');
     await page.waitForSelector('#board-identity:not([hidden])');
+    assert.ok(await page.locator('#graph-container').evaluate((el) => el.getBoundingClientRect().height > 300), '会话白板打开后画布仍应保持主工作区尺寸');
     assert.equal(await page.locator('#graph-container svg rect[rx]').count(), 0, 'blank session board must not silently load project graph');
     assert.match(await page.locator('#board-id').innerText(), /^board_[a-f0-9]{32}$/);
     await page.click('#tab-advanced');
@@ -149,6 +168,8 @@ test('AT-2788-S2-01：三栏外壳全区域自适应（1600/1024/640 三档视�
     assert.match(await page.locator('#edit-feedback').innerText(),/未写入项目图谱/);
     assert.equal(JSON.parse(fs.readFileSync(path.join(projectRoot,...GRAPH_REL),'utf8')).elements.length,3,'session edit must not mutate project graph');
     assert.equal((await service.mcpAdapter.callTool('getSessionBoard',{sessionId:await page.locator('#board-id').innerText()},projectRoot)).payload.board.model.nodes.length,1,'UI change should appear in shared session board');
+    await page.click('#btn-dock-toggle');
+    assert.equal(await page.locator('#conversation-dock').evaluate((el) => el.classList.contains('is-collapsed')), true, '会话辅助面板应可收起以腾出画布空间');
     await page.click('#tab-properties');
 
     // ② 无横向溢出
@@ -189,9 +210,14 @@ test('AT-2788-S2-01：三栏外壳全区域自适应（1600/1024/640 三档视�
     );
 
     // 既有入口可用：添加项目输入/检索/导入导出/undo/redo/刷新/移除项目
+    await page.locator('#project-menu > summary').click();
+    assert.equal(await page.locator('#project-menu').evaluate((el) => el.open), true, '项目维护菜单应可按需展开');
+    await page.locator('#tools-menu > summary').click();
     for (const selector of ['#add-project-path', '#btn-add-project', '#btn-remove-project', '#refresh-projects', '#search-input', '#search-mode', '#btn-search', '#btn-export', '#btn-import', '#btn-undo', '#btn-redo']) {
       assert.ok(await page.locator(selector).isVisible(), `既有入口应可见: ${selector}`);
     }
+    await page.locator('#project-menu > summary').click();
+    await page.locator('#tools-menu > summary').click();
     // 高级编辑页签（手填 JSON 编辑区保留）
     await page.click('#tab-advanced');
     assert.ok(await page.locator('#advanced-tab').isVisible(), '高级编辑页签应可切换');
@@ -203,12 +229,12 @@ test('AT-2788-S2-01：三栏外壳全区域自适应（1600/1024/640 三档视�
     // 桌面折叠：左栏可收缩（宽度→0），再展开恢复
     const leftBefore = await page.locator('#left-panel').boundingBox();
     assert.ok(leftBefore.width > 100, '宽屏左栏应有合理宽度');
-    await page.click('#btn-toggle-left');
+    await clickTool(page, '#btn-toggle-left');
     await page.waitForTimeout(300);
     const leftCollapsed = await page.locator('#left-panel').boundingBox();
     assert.ok(leftCollapsed.width < 2, '折叠后左栏宽度应收缩为 0');
     await assertNoHorizontalOverflow(page, '宽屏折叠左栏后');
-    await page.click('#btn-toggle-left');
+    await clickTool(page, '#btn-toggle-left');
     await page.waitForTimeout(300);
 
     // ---------------- 中屏 1024×768：三栏自适应 ----------------
@@ -238,11 +264,11 @@ test('AT-2788-S2-01：三栏外壳全区域自适应（1600/1024/640 三档视�
     // 画布仍可用
     assert.ok(await narrowPage.locator('#graph-container svg rect[rx]').count() >= 3, '窄屏画布仍应渲染顶点');
     // 折叠控件可操作：收起左栏 → 不可见（display:none 降级）
-    await narrowPage.click('#btn-toggle-left');
+    await clickTool(narrowPage, '#btn-toggle-left');
     await narrowPage.waitForSelector('#left-panel', { state: 'hidden', timeout: 5000 });
     assert.ok(!(await narrowPage.locator('#left-panel').isVisible()), '窄屏折叠后左栏应隐藏');
     await assertNoHorizontalOverflow(narrowPage, '窄屏折叠左栏后');
-    await narrowPage.click('#btn-toggle-left');
+    await clickTool(narrowPage, '#btn-toggle-left');
     await narrowPage.waitForSelector('#left-panel', { state: 'visible', timeout: 5000 });
 
     // ---------------- 资源与控制台断言（全部页面汇总） ----------------
