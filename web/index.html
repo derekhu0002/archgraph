@@ -43,7 +43,7 @@
         <input id="import-file" type="file" accept="application/json,.json" hidden>
         <button id="btn-toggle-left" title="展开 / 收起左侧模型树面板">左栏</button>
         <button id="btn-toggle-right" title="展开 / 收起右侧属性面板">右栏</button>
-        <button id="btn-session" class="session-primary" title="把当前视图作为模型消息导出">分享模型消息</button>
+        <button id="btn-session" class="session-primary" title="创建或查看会话白板">会话白板</button>
       </div>
       <div id="search-dropdown" hidden>
         <ul id="search-results"></ul>
@@ -56,7 +56,7 @@
       <aside id="left-panel">
         <div class="panel-header">
           <h2>模型树</h2>
-          <span class="muted">视图与成员</span>
+          <span class="muted">项目视图 · 不会自动载入白板</span>
         </div>
         <ul id="view-list"></ul>
       </aside>
@@ -69,9 +69,11 @@
           <p class="hint">MaxGraph 画布：拖动背景平移 / 滚轮缩放 / 点选查看详情 / 拖动顶点（坐标自动持久化到布局侧车），随窗口自适应。</p>
         </div>
         <section id="conversation-dock" aria-label="模型会话">
-          <div class="dock-top"><div><span class="eyebrow">SESSION BOARD · MCP</span><strong>与 Agent 共用这块白板</strong><p>自然语言继续留在 Harness。创建白板后，把白板 ID 发给 Agent；双方通过 MCP 读写同一模型。</p></div><span class="draft-indicator"><i></i>会话模型</span></div>
-          <textarea id="session-note" rows="2" placeholder="补充背景或问题，例如：请检查这个方案的职责边界，并说明你建议调整的原因。"></textarea>
-          <div class="dock-actions"><button id="btn-create-board">创建 / 更新会话白板</button><button id="btn-copy-board" class="secondary" hidden>复制白板 ID</button><button id="btn-export-model" class="secondary">导出模型消息</button><button id="btn-download-model" class="secondary">下载 JSON</button><button id="btn-import-model" class="secondary">导入回复预览</button><input id="model-file" type="file" accept="application/json,.json" hidden><span id="board-id" class="board-id"></span><span id="session-feedback" role="status"></span></div>
+          <div class="dock-top"><div><span class="eyebrow">SESSION BOARD · MCP</span><strong>创建一块会话白板</strong><p>默认从空白开始。只有选择“当前打开的视图”时，才会把那个局部模型带入白板。</p></div><span class="draft-indicator"><i></i>本次会话</span></div>
+          <div id="board-setup" class="board-setup"><label>白板名称<input id="board-name" value="模型讨论" maxlength="120"></label><label>起始内容<select id="board-seed"><option value="blank">空白画布</option><option value="view" disabled>从当前打开的视图开始</option></select></label><button id="btn-create-board">创建白板</button></div>
+          <textarea id="session-note" rows="2" placeholder="写给 Agent 的模型背景或问题，例如：请基于这张图检查职责边界，并把建议直接画在白板上。"></textarea>
+          <div id="board-identity" hidden><div class="identity-line"><span class="eyebrow">当前协作目标</span><strong id="board-title"></strong><span id="board-project" class="state-pill"></span><span id="board-scope" class="state-pill">空白会话模型</span><span id="board-id" class="board-id"></span></div><div class="dock-actions"><button id="btn-copy-board" class="session-primary">复制给 Agent 的 MCP 指令</button><button id="btn-sync-board" class="secondary">同步我的修改</button><span id="session-feedback" role="status"></span></div></div>
+          <details class="model-transfer"><summary>模型文件（备用导入 / 导出）</summary><div class="dock-actions"><button id="btn-export-model" class="secondary">复制 JSON</button><button id="btn-download-model" class="secondary">下载 JSON</button><button id="btn-import-model" class="secondary">导入 Agent 回复</button><input id="model-file" type="file" accept="application/json,.json" hidden></div></details>
           <div id="model-diff" hidden></div>
         </section>
       </section>

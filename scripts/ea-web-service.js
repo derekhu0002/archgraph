@@ -1196,7 +1196,7 @@ function createService(options = {}) {
     if (rest === '/session-boards' && req.method === 'POST') {
       const project=getProject(projectId); const body=await readJsonBody(req,MAX_BODY_BYTES);
       const sessionId=`board_${require('node:crypto').randomUUID().replace(/-/g,'')}`;
-      const board=require('../argo/scripts/session-board.js').write(project.root,sessionId,{model:body.model,note:body.note||'',createdAt:new Date().toISOString()});
+      const board=require('../argo/scripts/session-board.js').write(project.root,sessionId,{name:String(body.name||'会话白板').slice(0,120),project:project.name,model:body.model||{nodes:[],edges:[]},note:body.note||'',createdAt:new Date().toISOString()});
       return sendJson(res,200,{board});
     }
     const boardMatch=rest.match(/^\/session-boards\/([A-Za-z0-9_-]+)$/);

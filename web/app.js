@@ -32,6 +32,7 @@
     boardId: null,
     boardUpdatedAt: null,
     boardPoll: null,
+    boardName: null,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -92,10 +93,13 @@
   }
   async function syncSessionBoard(create=false){
     try{
-      const payload=makeModelMessage();
-      if(!state.boardId||create){const r=await api(`/api/projects/${state.selectedProjectId}/session-boards`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:{nodes:payload.nodes,edges:payload.edges},note:payload.note})});state.boardId=r.board.sessionId;$('board-id').textContent=`ID: ${state.boardId}`;$('btn-copy-board').hidden=false;}
-      else await api(`/api/projects/${state.selectedProjectId}/session-boards/${state.boardId}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:{nodes:payload.nodes,edges:payload.edges},note:payload.note})});
-      $('session-feedback').textContent='白板已同步。把 ID 发给 Harness 中的 Agent，让它调用 getSessionBoard / updateSessionBoard。';
+      const seed=$('board-seed').value,model=state.boardId&&!create&&state.graph?{nodes:state.graph.nodes||[],edges:state.graph.edges||[]}:seed==='view'&&state.graph?{nodes:state.graph.nodes||[],edges:state.graph.edges||[]}:{nodes:[],edges:[]},note=$('session-note').value.trim();
+      if(!state.selectedProjectId)throw new Error('先选择项目，白板才会绑定到正确的 workspace');
+      if(!state.boardId||create){const name=$('board-name').value.trim()||'模型讨论';const r=await api(`/api/projects/${state.selectedProjectId}/session-boards`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,model,note})});state.boardId=r.board.sessionId;state.boardName=r.board.name;state.boardUpdatedAt=r.board.updatedAt;}
+      else{const r=await api(`/api/projects/${state.selectedProjectId}/session-boards/${state.boardId}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({model,note})});state.boardUpdatedAt=r.board.updatedAt;}
+      $('board-setup').hidden=true;$('board-identity').hidden=false;$('board-title').textContent=state.boardName;$('board-id').textContent=state.boardId;$('board-scope').textContent=seed==='view'?'当前视图局部模型':'空白会话模型';$('board-project').textContent=`项目：${state.projects.find(p=>p.id===state.selectedProjectId)?.name||'当前项目'}`;$('status-bar').textContent=seed==='view'?'白板只包含你明确选定的当前视图。':'白板为空；项目图谱未载入。';
+      state.graph={nodes:model.nodes,edges:model.edges};$('graph-title').textContent=state.boardName;$('canvas-mode').textContent='会话白板';$('graph-panel').hidden=false;$('no-selection').hidden=true;renderGraph();
+      $('session-feedback').textContent='白板已创建。复制 MCP 指令到 Harness session，Agent 会针对该白板操作。';
       if(state.boardPoll)clearInterval(state.boardPoll);state.boardPoll=setInterval(pollSessionBoard,1800);
     }catch(e){$('session-feedback').textContent='白板同步失败：'+e.message;}
   }
@@ -206,8 +210,11 @@
   }
 
   async function selectProject(id) {
+    if(state.boardPoll)clearInterval(state.boardPoll);
+    state.boardPoll=null;state.boardId=null;state.boardName=null;$('board-identity').hidden=true;$('board-setup').hidden=false;
     state.selectedProjectId = id;
     state.currentViewId = null;
+    const viewOption=$('board-seed').querySelector('option[value="view"]');viewOption.disabled=true;viewOption.textContent='从当前打开的视图开始';$('board-seed').value='blank';
     state.graph = null;
     destroyGraph();
     $('graph-panel').hidden = true;
@@ -288,6 +295,7 @@
   // ------------------------------------------------------------------
 
   async function openView(viewId, viewName) {
+    if(state.boardId){if(state.boardPoll)clearInterval(state.boardPoll);state.boardPoll=null;state.boardId=null;state.boardName=null;$('board-identity').hidden=true;$('board-setup').hidden=false;$('session-feedback').textContent='已切回项目视图。白板保留在会话临时区。';}
     state.currentViewId = viewId;
     renderViews();
     const data = await api(`/api/projects/${state.selectedProjectId}/views/${viewId}/graph`);
@@ -307,6 +315,7 @@
       /* 布局侧车不可用：使用图端点默认坐标 */
     }
     state.graph = data;
+    const viewOption=$('board-seed').querySelector('option[value="view"]');viewOption.disabled=false;viewOption.textContent=`从当前视图开始：${viewName}`;
     state.lastSavedLayout = '';
     $('graph-title').textContent = `视图：${viewName}`;
     $('current-view-hint').textContent = `当前视图：${viewName}`;
@@ -660,6 +669,17 @@
       return;
     }
     try {
+      if(state.boardId){
+        const nodes=[...(state.graph?.nodes||[])],edges=[...(state.graph?.edges||[])];
+        if(op==='addElement'){const e=payload.element||{};const id=String(e.id||`concept_${crypto.randomUUID().slice(0,8)}`);nodes.push({id,label:e.name||id,type:e.type||'Concept',layer:'',x:160+(nodes.length%4)*190,y:120+Math.floor(nodes.length/4)*100,data:{description:e.description||'',attributes:e.attributes||[]}});}
+        else if(op==='updateElement'){const n=nodes.find(x=>String(x.id)===String(payload.id));if(n)Object.assign(n,{label:payload.patch?.name||n.label,type:payload.patch?.type||n.type,data:{...(n.data||{}),...(payload.patch||{})}});}
+        else if(op==='removeElement'){const id=String(payload.id);for(let i=nodes.length-1;i>=0;i--)if(String(nodes[i].id)===id)nodes.splice(i,1);for(let i=edges.length-1;i>=0;i--)if(String(edges[i].source)===id||String(edges[i].target)===id)edges.splice(i,1);}
+        else if(op==='addRelationship'){const r=payload.relationship||{};edges.push({id:String(r.id||`relation_${crypto.randomUUID().slice(0,8)}`),source:String(r.source_id||r.source),target:String(r.target_id||r.target),type:r.type||r.name||'Association',label:r.name||r.type||'Association'});}
+        else if(op==='updateRelationship'){const e=edges.find(x=>String(x.id)===String(payload.id));if(e)Object.assign(e,{type:payload.patch?.type||e.type,label:payload.patch?.name||payload.patch?.type||e.label});}
+        else if(op==='removeRelationship'){for(let i=edges.length-1;i>=0;i--)if(String(edges[i].id)===String(payload.id))edges.splice(i,1);}
+        else throw new Error('会话白板仅接受元素和关系编辑。');
+        state.graph={...state.graph,nodes,edges};renderGraph();await syncSessionBoard(false);$('edit-feedback').textContent=`会话白板已更新：${op}（未写入项目图谱）`;return;
+      }
       const result = await api(`/api/projects/${state.selectedProjectId}/edit`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -759,8 +779,10 @@
     $('btn-export-model').addEventListener('click',()=>exportModelMessage(false));
     $('btn-download-model').addEventListener('click',()=>exportModelMessage(true));
     $('btn-import-model').addEventListener('click',()=>$('model-file').click());
-    $('btn-create-board').addEventListener('click',()=>syncSessionBoard(!state.boardId));
-    $('btn-copy-board').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(state.boardId);$('session-feedback').textContent='白板 ID 已复制。';}catch{$('session-feedback').textContent=`白板 ID：${state.boardId}`;}});
+    $('btn-create-board').addEventListener('click',()=>syncSessionBoard(true));
+    $('btn-sync-board').addEventListener('click',()=>syncSessionBoard(false));
+    $('btn-copy-board').addEventListener('click',async()=>{const p=state.projects.find(x=>x.id===state.selectedProjectId);const handoff=`请只操作当前会话白板，不要修改项目持久化图谱。白板：${state.boardName}；项目：${p?.name||'当前项目'}；sessionId：${state.boardId}。先调用 getSessionBoard(sessionId) 读取；修改时调用 updateSessionBoard(sessionId, patch)；完成后在本 Harness session 用自然语言说明改了什么。`;try{await navigator.clipboard.writeText(handoff);$('session-feedback').textContent='操作指令已复制。粘贴到 Harness session，Agent 会按唯一 sessionId 操作。';}catch{$('session-feedback').textContent=handoff;}});
+    $('board-seed').addEventListener('change',e=>{if(e.target.value==='view'&&!state.currentViewId){e.target.value='blank';$('session-feedback').textContent='请先在左侧打开一个视图，再选择它作为白板起始内容。';}});
     $('model-file').addEventListener('change',e=>{if(e.target.files[0])importModelMessage(e.target.files[0]);e.target.value='';});
     $('tab-properties').addEventListener('click', () => switchRightTab('properties'));
     $('tab-advanced').addEventListener('click', () => switchRightTab('advanced'));

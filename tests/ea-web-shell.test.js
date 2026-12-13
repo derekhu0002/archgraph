@@ -137,6 +137,20 @@ test('AT-2788-S2-01：三栏外壳全区域自适应（1600/1024/640 三档视�
     // 模型树列出视图与成员（打开视图前：视图行已列出）
     assert.ok(await page.locator('#view-list .tree-view-row:has-text("V100")').isVisible(), '模型树应列出视图');
 
+    // Session whiteboard starts blank; user explicitly opts into seeding a project view.
+    await page.click('#btn-create-board');
+    await page.waitForSelector('#board-identity:not([hidden])');
+    assert.equal(await page.locator('#graph-container svg rect[rx]').count(), 0, 'blank session board must not silently load project graph');
+    assert.match(await page.locator('#board-id').innerText(), /^board_[a-f0-9]{32}$/);
+    await page.click('#tab-advanced');
+    await page.locator('#edit-payload').fill('{"element":{"id":"session-only","name":"Session idea","type":"Business Actor"}}');
+    await page.click('#btn-edit');
+    await page.waitForFunction(() => document.getElementById('edit-feedback').textContent.trim() !== '', null, {timeout:8000}).catch(async()=>{throw new Error(`session edit feedback timeout: ${await page.locator('#edit-feedback').textContent()}`)});
+    assert.match(await page.locator('#edit-feedback').innerText(),/未写入项目图谱/);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(projectRoot,...GRAPH_REL),'utf8')).elements.length,3,'session edit must not mutate project graph');
+    assert.equal((await service.mcpAdapter.callTool('getSessionBoard',{sessionId:await page.locator('#board-id').innerText()},projectRoot)).payload.board.model.nodes.length,1,'UI change should appear in shared session board');
+    await page.click('#tab-properties');
+
     // ② 无横向溢出
     await assertNoHorizontalOverflow(page, '宽屏 1600×900');
     const canvasWide = await page.locator('#graph-container').boundingBox();
@@ -145,6 +159,7 @@ test('AT-2788-S2-01：三栏外壳全区域自适应（1600/1024/640 三档视�
     await page.click('#view-list .tree-view-row:has-text("V100")');
     await page.waitForSelector('#graph-container svg', { timeout: 20000 });
     await page.waitForSelector('#graph-container svg rect[rx]', { timeout: 20000 });
+    await page.waitForFunction(() => document.querySelectorAll('#graph-container svg rect[rx]').length >= 3, null, {timeout:10000});
     const vertexCount = await page.locator('#graph-container svg rect[rx]').count();
     assert.ok(vertexCount >= 3, `画布应渲染 3 个顶点（实际 ${vertexCount}）`);
 

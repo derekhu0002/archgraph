@@ -25,3 +25,18 @@ test('GIVEN session board MCP tools WHEN UI and Agent address one board THEN mod
     assert.deepEqual(JSON.parse(fs.readFileSync(graphPath,'utf8')),graph);
   } finally { await service.stop(); fs.rmSync(tmp,{recursive:true,force:true}); }
 });
+
+test('GIVEN a project is selected WHEN user creates a blank session board THEN only that board is empty and receives a stable Agent handoff identity', async () => {
+  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'blank-session-board-'));
+  const root=path.join(tmp,'project'); fs.mkdirSync(path.join(root,'design','KG'),{recursive:true});
+  const graph={name:'Fixture',elements:[{id:'e1',name:'Persistent element',type:'Thing'}],relationships:[],views:[{view_id:'v1',view_name:'Main',included_elements:['e1'],included_relationships:[]}]};
+  const graphPath=path.join(root,'design','KG','SystemArchitecture.json'); fs.writeFileSync(graphPath,JSON.stringify(graph));
+  const service=createService({root,host:'127.0.0.1',port:0,searchRoots:[root],projectsConfigPath:path.join(tmp,'projects.json')});
+  try {
+    const addr=await service.start(); const projects=(await (await fetch(`http://127.0.0.1:${addr.port}/api/projects`)).json()).projects; const p=projects[0];
+    const res=await fetch(`http://127.0.0.1:${addr.port}/api/projects/${p.id}/session-boards`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:'Review board'})});
+    const {board}=await res.json(); assert.equal(res.status,200); assert.match(board.sessionId,/^board_[a-f0-9]{32}$/); assert.equal(board.name,'Review board'); assert.deepEqual(board.model,{nodes:[],edges:[]});
+    assert.deepEqual(JSON.parse(fs.readFileSync(graphPath,'utf8')),graph);
+    const read=await service.mcpAdapter.callTool('getSessionBoard',{sessionId:board.sessionId},root); assert.equal(read.payload.board.sessionId,board.sessionId);
+  } finally { await service.stop(); fs.rmSync(tmp,{recursive:true,force:true}); }
+});
