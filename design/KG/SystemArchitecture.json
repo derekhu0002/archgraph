@@ -15083,6 +15083,12 @@
       "type": "Business Object",
       "description": "用户指出首版白板不应默认载入项目图谱，且 UI 必须让 Agent 明确知道同一白板身份。已调整为默认空白；只有用户打开视图并显式选择“从当前视图开始”才带入局部内容。界面显示白板名称、项目、范围和唯一 sessionId，并复制带 MCP 工具调用规范的 Harness 指令；人类在会话模式中的概念/关系编辑通过 updateSessionBoard 同步，不修改 SystemArchitecture.json；切换回项目视图会停止当前白板轮询，避免状态串线。行业洞察：tldraw sync 用 roomId 使参与者进入同一文档，并警告仅 ID 的 demo room 公开可访问；Miro 分享功能支持选择 view/comment/edit 与设置首个打开视野。我们采用可见的唯一 sessionId、明确作用域与首屏范围，未照搬实时多人 UI。参考：https://tldraw.dev/sdk-features/collaboration ; https://help.miro.com/hc/en-us/articles/360017730813-Sharing-boards-and-inviting-collaborators . Commit 8455bd7。验证：node --check web/app.js；35 项相关测试通过，0 失败/跳过；浏览器测试验证人类新增会话元素后 workspace canonical 图谱仍3元素且MCP读取到白板更新。决定：空白优先，导入视图由用户明确选择；旧MCP workspace默认读写不变。Pitfall：本地服务进程会持有旧代码；重启本地服务后才能体验更新。原有 archgraph.qea 与其它布局侧车未纳入更改。memory-capture: argo:design/KG/SystemArchitecture.json#agent",
       "id": "agent"
+    },
+    {
+      "name": "里程碑：发布 archgraph-argo-beta@0.30.0-beta.11（session board MCP Windows 部署）",
+      "type": "Business Object",
+      "description": "任务摘要（2026-12-13）：将会话白板 MCP 接口交付到 Windows 本机。以 registry 最新 beta 0.30.0-beta.10 为基线，合入 session board 实现与 blank-first UX（release commits 91c5874、f38db00），更新 19 工具双 schema Docker 验收和测试门禁（c7334c7）；避免从落后的 stable 分支发布造成 beta 功能倒退。npm 发布 archgraph-argo-beta@0.30.0-beta.11，tag=latest，shasum=44529faf2ffb190926beb38a0a8133af469ab88d；registry 确认版本/tag 可见后以 npm i -g archgraph-argo-beta@latest 安装并运行 argo-deploy -SkipEnv（22/22）。Windows 验证：全局版本 0.30.0-beta.11；~/.argo/scripts/session-board.js 存在；已部署 MCP tools/list 返回 19 个工具并包含 getSessionBoard/updateSessionBoard。自动化验证：npm test 963/963、0 失败/0 跳过；npm run acceptance Docker 10/10，默认 ArchiMate 与 custom schema 下 19/19 工具全部通过（含 sessionId 白板 update/read 往返）；validateSystemArchitecture passed。决策：遵守分支包线并基于 beta.10 发布；不使用本地包部署；npm 对 prerelease 要求显式 tag，采用项目唯一 latest，不创建 beta tag。坑与修复：npm install 最初因 stable/beta 同名 argo-init shim 冲突失败，先通过 npm 卸载 stable 再安装 beta；npm view 传播期间短暂返回旧缓存，通过 registry 可见后再按官方 registry 安装；Docker 首次验收发现工具集仍写死 17 且白板夹具缺 sessionId，加入两接口并补种白板后两 schema 验收均通过。相关代码提交：91c5874、f38db00、c7334c7；架构登记提交：f9a0506；关键路径：argo/scripts/{argo-mcp-server.js,systemarchitecture-mcp-server.js,session-board.js,workspace-write-guard.js}; scripts/ea-web-service.js; web/{app.js,index.html,style.css}; sandbox/schema-decoupling/verify-all.js; sandbox/navigation-agent-eval.js; tests/{session-board-mcp.test.js,acceptance-guardian.test.js,navigation-agent-eval.test.js,overseer-ltm-layering.test.js}; docs/mcp-acceptance.md; package.json。后续：重启 Codex/OpenCode/VS Code/Cursor 等客户端以加载新 MCP server。",
+      "id": "archgraph-argo-beta-0-30-0-beta-11-session-board-mcp-windows"
     }
   ],
   "relationships": [
@@ -19307,7 +19313,8 @@
         "overseer-argo-0-29-36-release-001",
         "overseer-argo-0-29-37-release-001",
         "overseer-argo-0-29-38-release-001",
-        "overseer-argo-0-29-39-release-001"
+        "overseer-argo-0-29-39-release-001",
+        "archgraph-argo-beta-0-30-0-beta-11-session-board-mcp-windows"
       ],
       "included_relationships": []
     },
