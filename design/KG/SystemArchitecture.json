@@ -15044,6 +15044,11 @@
           "name": "commit",
           "value": "ee362cf",
           "description": "argo/scripts/{argo-mcp-server.js,systemarchitecture-mcp-server.js,session-board.js,workspace-write-guard.js}; scripts/ea-web-service.js; web/{app.js,index.html,style.css}; tests/{session-board-mcp.test.js,acceptance-guardian.test.js}"
+        },
+        {
+          "name": "commit",
+          "value": "8455bd7",
+          "description": "scripts/ea-web-service.js; web/{app.js,index.html,style.css}; tests/{ea-web-shell.test.js,session-board-mcp.test.js}（会话白板默认空白、显式选择局部视图、显示名称/项目/scope/sessionId、一键复制Agent MCP指令；会话模式元素/关系编辑仅更新临时白板；浏览器回归覆盖图谱不变）"
         }
       ]
     },
@@ -15052,6 +15057,12 @@
       "type": "Business Object",
       "description": "Result: implemented shared ephemeral model board for Harness Agent and local Web UI. Natural language remains in Harness; UI creates a board and exposes sessionId; Agent reads/writes it with getSessionBoard/updateSessionBoard. Data is under .argo/temp/session-boards with 24h expiry; workspace graph remains unchanged by board edits. Existing MCP default behavior unchanged; JSON import/export is auxiliary. Commit ee362cfc9cb2014a3f4af7a718f55d0d05829322. Files: argo/scripts/argo-mcp-server.js, systemarchitecture-mcp-server.js, session-board.js, workspace-write-guard.js; scripts/ea-web-service.js; web/app.js, index.html, style.css; tests/session-board-mcp.test.js, acceptance-guardian.test.js. Verification: 41 related tests and follow-up 10 tests passed, zero fail/skip; validateSystemArchitecture passed. Pitfall: create response nests sessionId in board; corrected. Existing archgraph.qea changes preserved; deployment validation deferred. memory-capture: argo:design/KG/SystemArchitecture.json#argo-mcp",
       "id": "argo-mcp"
+    },
+    {
+      "name": "原型修订：白板默认为空并明确 Agent 协作目标",
+      "type": "Business Object",
+      "description": "用户指出首版白板不应默认载入项目图谱，且 UI 必须让 Agent 明确知道同一白板身份。已调整为默认空白；只有用户打开视图并显式选择“从当前视图开始”才带入局部内容。界面显示白板名称、项目、范围和唯一 sessionId，并复制带 MCP 工具调用规范的 Harness 指令；人类在会话模式中的概念/关系编辑通过 updateSessionBoard 同步，不修改 SystemArchitecture.json；切换回项目视图会停止当前白板轮询，避免状态串线。行业洞察：tldraw sync 用 roomId 使参与者进入同一文档，并警告仅 ID 的 demo room 公开可访问；Miro 分享功能支持选择 view/comment/edit 与设置首个打开视野。我们采用可见的唯一 sessionId、明确作用域与首屏范围，未照搬实时多人 UI。参考：https://tldraw.dev/sdk-features/collaboration ; https://help.miro.com/hc/en-us/articles/360017730813-Sharing-boards-and-inviting-collaborators . Commit 8455bd7。验证：node --check web/app.js；35 项相关测试通过，0 失败/跳过；浏览器测试验证人类新增会话元素后 workspace canonical 图谱仍3元素且MCP读取到白板更新。决定：空白优先，导入视图由用户明确选择；旧MCP workspace默认读写不变。Pitfall：本地服务进程会持有旧代码；重启本地服务后才能体验更新。原有 archgraph.qea 与其它布局侧车未纳入更改。memory-capture: argo:design/KG/SystemArchitecture.json#agent",
+      "id": "agent"
     }
   ],
   "relationships": [
@@ -18987,7 +18998,8 @@
         "overseer-diagram-redraw-dark-001",
         "overseer-doubao-adaptation-001",
         "overseer-milestone-schema-bundle-decoupling-001",
-        "argo-mcp"
+        "argo-mcp",
+        "agent"
       ],
       "included_relationships": [
         "overseer-wiki-eval-rel-001",
