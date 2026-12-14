@@ -48,9 +48,14 @@ test('AT-2791-21: semantic QEA MCP reads and writes by EA GUID without exposing 
     const diagramGuid=diagramResult.results[0].diagram.ea_guid;
     const second=await callTool('qea_apply_mutations',{workspaceRoot:dir,mutations:[{type:'addElement',packageGuid:pkg.ea_guid,diagramGuid,geometry:{left:120,top:-40,right:280,bottom:-120},element:{name:'Draft consumer',type:'Business Actor'}}]});
     const secondGuid=second.results[0].element.ea_guid;
+    const dbAttrs=new DatabaseSync(file);
+    const secondId=dbAttrs.prepare('SELECT Object_ID FROM t_object WHERE ea_guid=?').get(secondGuid).Object_ID;
+    dbAttrs.prepare('INSERT INTO t_attribute (Object_ID,Name,Scope,Type,"Default",Notes,Pos,ea_guid) VALUES (?,?,?,?,?,?,?,?)').run(secondId,'owner','Public','String','operations','responsible team',16,'{TEST-ATTRIBUTE-GUID}');
+    dbAttrs.close();
     await callTool('qea_apply_mutations',{workspaceRoot:dir,mutations:[{type:'addRelationship',diagramGuid,relationship:{name:'uses',type:'Serving',sourceGuid:secondGuid,targetGuid:guid}}]});
     const diagram=(await callTool('qea_read_model',{workspaceRoot:dir,kind:'diagram',guid:diagramGuid})).diagram;
     assert.equal(diagram.elements.find(e=>e.ea_guid===secondGuid).geometry.left,120);
+    assert.deepEqual(diagram.elements.find(e=>e.ea_guid===secondGuid).attributes[0],{ea_guid:'{TEST-ATTRIBUTE-GUID}',name:'owner',type:'String',value:'operations',description:'responsible team',scope:'Public',lowerBound:'',upperBound:'',static:false,collection:false,ordered:false});
     assert.equal(diagram.relationships.length,1);
 
     // THEN an unanchored EA object changes in place, while canonical-owned objects stay protected

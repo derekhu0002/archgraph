@@ -51,6 +51,10 @@ function objectTags(db, objectId) {
 function connectorTags(db, connectorId) {
   return db.prepare('SELECT Property AS name, VALUE AS value, NOTES AS description FROM t_connectortag WHERE ElementID=? ORDER BY PropertyID').all(connectorId);
 }
+function modelAttributes(db, objectId) {
+  return db.prepare('SELECT ea_guid,Name,Type,"Default",Notes,Scope,LowerBound,UpperBound,IsStatic,IsCollection,IsOrdered FROM t_attribute WHERE Object_ID=? ORDER BY Pos,ID').all(objectId)
+    .map(a=>({ea_guid:a.ea_guid,name:a.Name,type:a.Type||'String',value:a.Default||'',description:a.Notes||'',scope:a.Scope||'Public',lowerBound:a.LowerBound||'',upperBound:a.UpperBound||'',static:Number(a.IsStatic)===1,collection:Number(a.IsCollection)===1,ordered:Number(a.IsOrdered)===1}));
+}
 function isCanonicalElement(db, id) { return objectTags(db, id).some(t => t.name === 'schema_id'); }
 function isCanonicalRelationship(db, id) { return connectorTags(db, id).some(t => t.name === 'schema_id'); }
 function canonicalType(mapping, kind, stereotype, fallback) {
@@ -62,7 +66,8 @@ function objectSemantic(db, row, mapping) {
     description: row.Note || '', status: row.Status || '', alias: row.Alias || '',
     packageGuid: db.prepare('SELECT ea_guid FROM t_package WHERE Package_ID=?').get(row.Package_ID)?.ea_guid || null,
     provenance: isCanonicalElement(db, row.Object_ID) ? 'canonical-projection' : 'qea-working-model',
-    attributes: objectTags(db, row.Object_ID).filter(t => t.name !== 'schema_id') };
+    attributes: modelAttributes(db,row.Object_ID),
+    taggedValues: objectTags(db, row.Object_ID).filter(t => t.name !== 'schema_id') };
 }
 function relationshipSemantic(db, row, mapping) {
   const source = db.prepare('SELECT ea_guid,Name FROM t_object WHERE Object_ID=?').get(row.Start_Object_ID);
