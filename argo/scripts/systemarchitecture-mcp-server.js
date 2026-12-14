@@ -553,8 +553,6 @@ function intentElementContextInputSchema() {
       dependentDepth: { type: 'number', description: 'Default: 1. Semantic dependents that rely on the focus element.' },
       associationDepth: { type: 'number', description: 'Default: 1. Association neighbors are expanded at least one layer.' },
       associationNeighborDependencyDepth: { type: 'number', description: 'Default: 0. Optional dependency expansion from association neighbors.' },
-      descendantDepth: { type: 'number', description: 'Default: 0. Include nested descendant elements through the parent hierarchy up to this depth.' },
-      includeSubviews: { type: 'boolean', description: 'Default: false. Include views whose parent_element_id is an included element (attached views/diagrams).' },
       includeAttributes: { type: 'boolean', description: 'Default: false. Include `attributes` (commit/session/release ledgers) verbatim. Omitted by default from this structural read; the focus element always keeps its own. Semantic retrieval embeds attributes, so semantic hits keep them. On a hub element this ledger can dominate the payload — prefer leaving it off and reading bookkeeping narrowly.' },
       includeTestcases: { type: 'boolean', description: 'Default: false. Include member `testcases` verbatim. Omitted by default from this structural read (bookkeeping); pass true when you need acceptance cases. Semantic retrieval embeds testcase descriptions, so semantic hits keep them. On a hub element this can be large — prefer leaving it off.' },
       maxBytes: { type: 'number', description: 'Optional output budget in UTF-8 bytes (the exact serialized response). Default: ARGO_CONTEXT_MAX_BYTES env or 32000. 0 = unlimited. When the payload exceeds the budget, non-focus members degrade to identity (id/type/name) and a complete id manifest is returned under `truncation` — the payload is never silently truncated by the host.' },
@@ -1051,33 +1049,6 @@ function buildIntentElementContext(context, args = {}) {
     }
   }
 
-  const descendantDepth = normalizeDepth(args.descendantDepth, 0);
-  if (descendantDepth > 0) {
-    const childrenByParent = new Map();
-    for (const element of context.document.elements || []) {
-      if (!element || !element.parent) continue;
-      if (!childrenByParent.has(element.parent)) childrenByParent.set(element.parent, []);
-      childrenByParent.get(element.parent).push(element.id);
-    }
-    const visitedDescendants = new Set([focusElement.id]);
-    const descendantQueue = [{ elementId: focusElement.id, depth: 0 }];
-    for (let index = 0; index < descendantQueue.length; index += 1) {
-      const current = descendantQueue[index];
-      if (current.depth >= descendantDepth) continue;
-      for (const childId of childrenByParent.get(current.elementId) || []) {
-        if (visitedDescendants.has(childId) || !graphIndex.elementById.has(childId)) continue;
-        visitedDescendants.add(childId);
-        includedElementIds.add(childId);
-        descendantQueue.push({ elementId: childId, depth: current.depth + 1 });
-      }
-    }
-    for (const relationship of context.document.relationships || []) {
-      if (includedElementIds.has(relationship.source_id) && includedElementIds.has(relationship.target_id)) {
-        includedRelationshipIds.add(relationship.id);
-      }
-    }
-  }
-
   includeViewAnchors(context.document, includedElementIds, includedRelationshipIds, graphIndex);
   const boundary = buildBoundary({
     graphIndex,
@@ -1097,20 +1068,6 @@ function buildIntentElementContext(context, args = {}) {
   });
 
   const subgraph = buildNativeSubgraph(context.document, includedElementIds, includedRelationshipIds);
-  const attachedViews = [];
-  if (args.includeSubviews === true) {
-    for (const view of context.document.views || []) {
-      if (view && view.parent_element_id && includedElementIds.has(view.parent_element_id)) {
-        attachedViews.push({
-          view_id: view.view_id,
-          view_name: view.view_name,
-          parent_element_id: view.parent_element_id,
-          ...(view.ea_guid ? { ea_guid: view.ea_guid } : {}),
-          ...(view.provenance ? { provenance: view.provenance } : {}),
-        });
-      }
-    }
-  }
   const includeAttributes = args.includeAttributes === true;
   const includeTestcases = args.includeTestcases === true;
   const omitted = { attributes: 0, testcases: 0, bytes: 0 };
@@ -1143,8 +1100,6 @@ function buildIntentElementContext(context, args = {}) {
       dependentDepth,
       associationDepth,
       associationNeighborDependencyDepth,
-      ...(descendantDepth > 0 ? { descendantDepth } : {}),
-      ...(args.includeSubviews === true ? { includeSubviews: true } : {}),
       traversalMode: 'archimate-semantic',
     },
     focusElementId: focusElement.id,
@@ -1154,7 +1109,6 @@ function buildIntentElementContext(context, args = {}) {
     workContext: {},
     diagnostics: [],
   };
-  if (attachedViews.length > 0) result.attachedViews = attachedViews;
   const projection = buildAgentProjection(omitted);
   if (projection) result.projection = projection;
   return applyContextBudget(result, resolveContextMaxBytes(args));
@@ -3526,7 +3480,11 @@ async function callTool(name, args = {}, dependencies = undefined) {
             candidates: located.candidates || [],
           });
         }
-        const response = buildIntentElementContext(draftContext, { ...args, elementId: located.element.id });
+        let response = buildIntentElementContext(draftContext, { ...args, elementId: located.element.id });
+        if (args.descendantDepth !== undefined || args.includeSubviews === true) {
+          response = draftTarget.expandDraftElementContext(snapshot, response, args);
+          response = applyContextBudget(response, resolveContextMaxBytes(args));
+        }
         return toolResult({
           ...response,
           qea: path.basename(existing[0]),

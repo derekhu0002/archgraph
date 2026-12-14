@@ -298,8 +298,97 @@ function readDraftDocument(qeaPath, options = {}) {
   }
 }
 
+function normalizeDepth(value) {
+  if (value === undefined || value === null || value === '') return 0;
+  const numericValue = Number(value);
+  if (!Number.isFinite(numericValue) || numericValue < 0) return 0;
+  return Math.floor(numericValue);
+}
+
+function expandDraftElementContext(snapshot, response, request = {}) {
+  if (!response || response.status !== 'passed') return response;
+  const descendantDepth = normalizeDepth(request.descendantDepth);
+  const includeSubviews = request.includeSubviews === true;
+  if (descendantDepth <= 0 && !includeSubviews) return response;
+  const document = snapshot.document;
+  const elementById = snapshot.maps.elementById;
+  const baseSubgraph = response.subgraph || { elements: [], relationships: [], views: [] };
+  const subgraph = {
+    ...baseSubgraph,
+    elements: [...(baseSubgraph.elements || [])],
+    relationships: [...(baseSubgraph.relationships || [])],
+    views: [...(baseSubgraph.views || [])],
+  };
+  const includedElementIds = new Set(subgraph.elements.map((element) => element.id));
+  const includedRelationshipIds = new Set(subgraph.relationships.map((relationship) => relationship.id));
+  const includeAttributes = request.includeAttributes === true;
+  const includeTestcases = request.includeTestcases === true;
+  const projectElement = (element) => {
+    const copy = JSON.parse(JSON.stringify(element));
+    if (!includeAttributes && copy.id !== response.focusElementId) delete copy.attributes;
+    if (!includeTestcases && copy.id !== response.focusElementId) delete copy.testcases;
+    return copy;
+  };
+  const projectRelationship = (relationship) => {
+    const copy = JSON.parse(JSON.stringify(relationship));
+    if (!includeAttributes) delete copy.attributes;
+    return copy;
+  };
+
+  if (descendantDepth > 0) {
+    const childrenByParent = new Map();
+    for (const element of document.elements || []) {
+      if (!element || !element.parent) continue;
+      if (!childrenByParent.has(element.parent)) childrenByParent.set(element.parent, []);
+      childrenByParent.get(element.parent).push(element.id);
+    }
+    const startId = response.focusElementId;
+    const visited = new Set([startId]);
+    const queue = [{ id: startId, depth: 0 }];
+    for (let index = 0; index < queue.length; index += 1) {
+      const current = queue[index];
+      if (current.depth >= descendantDepth) continue;
+      for (const childId of childrenByParent.get(current.id) || []) {
+        if (visited.has(childId) || !elementById.has(childId)) continue;
+        visited.add(childId);
+        if (!includedElementIds.has(childId)) {
+          includedElementIds.add(childId);
+          subgraph.elements.push(projectElement(elementById.get(childId)));
+        }
+        queue.push({ id: childId, depth: current.depth + 1 });
+      }
+    }
+    for (const relationship of document.relationships || []) {
+      if (!includedRelationshipIds.has(relationship.id)
+        && includedElementIds.has(relationship.source_id)
+        && includedElementIds.has(relationship.target_id)) {
+        includedRelationshipIds.add(relationship.id);
+        subgraph.relationships.push(projectRelationship(relationship));
+      }
+    }
+  }
+
+  const result = { ...response, subgraph };
+  if (includeSubviews) {
+    result.attachedViews = (document.views || [])
+      .filter((view) => view && view.parent_element_id && includedElementIds.has(view.parent_element_id))
+      .map((view) => ({
+        view_id: view.view_id,
+        view_name: view.view_name,
+        parent_element_id: view.parent_element_id,
+        ...(view.ea_guid ? { ea_guid: view.ea_guid } : {}),
+        ...(view.provenance ? { provenance: view.provenance } : {}),
+      }));
+  }
+  result.query = { ...(response.query || {}) };
+  if (descendantDepth > 0) result.query.descendantDepth = descendantDepth;
+  if (includeSubviews) result.query.includeSubviews = true;
+  return result;
+}
+
 module.exports = {
   readDraftDocument,
   resolveDraftElement,
   resolveDraftView,
+  expandDraftElementContext,
 };

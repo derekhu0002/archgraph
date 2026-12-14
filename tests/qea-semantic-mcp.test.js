@@ -108,6 +108,15 @@ test('AT-2791-21: QEA semantic tools describe when the agent should call them', 
   assert.match(applyTool.description, /dryRun/i);
 });
 
+test('AT-2791-21: canonical intent context surface stays unchanged (draft-only hierarchy options live on qea_read_model)', () => {
+  const canonical = TOOLS.find(tool => tool.name === 'getIntentElementContext');
+  const draft = TOOLS.find(tool => tool.name === 'qea_read_model');
+  assert.equal(canonical.inputSchema.properties.descendantDepth, undefined);
+  assert.equal(canonical.inputSchema.properties.includeSubviews, undefined);
+  assert.ok(draft.inputSchema.properties.descendantDepth);
+  assert.ok(draft.inputSchema.properties.includeSubviews);
+});
+
 test('AT-2791-21: draft context reads reuse the canonical graph context traversal on the .qea snapshot', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qea-draft-context-'));
   const file = path.join(dir, 'isolated.qea');
