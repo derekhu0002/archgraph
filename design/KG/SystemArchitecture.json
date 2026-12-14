@@ -12836,6 +12836,11 @@
           "name": "commit",
           "value": "2f6d9d6",
           "description": "design/KG/SystemArchitecture.json; archgraph.qea; tests/coding-agent-architecture-model.test.js"
+        },
+        {
+          "name": "commit",
+          "value": "06af06f",
+          "description": "design/KG/SystemArchitecture.json; archgraph.qea; tests/coding-agent-architecture-model.test.js（补充项目图谱上下文服务 description）"
         }
       ]
     },
@@ -15420,7 +15425,14 @@
       "id": "overseer-argo-mcp-interface-design-001",
       "type": "Business Object",
       "name": "方案落地：ARGO MCP Interface 完整接口设计（三服务拆分 + 联邦接口收窄）",
-      "description": "任务总结（2026-12-15，项目总管）：按人类伙伴选择“完整方案”落地 ARGO MCP 接口架构设计。\n【结果】commit 2f6d9d6：①新增 canonical Application Interface `argo-mcp-interface-001`（ARGO MCP Interface），description 记录三组契约（读/检索 5 工具、写/治理 13 工具、QEA 草稿 2 工具）；②新增两个 Application Service：`graph-write-governance-service-001`（图谱写入治理服务）、`qea-draft-service-001`（QEA 草稿服务），与既有 `project-graph-context-service-001` 一起由 ARGO MCP Interface Assignment 暴露；③新增 Provider → Interface Composition 关系 `provider-compose-argo-mcp-interface-001`（名称“提供 ARGO MCP 接口”）与三条 Assignment 关系 `argo-mcp-interface-assign-context-service-001` / `argo-mcp-interface-assign-write-governance-service-001` / `argo-mcp-interface-assign-qea-draft-service-001`；④旧 `graph-mcp-interface-001` 重命名为 `Federation Graph MCP Interface` 并收窄为联邦中心接口（保留 fed-center-composes-interface-v5-001 / fed-interface-assigns-service-v5-001 并同步名称/statement），移除旧关系 provider-compose-interface-v5-001、interface-assign-service-v5-001（tombstone 登记）；⑤更新视图 coding-agent-application-architecture-001 成员；federated-intent-graph-architecture-001 继续使用联邦接口；⑥更新 .qea 投影并用 qea_apply_mutations 将 Diagram 95 改为 9 元素/9 关系（Provider、ARGO MCP Interface、三服务、Harness、上下文访问、意图图谱、领域本体；旧联邦接口移出草稿图；投影生成 EA GUID 新元素 {3776986e…}/{375a9fa9…}/{dbee5f5d…}；Composition connector 311 SourceIsAggregate=2 Direction Unspecified）。\n【验证】tests/coding-agent-architecture-model.test.js 先红后绿；validateSystemArchitecture passed；npm test 900/900 pass / 0 fail / 0 skip；SQLite 校验 Diagram 95 成员 9 与 links 9 符合；历史 7 条孤儿 t_diagramobjects 仍在未处理。\n【决策与理由】拆分而非重命名共享接口：本地 ARGO MCP 20 工具与联邦远端 graph-mcp 的 registry_*/mirror_*/graph_*/ontology_* 职责/生命周期不同；完整方案把接口后的三类能力显式建成 Application Service。被拒方案：仅改名为 Argo MCP Tool Interface（会让联邦引用语义错误）、最小方案不拆服务。\n【坑与修复】语义去重门禁对新 Application Interface/Application Service 报近似重复（Graph MCP Tool Interface、知识图谱编辑服务/验收看护服务），以真实职责不同 justification + allowDuplicate 放行；qea 移除 canonical 关系后旧接口在 Diagram 95 成孤立引用，需 removeExistingElementFromDiagram + addExisting* 重新组合草稿图。\n【文件】design/KG/SystemArchitecture.json; design/KG/SystemArchitecture.tombstones.ndjson; archgraph.qea; tests/coding-agent-architecture-model.test.js。\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-argo-mcp-interface-design-001"
+      "description": "任务总结（2026-12-15，项目总管）：按人类伙伴选择“完整方案”落地 ARGO MCP 接口架构设计。\n【结果】commit 2f6d9d6：①新增 canonical Application Interface `argo-mcp-interface-001`（ARGO MCP Interface），description 记录三组契约（读/检索 5 工具、写/治理 13 工具、QEA 草稿 2 工具）；②新增两个 Application Service：`graph-write-governance-service-001`（图谱写入治理服务）、`qea-draft-service-001`（QEA 草稿服务），与既有 `project-graph-context-service-001` 一起由 ARGO MCP Interface Assignment 暴露；③新增 Provider → Interface Composition 关系 `provider-compose-argo-mcp-interface-001`（名称“提供 ARGO MCP 接口”）与三条 Assignment 关系 `argo-mcp-interface-assign-context-service-001` / `argo-mcp-interface-assign-write-governance-service-001` / `argo-mcp-interface-assign-qea-draft-service-001`；④旧 `graph-mcp-interface-001` 重命名为 `Federation Graph MCP Interface` 并收窄为联邦中心接口（保留 fed-center-composes-interface-v5-001 / fed-interface-assigns-service-v5-001 并同步名称/statement），移除旧关系 provider-compose-interface-v5-001、interface-assign-service-v5-001（tombstone 登记）；⑤更新视图 coding-agent-application-architecture-001 成员；federated-intent-graph-architecture-001 继续使用联邦接口；⑥更新 .qea 投影并用 qea_apply_mutations 将 Diagram 95 改为 9 元素/9 关系（Provider、ARGO MCP Interface、三服务、Harness、上下文访问、意图图谱、领域本体；旧联邦接口移出草稿图；投影生成 EA GUID 新元素 {3776986e…}/{375a9fa9…}/{dbee5f5d…}；Composition connector 311 SourceIsAggregate=2 Direction Unspecified）。\n【验证】tests/coding-agent-architecture-model.test.js 先红后绿；validateSystemArchitecture passed；npm test 900/900 pass / 0 fail / 0 skip；SQLite 校验 Diagram 95 成员 9 与 links 9 符合；历史 7 条孤儿 t_diagramobjects 仍在未处理。\n【决策与理由】拆分而非重命名共享接口：本地 ARGO MCP 20 工具与联邦远端 graph-mcp 的 registry_*/mirror_*/graph_*/ontology_* 职责/生命周期不同；完整方案把接口后的三类能力显式建成 Application Service。被拒方案：仅改名为 Argo MCP Tool Interface（会让联邦引用语义错误）、最小方案不拆服务。\n【坑与修复】语义去重门禁对新 Application Interface/Application Service 报近似重复（Graph MCP Tool Interface、知识图谱编辑服务/验收看护服务），以真实职责不同 justification + allowDuplicate 放行；qea 移除 canonical 关系后旧接口在 Diagram 95 成孤立引用，需 removeExistingElementFromDiagram + addExisting* 重新组合草稿图。\n【文件】design/KG/SystemArchitecture.json; design/KG/SystemArchitecture.tombstones.ndjson; archgraph.qea; tests/coding-agent-architecture-model.test.js。\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-argo-mcp-interface-design-001",
+      "attributes": [
+        {
+          "name": "commit",
+          "value": "06af06f",
+          "description": "design/KG/SystemArchitecture.json; archgraph.qea; tests/coding-agent-architecture-model.test.js（补充项目图谱上下文服务 description 并加非空断言）"
+        }
+      ]
     }
   ],
   "relationships": [
