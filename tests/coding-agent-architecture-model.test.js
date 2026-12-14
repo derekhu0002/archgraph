@@ -49,6 +49,7 @@ test('AT coding-agent-architecture-model-01: canonical business and application 
   const writeGovernance = [...a.values()].find(e => e.name === '图谱写入治理服务');
   const qeaDraft = [...a.values()].find(e => e.name === 'QEA 草稿服务');
   assert.ok(provider && interfaceElement && context && service && writeGovernance && qeaDraft);
+  assert.ok(typeof service.description === 'string' && service.description.trim().length > 0, '项目图谱上下文服务 must have a description');
   assert.ok(edgeNames.has(`${service.id}|Serving|${context.id}`));
   assert.ok(application.relationships.some(r => r.type === 'Composition' && r.source_id === provider.id && r.target_id === interfaceElement.id));
   for (const assigned of [service, writeGovernance, qeaDraft]) {

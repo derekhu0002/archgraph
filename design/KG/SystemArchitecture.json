@@ -12830,7 +12830,7 @@
       "id": "project-graph-context-service-001",
       "name": "项目图谱上下文服务",
       "type": "Application Service",
-      "description": "",
+      "description": "项目图谱上下文服务（Project Graph Context Service）：ARGO MCP Interface 暴露的图谱读取/上下文服务，向通用 Coding Agent Harness 与上下文访问提供项目图谱上下文：按需执行语义检索（getSystemArchitecture）、元素/视图上下文读取（getIntentElementContext、getArchitectureViewContext）、语义记忆检索（memory_search）与只读结构查询（queryNeo4jGraph），访问项目意图图谱并以其领域本体为语义基础；支撑业务价值流程的获取项目上下文、交付可验收结果与沉淀可复用项目知识。",
       "attributes": [
         {
           "name": "commit",
