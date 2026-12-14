@@ -15101,6 +15101,30 @@
       "type": "Business Object",
       "description": "任务摘要（2026-12-13）：将会话白板 MCP 接口交付到 Windows 本机。以 registry 最新 beta 0.30.0-beta.10 为基线，合入 session board 实现与 blank-first UX（release commits 91c5874、f38db00），更新 19 工具双 schema Docker 验收和测试门禁（c7334c7）；避免从落后的 stable 分支发布造成 beta 功能倒退。npm 发布 archgraph-argo-beta@0.30.0-beta.11，tag=latest，shasum=44529faf2ffb190926beb38a0a8133af469ab88d；registry 确认版本/tag 可见后以 npm i -g archgraph-argo-beta@latest 安装并运行 argo-deploy -SkipEnv（22/22）。Windows 验证：全局版本 0.30.0-beta.11；~/.argo/scripts/session-board.js 存在；已部署 MCP tools/list 返回 19 个工具并包含 getSessionBoard/updateSessionBoard。自动化验证：npm test 963/963、0 失败/0 跳过；npm run acceptance Docker 10/10，默认 ArchiMate 与 custom schema 下 19/19 工具全部通过（含 sessionId 白板 update/read 往返）；validateSystemArchitecture passed。决策：遵守分支包线并基于 beta.10 发布；不使用本地包部署；npm 对 prerelease 要求显式 tag，采用项目唯一 latest，不创建 beta tag。坑与修复：npm install 最初因 stable/beta 同名 argo-init shim 冲突失败，先通过 npm 卸载 stable 再安装 beta；npm view 传播期间短暂返回旧缓存，通过 registry 可见后再按官方 registry 安装；Docker 首次验收发现工具集仍写死 17 且白板夹具缺 sessionId，加入两接口并补种白板后两 schema 验收均通过。相关代码提交：91c5874、f38db00、c7334c7；架构登记提交：f9a0506；关键路径：argo/scripts/{argo-mcp-server.js,systemarchitecture-mcp-server.js,session-board.js,workspace-write-guard.js}; scripts/ea-web-service.js; web/{app.js,index.html,style.css}; sandbox/schema-decoupling/verify-all.js; sandbox/navigation-agent-eval.js; tests/{session-board-mcp.test.js,acceptance-guardian.test.js,navigation-agent-eval.test.js,overseer-ltm-layering.test.js}; docs/mcp-acceptance.md; package.json。后续：重启 Codex/OpenCode/VS Code/Cursor 等客户端以加载新 MCP server。\n补充验证：直接启动已部署的 ~/.argo/scripts/argo-mcp-server.js，经 stdio 调用 updateSessionBoard 后调用 getSessionBoard，读回同一 sessionId 和模型节点；测试白板文件已清理。\nmemory-capture: argo:design/KG/SystemArchitecture.json#archgraph-argo-beta-0-30-0-beta-11-session-board-mcp-windows",
       "id": "archgraph-argo-beta-0-30-0-beta-11-session-board-mcp-windows"
+    },
+    {
+      "name": "交付：schema 驱动的 EA MDG 与 QEA 投影",
+      "type": "Business Object",
+      "description": "实现 workspace schema → EA MDG → QEA 的统一类型映射。commit b71576b（MDG 生成器、同步映射、测试、配置）与 16ddb52（架构元素提交登记）。生成/安装 MDG：.argo/ea/AG2AF3E65863.xml，Technology ID AG2AF3E65863；71 个元素 stereotype、12 个关系 stereotype，视图使用 SchemaView。增量投影后 QEA 为 452 elements / 299 relationships / 94 diagrams，逐对象类型比对无 mismatch；validateSystemArchitecture passed。定向测试 21 pass。全量 npm test：882 pass、3 fail、0 skip，失败在 EA web semantic retrieval 与两个 overseer LTM 测试，均不在本功能路径。用户级 MDG 已安装，需重启 EA；此机器 EA 试用期过期，无法做 UI 实开检查。未运行 argo-init，避免全量重建 QEA；增量同步前做了快照。决策：用 schema bundle opt-in eaMapping，保证默认行为不变；MDG 和 QEA 共用同一映射；保留用户原有 QEA、布局、Web UI 改动。关键限制：当前安装在 Windows 当前用户级别，尚未嵌入 QEA Resources。",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "COMPLETED"
+        },
+        {
+          "name": "commit",
+          "value": "b71576b"
+        },
+        {
+          "name": "commit",
+          "value": "16ddb52"
+        }
+      ],
+      "id": "schema-ea-mdg-qea"
     }
   ],
   "relationships": [
@@ -19037,7 +19061,8 @@
         "overseer-doubao-adaptation-001",
         "overseer-milestone-schema-bundle-decoupling-001",
         "argo-mcp",
-        "agent"
+        "agent",
+        "schema-ea-mdg-qea"
       ],
       "included_relationships": [
         "overseer-wiki-eval-rel-001",
