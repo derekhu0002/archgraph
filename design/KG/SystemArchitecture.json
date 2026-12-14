@@ -15043,16 +15043,16 @@
       ]
     },
     {
-      "name": "会话级白板模型的 MCP 共享读写",
+      "name": "会话级白板模型的临时 UI 读写",
       "type": "Work Package",
-      "description": "为 ArchGraph 本地 Web 白板与 Harness Agent 提供共享的会话级模型。用户在 Web UI 创建会话白板；Agent 通过同一 ARGO MCP 的 getSessionBoard/updateSessionBoard 按 sessionId 读取与修改；Web UI 通过本地服务转调同一工具组并轮询展示更新。会话模型位于 .argo/temp/session-boards，带过期时间，不写入持久化 workspace 图谱；省略 session 目标的既有 MCP 行为保持不变。原型仅作本地开发体验，发布部署验证另行执行。",
+      "description": "为 ArchGraph 本地 Web 白板提供会话级临时模型。原方案曾让 Harness Agent 通过 getSessionBoard/updateSessionBoard MCP 按 sessionId 直接读写；该 MCP 共享读写设计已被用户否决并移除。当前 Web UI 通过本地 HTTP API 操作 .argo/temp/session-boards 中的会话缓存（24 小时过期），不修改持久化 workspace 图谱。人与 Agent 通过模型消息 JSON 在 Harness session 中往返交流：人导出/复制模型消息，Agent 在自然语言会话中分析或返回修改，人再导入白板查看。既有持久化 MCP 图谱工具行为保持不变。原型仅作本地开发体验，发布部署验证另行执行。",
       "testcases": [
         {
-          "name": "AT-session-board-mcp-01",
+          "name": "AT-session-board-ui-01",
           "type": "Acceptance Test",
-          "description": "GIVEN Web UI 创建会话白板且 Agent 通过 ARGO MCP 使用相同 sessionId；WHEN Agent 更新模型且 UI 再次读取；THEN UI 显示相同模型，且 workspace 的 SystemArchitecture.json 字节内容保持不变。",
-          "Input": "tests/session-board-mcp.test.js",
-          "acceptanceCriteria": "tests/session-board-mcp.test.js"
+          "description": "GIVEN 用户通过本地 Web UI 创建会话白板；WHEN UI 保存并重新读取模型修改；THEN UI API 返回同一会话模型，且持久化 workspace 图谱保持不变。",
+          "Input": "tests/session-board-ui.test.js",
+          "acceptanceCriteria": "tests/session-board-ui.test.js"
         }
       ],
       "id": "mcp",
@@ -15081,6 +15081,11 @@
           "name": "commit",
           "value": "c7334c7",
           "description": "package.json; sandbox/{schema-decoupling/verify-all.js,navigation-agent-eval.js}; tests/{navigation-agent-eval.test.js,overseer-ltm-layering.test.js}; docs/mcp-acceptance.md (beta release 0.30.0-beta.11 with 19-tool Docker acceptance coverage)"
+        },
+        {
+          "name": "commit",
+          "value": "7b4cadd",
+          "description": "argo/scripts/{argo-mcp-server.js,systemarchitecture-mcp-server.js,workspace-write-guard.js}; scripts/ea-web-service.js; web/{app.js,index.html}; tests/{session-board-ui.test.js,argo-mcp-tools.test.js,ea-web-shell.test.js,acceptance-guardian.test.js}（移除 Agent-facing session board MCP，UI 改读写本地缓存，人与 Agent 用模型 JSON 往返）"
         }
       ]
     },
