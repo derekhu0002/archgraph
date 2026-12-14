@@ -3430,9 +3430,7 @@ async function callTool(name, args = {}, dependencies = undefined) {
     const semanticQea = require('./qea-semantic-mcp.js');
     const resolved=loadSchemaBundleAndOntology(root);
     const mdgTools=require('./ea-mdg.js');
-    let eaTypeMapping=resolved.bundle.config?.eaMapping?.enabled===true
-      ? mdgTools.writeMdgTechnology(root,{writeTechnology:false}).mapping
-      : mdgTools.buildEaTypeMapping(resolved.bundle,resolved.ontology);
+    const eaTypeMapping = mdgTools.writeMdgTechnology(root, { writeTechnology: false }).mapping;
     if (name === 'qea_apply_mutations') {
       const enums=resolveTypeEnums(resolved.bundle);
       for(const mutation of (args.mutations||[])){

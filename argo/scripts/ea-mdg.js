@@ -28,7 +28,7 @@ function ontologyFingerprint(bundle, ontology) {
     language: ontology.language || '',
     elementTypes: [...(ontology.elementTypes || [])].sort(),
     relationshipTypes: [...(ontology.relationshipTypes || [])].sort(),
-    eaMapping: bundle.config?.eaMapping || {},
+    eaMapping: { enabled: true },
   }));
 }
 
@@ -220,10 +220,6 @@ function generateMdgTechnology(bundle, ontology, typeMapping = buildEaTypeMappin
 
 function writeMdgTechnology(workspaceRoot, options = {}) {
   const { bundle, ontology } = loadSchemaBundleAndOntology(workspaceRoot);
-  const declaration = bundle.config?.eaMapping;
-  if (!declaration || declaration.enabled !== true) {
-    throw new Error('EA MDG generation is not enabled by this schema bundle (set eaMapping.enabled=true).');
-  }
   const installDir = options.installUser ? resolveUserInstallDirectory(options) : null;
   const fingerprint = ontologyFingerprint(bundle, ontology);
   const registryPath = installDir

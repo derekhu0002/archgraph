@@ -104,20 +104,18 @@ function runOnce(args, graphPath, qeaPath) {
   let technologyUpdated = false;
   let installationUpdated = false;
   let registryCreated = false;
-  if (bundle.config?.eaMapping?.enabled === true) {
-    const generated = mdg.writeMdgTechnology(process.cwd(), {
-      installUser: !args.dryRun && (process.platform === 'win32' || !!args.mdgInstallDirectory),
-      installDirectory: args.mdgInstallDirectory || undefined,
-      writeTechnology: !args.dryRun,
-    });
-    typeMapping = generated.mapping;
-    technologyPath = generated.technologyPath;
-    installedPath = generated.installedPath;
-    ontologyFingerprint = generated.ontologyFingerprint;
-    technologyUpdated = generated.technologyUpdated;
-    installationUpdated = generated.installationUpdated;
-    registryCreated = generated.registryCreated;
-  }
+  const generated = mdg.writeMdgTechnology(process.cwd(), {
+    installUser: !args.dryRun && (process.platform === 'win32' || !!args.mdgInstallDirectory),
+    installDirectory: args.mdgInstallDirectory || undefined,
+    writeTechnology: !args.dryRun,
+  });
+  typeMapping = generated.mapping;
+  technologyPath = generated.technologyPath;
+  installedPath = generated.installedPath;
+  ontologyFingerprint = generated.ontologyFingerprint;
+  technologyUpdated = generated.technologyUpdated;
+  installationUpdated = generated.installationUpdated;
+  registryCreated = generated.registryCreated;
   let snapshot = null;
   if (!args.dryRun && !args.noBackup) {
     snapshot = lib.snapshotQea(qeaPath, args.snapshotDir || undefined);

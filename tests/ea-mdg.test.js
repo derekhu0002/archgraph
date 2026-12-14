@@ -45,7 +45,7 @@ test('GIVEN the resolved custom schema WHEN generating an EA technology THEN MDG
   }
 });
 
-test('GIVEN an opted-in workspace WHEN writing the MDG THEN the technology file is emitted at the requested project path', () => {
+test('GIVEN a workspace WHEN writing the MDG THEN the technology file is emitted at the requested project path', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ea-mdg-file-'));
   try {
     const workspace = path.join(dir, 'workspace');
@@ -56,6 +56,39 @@ test('GIVEN an opted-in workspace WHEN writing the MDG THEN the technology file 
     assert.equal(result.technologyPath, output);
     assert.equal(result.installedPath, null);
     assert.equal(fs.readFileSync(output, 'utf8').startsWith('<?xml version='), true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('GIVEN a schema bundle with no eaMapping switch WHEN writing the MDG THEN the technology is emitted by default', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ea-mdg-no-switch-'));
+  try {
+    const workspace = path.join(dir, 'workspace');
+    fs.mkdirSync(path.join(workspace, '.argo', 'schema'), { recursive: true });
+    fs.cpSync(path.join(ROOT, '.argo', 'schema'), path.join(workspace, '.argo', 'schema'), { recursive: true });
+    const configPath = path.join(workspace, '.argo', 'schema', 'schema-bundle.config.json');
+    const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    delete config.eaMapping;
+    fs.writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf8');
+    const output = path.join(dir, 'project-technology.xml');
+    const result = mdg.writeMdgTechnology(workspace, { out: output });
+    assert.equal(result.technologyPath, output);
+    assert.equal(fs.existsSync(output), true);
+    assert.ok(result.mapping.technologyId);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('GIVEN the built-in default bundle WHEN writing the MDG THEN the technology is generated with no eaMapping switch', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ea-mdg-default-bundle-'));
+  try {
+    const output = path.join(dir, 'default-technology.xml');
+    const result = mdg.writeMdgTechnology(dir, { out: output });
+    assert.equal(fs.existsSync(output), true);
+    assert.equal(result.mapping.language, 'ArchiMate 3.2');
+    assert.ok(result.mapping.elements['Business Actor']);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

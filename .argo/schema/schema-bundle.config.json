@@ -18,8 +18,5 @@
   },
   "addRelationships": {
     "Transition": "Dynamic"
-  },
-  "eaMapping": {
-    "enabled": true
   }
 }
