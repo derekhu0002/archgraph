@@ -17,6 +17,7 @@ const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { DatabaseSync } = require('node:sqlite');
 
 const HOME = process.env.HOME || '/root';
 const ARGO = path.join(HOME, '.argo');
@@ -35,6 +36,7 @@ const ALL_TOOLS = [
   'addArchitectureRelationship', 'updateArchitectureRelationship', 'removeArchitectureRelationship',
   'addArchitectureView', 'updateArchitectureView', 'removeArchitectureView',
   'getArchitectureViewContext', 'queryNeo4jGraph', 'memory_search', 'validateSystemArchitecture',
+  'qea_read_model', 'qea_apply_mutations',
 ];
 
 const ENV_SUPPORTED_KEYS = [
@@ -381,9 +383,22 @@ async function main() {
       return { status: report && report.status, qeaProjection: qea.status, neo4j: report && report.neo4j && report.neo4j.status, semantic: report && report.semanticLifecycle && report.semanticLifecycle.state, schema: { kind: schemaInfo.kind, language: schemaInfo.language, dialect: schemaInfo.dialect, actorElementType: schemaInfo.actorElementType } };
     });
 
-    await record(`all 18 MCP interfaces 鈥?${cfg.label}`, async () => {
+    await record(`all 20 MCP interfaces 鈥?${cfg.label}`, async () => {
       useDatabase(cfg.ws, cfg.db);
       const calls = [...cfg.reads, ...cfg.writes];
+      if (cfg.label.startsWith('custom schema')) {
+        const qeaPath = path.join(cfg.ws, 'team-graph.qea');
+        const db = new DatabaseSync(qeaPath, { readOnly: true });
+        let packageGuid;
+        try {
+          packageGuid = db.prepare('SELECT ea_guid FROM t_package WHERE Parent_ID=0 ORDER BY Package_ID LIMIT 1').get()?.ea_guid;
+        } finally { db.close(); }
+        if (!packageGuid) throw new Error(`no root package GUID found in ${qeaPath}`);
+        calls.push(
+          { key: 'qeaReadModel', name: 'qea_read_model', arguments: { workspaceRoot: cfg.ws, kind: 'package', guid: packageGuid } },
+          { key: 'qeaApplyMutations', name: 'qea_apply_mutations', arguments: { workspaceRoot: cfg.ws, dryRun: true, mutations: [{ type: 'addElement', packageGuid, element: { name: 'Docker QEA MCP verification', type: 'Service Node', description: 'Dry-run only.' } }] } },
+        );
+      }
       for (const c of calls) toolsSeen.add(c.name);
       const results = await mcpSession(calls, { ARGO_REPO_ROOT: cfg.ws, NODE_PATH });
       toolsSeen.add('runArchitectureTests');

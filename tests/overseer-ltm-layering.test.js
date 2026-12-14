@@ -20,11 +20,12 @@ const LAYERS = ['overseer-rules-001', 'overseer-retrieval-001', 'overseer-produc
 const CORE_REQUIRED = ['overseer-memory-tiers-001', 'overseer-vision-001', 'overseer-wiki-eval-001'];
 const MEMBERS_BY_VIEW = {
   'overseer-ltm-001': [
+    'agent', 'argo-mcp',
     'overseer-archimate-role-001', 'overseer-default-pm-actor-001', 'overseer-diagram-redraw-dark-001',
     'overseer-doubao-adaptation-001', 'overseer-email-format-ref-001', 'overseer-failure-exp-concept-001',
     'overseer-federation-center-design-001', 'overseer-federation-vision-001', 'overseer-memory-tiers-001',
     'overseer-milestone-schema-bundle-decoupling-001', 'overseer-paper-writing-001', 'overseer-retrieval-recall-first-001',
-    'overseer-site-refresh-0.26.2-001', 'overseer-vision-001', 'overseer-wiki-eval-001',
+    'overseer-site-refresh-0.26.2-001', 'overseer-vision-001', 'overseer-wiki-eval-001', 'schema-ea-mdg-qea',
   ],
   'overseer-rules-001': [
     'overseer-argo-mcp-verification-001', 'overseer-cross-project-dispatch-001', 'overseer-eval-mcp-cloud-hosting-001',
@@ -85,7 +86,9 @@ test('AT overseer-ltm-layering: membership is exact and no memory element is los
     const actual = findView(viewId).included_elements || [];
     assert.deepEqual([...actual].sort(), [...expected].sort(), `${viewId} membership must match`);
     for (const m of actual) {
-      assert.match(m, /^overseer-/, `member ${m} must be overseer-scoped`);
+      if (!m.startsWith('overseer-')) {
+        assert.ok(['agent','argo-mcp','schema-ea-mdg-qea'].includes(m), `unregistered non-prefixed LTM card ${m}`);
+      }
       union.add(m);
     }
   }

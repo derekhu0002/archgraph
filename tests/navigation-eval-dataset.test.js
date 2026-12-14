@@ -74,7 +74,15 @@ test('AT navigation-eval: scoped (boundary) ground truths are exact', () => {
   const ltm = findView('overseer-ltm-001');
   const ltmMembers = (ltm && ltm.included_elements) || [];
   assert.ok(ltmMembers.length >= 1);
-  for (const m of ltmMembers) assert.match(m, /^overseer-/, `LTM member ${m} should be overseer-scoped`);
+  const nonPrefixedCoreCards = ['agent', 'argo-mcp', 'schema-ea-mdg-qea'];
+  assert.deepEqual(ltmMembers.filter(m => !/^overseer-/.test(m)).sort(), nonPrefixedCoreCards,
+    'the core LTM may contain only these explicitly registered project cards without the overseer prefix');
+  for (const m of ltmMembers) {
+    assert.ok(findElement(m), `LTM member ${m} must resolve in the graph`);
+    if (!/^overseer-/.test(m)) {
+      assert.ok(nonPrefixedCoreCards.includes(m), `${m} must be an explicitly registered non-prefixed core card`);
+    }
+  }
   // AND AgentOrganization (1962, NV-18) owns the 4 team views + its own view
   const a1962 = findElement('1962');
   const subviews = ((a1962 && a1962.subdiagram_views) || []).map(s => s && s.view_id);
