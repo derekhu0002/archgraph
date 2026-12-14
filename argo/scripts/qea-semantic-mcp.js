@@ -254,6 +254,72 @@ function removeDiagram(db, mutation) {
   db.prepare('DELETE FROM t_diagram WHERE Diagram_ID=?').run(row.Diagram_ID);
   return {deleted};
 }
+function addExistingElementToDiagram(db, mutation) {
+  const d = diagramByGuid(db, mutation.diagramGuid);
+  const row = objectByGuid(db, mutation.guid);
+  const geometry = mutation.geometry || {};
+  const existing = db.prepare('SELECT rowid AS row_id, RectLeft, RectTop, RectRight, RectBottom FROM t_diagramobjects WHERE Diagram_ID=? AND Object_ID=?').get(d.Diagram_ID, row.Object_ID);
+  if (existing) {
+    let updated = false;
+    if (mutation.geometry) {
+      const bounds = {
+        left: Number(geometry.left ?? existing.RectLeft ?? 0),
+        top: Number(geometry.top ?? existing.RectTop ?? 0),
+        right: Number(geometry.right ?? existing.RectRight ?? 160),
+        bottom: Number(geometry.bottom ?? existing.RectBottom ?? -80),
+      };
+      db.prepare('UPDATE t_diagramobjects SET RectLeft=?,RectTop=?,RectRight=?,RectBottom=? WHERE rowid=?').run(bounds.left, bounds.top, bounds.right, bounds.bottom, existing.row_id);
+      updated = true;
+    }
+    return { diagram: { ea_guid: d.ea_guid, name: d.Name }, element: objectSemantic(db, row, mutation.typeMapping), created: false, updated };
+  }
+  const bounds = {
+    left: Number(geometry.left ?? 0),
+    top: Number(geometry.top ?? 0),
+    right: Number(geometry.right ?? 160),
+    bottom: Number(geometry.bottom ?? -80),
+  };
+  const maxSequence = db.prepare('SELECT COALESCE(MAX(Sequence), 0) AS max_sequence FROM t_diagramobjects WHERE Diagram_ID=?').get(d.Diagram_ID).max_sequence;
+  db.prepare('INSERT INTO t_diagramobjects (Diagram_ID,Object_ID,RectLeft,RectTop,RectRight,RectBottom,Sequence) VALUES (?,?,?,?,?,?,?)').run(d.Diagram_ID, row.Object_ID, bounds.left, bounds.top, bounds.right, bounds.bottom, Number(maxSequence) + 1);
+  return { diagram: { ea_guid: d.ea_guid, name: d.Name }, element: objectSemantic(db, row, mutation.typeMapping), created: true, updated: false };
+}
+
+function removeExistingElementFromDiagram(db, mutation) {
+  const d = diagramByGuid(db, mutation.diagramGuid);
+  const row = objectByGuid(db, mutation.guid);
+  assertDeleteAcknowledged(mutation, 'diagram element membership');
+  const existing = db.prepare('SELECT rowid AS row_id FROM t_diagramobjects WHERE Diagram_ID=? AND Object_ID=?').get(d.Diagram_ID, row.Object_ID);
+  if (!existing) throw new Error('element is not a member of this diagram: ' + mutation.guid);
+  const removedLinks = db.prepare('SELECT dl.rowid AS row_id, c.ea_guid, c.Name FROM t_diagramlinks dl JOIN t_connector c ON c.Connector_ID=dl.ConnectorID WHERE dl.DiagramID=? AND (c.Start_Object_ID=? OR c.End_Object_ID=?)').all(d.Diagram_ID, row.Object_ID, row.Object_ID);
+  for (const link of removedLinks) db.prepare('DELETE FROM t_diagramlinks WHERE rowid=?').run(link.row_id);
+  db.prepare('DELETE FROM t_diagramobjects WHERE rowid=?').run(existing.row_id);
+  return {
+    diagram: { ea_guid: d.ea_guid, name: d.Name },
+    removed: { element: objectSemantic(db, row, mutation.typeMapping), relationships: removedLinks.map((link) => ({ ea_guid: link.ea_guid, name: link.Name })) },
+  };
+}
+
+function addExistingRelationshipToDiagram(db, mutation) {
+  const d = diagramByGuid(db, mutation.diagramGuid);
+  const row = relationshipByGuid(db, mutation.guid);
+  const existing = db.prepare('SELECT rowid AS row_id FROM t_diagramlinks WHERE DiagramID=? AND ConnectorID=?').get(d.Diagram_ID, row.Connector_ID);
+  if (existing) return { diagram: { ea_guid: d.ea_guid, name: d.Name }, relationship: relationshipSemantic(db, row, mutation.typeMapping), created: false, endpointsOnDiagram: null };
+  db.prepare('INSERT INTO t_diagramlinks (DiagramID,ConnectorID,Geometry,Style,Hidden,Path) VALUES (?,?,?,?,0,?)').run(d.Diagram_ID, Number(row.Connector_ID), '', '', '');
+  const startOn = Boolean(db.prepare('SELECT 1 AS ok FROM t_diagramobjects WHERE Diagram_ID=? AND Object_ID=?').get(d.Diagram_ID, Number(row.Start_Object_ID)));
+  const endOn = Boolean(db.prepare('SELECT 1 AS ok FROM t_diagramobjects WHERE Diagram_ID=? AND Object_ID=?').get(d.Diagram_ID, Number(row.End_Object_ID)));
+  return { diagram: { ea_guid: d.ea_guid, name: d.Name }, relationship: relationshipSemantic(db, row, mutation.typeMapping), created: true, endpointsOnDiagram: startOn && endOn };
+}
+
+function removeExistingRelationshipFromDiagram(db, mutation) {
+  const d = diagramByGuid(db, mutation.diagramGuid);
+  const row = relationshipByGuid(db, mutation.guid);
+  assertDeleteAcknowledged(mutation, 'diagram relationship membership');
+  const existing = db.prepare('SELECT rowid AS row_id FROM t_diagramlinks WHERE DiagramID=? AND ConnectorID=?').get(d.Diagram_ID, row.Connector_ID);
+  if (!existing) throw new Error('relationship is not shown on this diagram: ' + mutation.guid);
+  db.prepare('DELETE FROM t_diagramlinks WHERE rowid=?').run(existing.row_id);
+  return { diagram: { ea_guid: d.ea_guid, name: d.Name }, deleted: relationshipSemantic(db, row, mutation.typeMapping) };
+}
+
 function applyMutations(file, mutations, options = {}) {
   if(!Array.isArray(mutations)||!mutations.length) throw new Error('mutations must be a non-empty array');
   return withDb(file,db=>{
@@ -271,6 +337,10 @@ function applyMutations(file, mutations, options = {}) {
         case 'addDiagram': result=addDiagram(db,mutation); break;
         case 'updateDiagram': result=updateDiagram(db,mutation); break;
         case 'removeDiagram': result=removeDiagram(db,mutation); break;
+        case 'addExistingElementToDiagram': result=addExistingElementToDiagram(db,mutation); break;
+        case 'removeExistingElementFromDiagram': result=removeExistingElementFromDiagram(db,mutation); break;
+        case 'addExistingRelationshipToDiagram': result=addExistingRelationshipToDiagram(db,mutation); break;
+        case 'removeExistingRelationshipFromDiagram': result=removeExistingRelationshipFromDiagram(db,mutation); break;
         default: throw new Error('unsupported semantic QEA mutation: '+mutation.type);
       }
       results.push({type:mutation.type,...result});

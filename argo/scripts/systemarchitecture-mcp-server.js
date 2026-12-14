@@ -469,13 +469,13 @@ const TOOLS = [
   },
   {
     name: 'qea_apply_mutations',
-    description: 'When the human asks you to record, revise, or clean up a design draft or working model in the workspace EA model (elements, relationships, or diagrams/views in the saved .qea model) - e.g. while discussing or reviewing a design draft - call this tool; prefer dryRun:true to preview first. Supports add/update/remove for elements and relationships plus add/update/remove for diagrams (EA views). Element deletion refuses while relationships remain. Every removal requires acknowledgeLoss and returns a semantic snapshot. Canonical-projection objects are read-only and must be changed through ARGO canonical graph mutations. Writes are transactional; dryRun previews then rolls back. The caller never supplies SQL.',
+    description: 'When the human asks you to record, revise, or clean up a design draft or working model in the workspace EA model (elements, relationships, or diagrams/views in the saved .qea model) - e.g. while discussing or reviewing a design draft - call this tool; prefer dryRun:true to preview first. Supports add/update/remove for elements and relationships plus add/update/remove for diagrams (EA views). Use addExistingElementToDiagram / addExistingRelationshipToDiagram to place existing model objects (including canonical-projection objects) onto a diagram without copying them; removeExistingElementFromDiagram / removeExistingRelationshipFromDiagram detach that diagram membership only (the model objects remain; removal requires acknowledgeLoss). Element deletion refuses while relationships remain. Every removal requires acknowledgeLoss and returns a semantic snapshot. Canonical-projection objects are read-only and must be changed through ARGO canonical graph mutations. Writes are transactional; dryRun previews then rolls back. The caller never supplies SQL.',
     inputSchema: {
       type: 'object', required: ['mutations'],
       properties: {
         dryRun: { type: 'boolean', description: 'Run the semantic mutations in a transaction and roll them back; default false.' },
         mutations: { type: 'array', minItems: 1, items: { type: 'object', required: ['type'], properties: {
-          type: { type: 'string', enum: ['addElement','updateElement','removeElement','addRelationship','updateRelationship','removeRelationship','addDiagram','updateDiagram','removeDiagram'] },
+          type: { type: 'string', enum: ['addElement','updateElement','removeElement','addRelationship','updateRelationship','removeRelationship','addDiagram','updateDiagram','removeDiagram','addExistingElementToDiagram','removeExistingElementFromDiagram','addExistingRelationshipToDiagram','removeExistingRelationshipFromDiagram'] },
           packageGuid: { type: 'string' }, guid: { type: 'string' }, patch: { type: 'object' }, diagramGuid: { type: 'string' },
           acknowledgeLoss: { type:'boolean', description:'Confirm after reviewing an intentional shortening of existing names or descriptions.' },
           lossJustification: { type:'string', description:'Required when an intentional shortening removes most of a long value.' },

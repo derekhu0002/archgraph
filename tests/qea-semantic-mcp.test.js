@@ -177,3 +177,58 @@ test('AT-2791-21: draft context reads reuse the canonical graph context traversa
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('AT-2791-21: diagram membership mutations place/remove existing elements and relationships without copying them', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qea-existing-membership-'));
+  const file = path.join(dir, 'isolated.qea');
+  fs.copyFileSync(TEMPLATE, file);
+  try {
+    const dbPkg = new DatabaseSync(file);
+    const pkg = dbPkg.prepare('SELECT ea_guid FROM t_package WHERE Parent_ID=0 ORDER BY Package_ID LIMIT 1').get();
+    dbPkg.close();
+    const elementA = await callTool('qea_apply_mutations', { workspaceRoot: dir, mutations: [{ type: 'addElement', packageGuid: pkg.ea_guid, element: { name: 'Existing Member A', type: 'Business Object' } }] });
+    const elementB = await callTool('qea_apply_mutations', { workspaceRoot: dir, mutations: [{ type: 'addElement', packageGuid: pkg.ea_guid, element: { name: 'Existing Member B', type: 'Business Object' } }] });
+    const guidA = elementA.results[0].element.ea_guid;
+    const guidB = elementB.results[0].element.ea_guid;
+    const rel = await callTool('qea_apply_mutations', { workspaceRoot: dir, mutations: [{ type: 'addRelationship', relationship: { name: 'existing rel', type: 'Association', sourceGuid: guidA, targetGuid: guidB } }] });
+    const relGuid = rel.results[0].relationship.ea_guid;
+    const diagram = await callTool('qea_apply_mutations', { workspaceRoot: dir, mutations: [{ type: 'addDiagram', packageGuid: pkg.ea_guid, diagram: { name: 'Existing Membership View' } }] });
+    const diagramGuid = diagram.results[0].diagram.ea_guid;
+    const counts = () => {
+      const db = new DatabaseSync(file, { readOnly: true });
+      const result = { objects: db.prepare('SELECT COUNT(*) AS c FROM t_object').get().c, connectors: db.prepare('SELECT COUNT(*) AS c FROM t_connector').get().c };
+      db.close();
+      return result;
+    };
+    const before = counts();
+    await callTool('qea_apply_mutations', { workspaceRoot: dir, mutations: [
+      { type: 'addExistingElementToDiagram', diagramGuid, guid: guidA, geometry: { left: 10, top: 10, right: 110, bottom: 60 } },
+      { type: 'addExistingElementToDiagram', diagramGuid, guid: guidB, geometry: { left: 200, top: 10, right: 300, bottom: 60 } },
+      { type: 'addExistingRelationshipToDiagram', diagramGuid, guid: relGuid },
+    ] });
+    assert.deepEqual(counts(), before, 'placing existing objects on a diagram must not create new model elements or relationships');
+    const placed = await callTool('qea_read_model', { workspaceRoot: dir, kind: 'diagram', guid: diagramGuid });
+    assert.deepEqual(placed.diagram.elements.map((element) => element.ea_guid).sort(), [guidA, guidB].sort());
+    assert.equal(placed.diagram.relationships.length, 1);
+    assert.equal(placed.diagram.relationships[0].ea_guid, relGuid);
+    assert.equal(placed.diagram.elements.find((element) => element.ea_guid === guidA).geometry.left, 10);
+
+    await assert.rejects(() => callTool('qea_apply_mutations', { workspaceRoot: dir, mutations: [{ type: 'removeExistingRelationshipFromDiagram', diagramGuid, guid: relGuid }] }), /acknowledgeLoss/);
+    await callTool('qea_apply_mutations', { workspaceRoot: dir, mutations: [{ type: 'removeExistingRelationshipFromDiagram', diagramGuid, guid: relGuid, acknowledgeLoss: true }] });
+    const afterRelRemove = await callTool('qea_read_model', { workspaceRoot: dir, kind: 'diagram', guid: diagramGuid });
+    assert.equal(afterRelRemove.diagram.relationships.length, 0);
+    assert.equal((await callTool('qea_read_model', { workspaceRoot: dir, kind: 'relationship', guid: relGuid })).relationship.name, 'existing rel', 'detaching a relationship from a diagram must keep the model relationship');
+
+    await callTool('qea_apply_mutations', { workspaceRoot: dir, mutations: [{ type: 'addExistingRelationshipToDiagram', diagramGuid, guid: relGuid }] });
+    await assert.rejects(() => callTool('qea_apply_mutations', { workspaceRoot: dir, mutations: [{ type: 'removeExistingElementFromDiagram', diagramGuid, guid: guidA }] }), /acknowledgeLoss/);
+    const removedElement = await callTool('qea_apply_mutations', { workspaceRoot: dir, mutations: [{ type: 'removeExistingElementFromDiagram', diagramGuid, guid: guidA, acknowledgeLoss: true }] });
+    assert.ok(removedElement.results[0].removed.relationships.length >= 1, 'removing an element from a diagram also detaches its diagram links');
+    const afterElementRemove = await callTool('qea_read_model', { workspaceRoot: dir, kind: 'diagram', guid: diagramGuid });
+    assert.deepEqual(afterElementRemove.diagram.elements.map((element) => element.ea_guid), [guidB]);
+    assert.equal(afterElementRemove.diagram.relationships.length, 0);
+    assert.equal((await callTool('qea_read_model', { workspaceRoot: dir, kind: 'element', guid: guidA })).element.name, 'Existing Member A', 'detaching an element from a diagram must keep the model element');
+    assert.deepEqual(counts(), before, 'detaching membership must leave model elements/relationships intact');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
