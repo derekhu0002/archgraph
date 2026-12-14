@@ -12810,9 +12810,9 @@
     },
     {
       "id": "graph-mcp-interface-001",
-      "name": "Graph MCP Tool Interface",
+      "name": "Federation Graph MCP Interface",
       "type": "Application Interface",
-      "description": ""
+      "description": "联邦中心远端 Graph MCP 接口（Federation Graph MCP Interface）：由 Federation Registry–Broker Center 组合提供，并 Assignment 到 Federation Registry–Broker Service；承载联邦与跨图能力（registry_*、mirror_*、graph_*、ontology_* 等）。与本地 ARGO MCP Interface 分离。"
     },
     {
       "id": "project-graph-context-service-001",
@@ -15357,6 +15357,24 @@
       "type": "Business Object",
       "name": "里程碑：发布 archgraph-argo@0.30.5（通用 eaRelationshipSemantics 映射 + SourceIsAggregate 修复）",
       "description": "发布里程碑（2026-12-15，项目总管）：发布 archgraph-argo@0.30.5 并部署到 Windows，包含通用关系语义映射与未发布的 SourceIsAggregate 修复。\n【内容】90eb032 fix(ea): Composition/Aggregation 投影 SourceIsAggregate=2/1 + Direction Unspecified（EAExample 对齐），qea working 写入同步；a03b017 feat(ea): schema bundle config 新增可选 eaRelationshipSemantics（{ \"<关系类型>\": {aggregation:'strong'|'weak'} }）：ea-qea-sync-lib 新增 resolveRelationshipSemantics/relationshipMap(type, semantics) 默认仍识别 Composition/Aggregation，自定义关系名映射 strong→SourceIsAggregate=2/Composition、weak→1/Aggregation；ea-mdg buildEaTypeMapping 透传并生成 compositionKind (Composite/Aggregate at Source)/direction Unspecified，ontologyFingerprint 仅在配置存在时纳入语义（不改变既有指纹）；qea-semantic addRelationship 使用映射；tests/ea-mdg 新增自定义 Contains/PartOf 语义的 MDG+投影回归；6654dd4 release bump 0.30.4→0.30.5。\n【发布】npm publish --tag latest → archgraph-argo@0.30.5（shasum 7d5ea11f5d77b222f7a772905745210eeb07ce8a，114 files，exit 0）；registry 第 11 次轮询可见 latest=0.30.5。\n【部署】npm i -g archgraph-argo@latest（0.30.4→0.30.5）→ argo-deploy -SkipEnv（exit 0）。核验：全局 archgraph-argo@0.30.5；repo 与 ~/.argo/scripts 哈希一致（ea-mdg E1DC8E061BDE…、ea-qea-sync-lib A09BF78970AB…、qea-semantic-mcp B18744042955…、systemarchitecture-mcp-server 8C61C9CD56EB…、argo-mcp-server D698E984…）；部署标记 resolveRelationshipSemantics/sourceIsAggregate/eaRelationshipSemantics 均在场；archgraph.qea connector 248 Direction=Unspecified/SourceIsAggregate=2/DestIsAggregate=0。\n【验证】定向 31/31；全量 npm test 900/900 pass 0 fail 0 skip；validateSystemArchitecture passed。\n【备注】发布版本 bump 后全量测试一次遇到 Doubao 文件锁环境 flake（代码未变前刚 900/900 通过）；main 新提交未 push；需重启 OpenCode 等客户端以加载新 MCP 脚本；EA 需重开模型验证原型/嵌套隐藏。\n【重启后验证】2026-12-15 opencode 重启后验证通过：全局 0.30.5；repo 与 ~/.argo/scripts 六脚本 SHA256 全一致；部署标记 resolveRelationshipSemantics/sourceIsAggregate/eaRelationshipSemantics/addExistingElementToDiagram/SourceIsAggregate 全在；EA MDG 项目与用户级均 661096 bytes / SHA256 B7B38BD90B72…，含 compositionKind、Composite/Aggregate at Source、_HideUmlLinks。Diagram 95 qea_read_model 返回 7 canonical-projection 元素 + 7 canonical-projection 关系；connector 248 Composition / Direction Unspecified / SourceIsAggregate=2 / DestIsAggregate=0。live 新操作 qea_apply_mutations dryRun addExistingElementToDiagram(canonical adam) passed written=false created=true；回滚后 adam 非成员、canonical 成员仍 7。已部署 ea-qea-sync-lib 直测 resolveRelationshipSemantics：Contains strong→strong、PartOf weak→weak、默认 Composition→strong，relationshipMap('Contains',strong) sourceIsAggregate2/Direction Unspecified。发现历史遗留 7 条孤儿 t_diagramobjects（Diagram 95 Object_ID 471-477 无对应 t_object；全库仅此 7 条），qea_read_model join 不暴露，建议 EA 关闭后清理。EA 目视确认 Composition 菱形方向与嵌套隐藏仍待人类伙伴。\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-argo-0-30-5-release-001"
+    },
+    {
+      "id": "argo-mcp-interface-001",
+      "type": "Application Interface",
+      "name": "ARGO MCP Interface",
+      "description": "ARGO MCP Interface：ArchGraph MCP Provider 对外提供的本地工作区 MCP 工具接口（Application Interface）。统一承载三组契约：①读/检索（getSystemArchitecture、getIntentElementContext、getArchitectureViewContext、queryNeo4jGraph、memory_search）；②写/治理（add/update/removeArchitectureElement/Relationship/View、preview/applySystemArchitectureMutation、validateSystemArchitecture、runArchitectureTests）；③QEA 草稿（qea_read_model、qea_apply_mutations）。由 ArchGraph MCP Provider 组合提供（Composition），并 Assignment 到项目图谱上下文服务、图谱写入治理服务、QEA 草稿服务；与联邦中心远端 Graph MCP 接口分离。"
+    },
+    {
+      "id": "graph-write-governance-service-001",
+      "type": "Application Service",
+      "name": "图谱写入治理服务",
+      "description": "ARGO MCP Interface 暴露的写/治理服务：统一承接 add/update/remove Architecture*、preview/applySystemArchitectureMutation、validateSystemArchitecture 与 runArchitectureTests；执行图谱校验、写入去重、无损写入、墓碑与验收测试回归，保证唯一写入口与 canonical 单一事实源。"
+    },
+    {
+      "id": "qea-draft-service-001",
+      "type": "Application Service",
+      "name": "QEA 草稿服务",
+      "description": "ARGO MCP Interface 暴露的 QEA 草稿服务：提供 qea_read_model 与 qea_apply_mutations，以 .qea 为草稿唯一事实源；复用 canonical 读上下文与无损写门禁，支持 working-model 元素/关系/图与既有 canonical 对象图成员操作，不改写 canonical 原逻辑。"
     }
   ],
   "relationships": [
@@ -18083,26 +18101,6 @@
       "statement": "验证与反馈 --(Triggering)--> 会话编排"
     },
     {
-      "id": "provider-compose-interface-v5-001",
-      "source_id": "archgraph-provider-001",
-      "target_id": "graph-mcp-interface-001",
-      "source_name": "ArchGraph MCP Provider",
-      "target_name": "Graph MCP Tool Interface",
-      "type": "Composition",
-      "name": "提供 Graph MCP 接口",
-      "statement": "ArchGraph MCP Provider --(Composition)--> Graph MCP Tool Interface"
-    },
-    {
-      "id": "interface-assign-service-v5-001",
-      "source_id": "graph-mcp-interface-001",
-      "target_id": "project-graph-context-service-001",
-      "source_name": "Graph MCP Tool Interface",
-      "target_name": "项目图谱上下文服务",
-      "type": "Assignment",
-      "name": "暴露图谱上下文服务",
-      "statement": "Graph MCP Tool Interface --(Assignment)--> 项目图谱上下文服务"
-    },
-    {
       "id": "graph-service-serves-context-v5-001",
       "source_id": "project-graph-context-service-001",
       "target_id": "coding-context-access-001",
@@ -18227,20 +18225,20 @@
       "source_id": "federation-center-app-v5-001",
       "target_id": "graph-mcp-interface-001",
       "source_name": "Federation Registry–Broker Center",
-      "target_name": "Graph MCP Tool Interface",
+      "target_name": "Federation Graph MCP Interface",
       "type": "Composition",
       "name": "暴露 Graph MCP 接口",
-      "statement": "Federation Registry–Broker Center --(Composition)--> Graph MCP Tool Interface"
+      "statement": "Federation Registry–Broker Center --(Composition)--> Federation Graph MCP Interface"
     },
     {
       "id": "fed-interface-assigns-service-v5-001",
       "source_id": "graph-mcp-interface-001",
       "target_id": "federation-broker-service-v5-001",
-      "source_name": "Graph MCP Tool Interface",
+      "source_name": "Federation Graph MCP Interface",
       "target_name": "Federation Registry–Broker Service",
       "type": "Assignment",
       "name": "提供 Registry–Broker 服务",
-      "statement": "Graph MCP Tool Interface --(Assignment)--> Federation Registry–Broker Service"
+      "statement": "Federation Graph MCP Interface --(Assignment)--> Federation Registry–Broker Service"
     },
     {
       "id": "fed-service-accesses-membership-v5-001",
@@ -18601,6 +18599,50 @@
       "target_id": "graph-write-dedup-gate",
       "target_name": "图谱写入去重门禁",
       "type": "Triggering"
+    },
+    {
+      "id": "provider-compose-argo-mcp-interface-001",
+      "type": "Composition",
+      "name": "提供 ARGO MCP 接口",
+      "description": "ArchGraph MCP Provider 组合提供本地 ARGO MCP Interface（读/检索、写/治理、QEA 草稿三组契约）。",
+      "source_id": "archgraph-provider-001",
+      "target_id": "argo-mcp-interface-001",
+      "source_name": "ArchGraph MCP Provider",
+      "target_name": "ARGO MCP Interface",
+      "statement": "ArchGraph MCP Provider --(Composition)--> ARGO MCP Interface"
+    },
+    {
+      "id": "argo-mcp-interface-assign-context-service-001",
+      "type": "Assignment",
+      "name": "暴露项目图谱上下文服务",
+      "description": "ARGO MCP Interface 读/检索组暴露项目图谱上下文服务。",
+      "source_id": "argo-mcp-interface-001",
+      "target_id": "project-graph-context-service-001",
+      "source_name": "ARGO MCP Interface",
+      "target_name": "项目图谱上下文服务",
+      "statement": "ARGO MCP Interface --(Assignment)--> 项目图谱上下文服务"
+    },
+    {
+      "id": "argo-mcp-interface-assign-write-governance-service-001",
+      "type": "Assignment",
+      "name": "暴露图谱写入治理服务",
+      "description": "ARGO MCP Interface 写/治理组暴露图谱写入治理服务。",
+      "source_id": "argo-mcp-interface-001",
+      "target_id": "graph-write-governance-service-001",
+      "source_name": "ARGO MCP Interface",
+      "target_name": "图谱写入治理服务",
+      "statement": "ARGO MCP Interface --(Assignment)--> 图谱写入治理服务"
+    },
+    {
+      "id": "argo-mcp-interface-assign-qea-draft-service-001",
+      "type": "Assignment",
+      "name": "暴露 QEA 草稿服务",
+      "description": "ARGO MCP Interface QEA 草稿组暴露 QEA 草稿服务。",
+      "source_id": "argo-mcp-interface-001",
+      "target_id": "qea-draft-service-001",
+      "source_name": "ARGO MCP Interface",
+      "target_name": "QEA 草稿服务",
+      "statement": "ARGO MCP Interface --(Assignment)--> QEA 草稿服务"
     }
   ],
   "views": [
@@ -20145,11 +20187,13 @@
         "coding-retrieval-rag-001",
         "coding-retrieval-graph-rag-001",
         "archgraph-provider-001",
-        "graph-mcp-interface-001",
         "project-graph-context-service-001",
         "project-intent-graph-data-001",
         "project-domain-ontology-001",
-        "coding-agent-business-value-flow-root-001"
+        "coding-agent-business-value-flow-root-001",
+        "argo-mcp-interface-001",
+        "graph-write-governance-service-001",
+        "qea-draft-service-001"
       ],
       "included_relationships": [
         "harness-assign-coding-agent-orchestration-001-v5-001",
@@ -20163,13 +20207,15 @@
         "agent-sequence-tool-v5-001",
         "agent-sequence-verify-v5-001",
         "agent-feedback-orchestration-v5-001",
-        "provider-compose-interface-v5-001",
-        "interface-assign-service-v5-001",
         "graph-service-serves-context-v5-001",
         "harness-consumes-graph-service-v5-001",
         "service-accesses-intent-graph-v5-001",
         "intent-graph-realizes-ontology-v5-001",
-        "business-flow-uses-graph-service-v5-001"
+        "business-flow-uses-graph-service-v5-001",
+        "provider-compose-argo-mcp-interface-001",
+        "argo-mcp-interface-assign-context-service-001",
+        "argo-mcp-interface-assign-write-governance-service-001",
+        "argo-mcp-interface-assign-qea-draft-service-001"
       ]
     },
     {
@@ -20435,7 +20481,8 @@
       ],
       "parent_element_id": "project-overseer-001",
       "view_id": "overseer-release-archive-021-024",
-      "view_name": "项目总管发布记录·归档（0.21–0.24）"
+      "view_name": "项目总管发布记录·归档（0.21–0.24）",
+      "included_relationships": []
     }
   ]
 }
