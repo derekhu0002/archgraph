@@ -67,7 +67,7 @@ test('AT-2791-21: semantic QEA MCP reads and writes by EA GUID without exposing 
     const removedElement=await callTool('qea_apply_mutations',{workspaceRoot:dir,mutations:[{type:'removeElement',guid:secondGuid,acknowledgeLoss:true}]});
     assert.equal(removedElement.results[0].deleted.name,'Draft consumer');
     await assert.rejects(()=>callTool('qea_read_model',{workspaceRoot:dir,kind:'element',guid:secondGuid}),/element not found/);
-    await callTool('qea_apply_mutations',{workspaceRoot:dir,mutations:[{type:'updateDiagram',guid:diagramGuid,patch:{name:'Reviewed agent view',description:'reviewed layout'}}]});
+    await callTool('qea_apply_mutations',{workspaceRoot:dir,mutations:[{type:'updateDiagram',guid:diagramGuid,acknowledgeLoss:true,patch:{name:'Reviewed agent view',description:'reviewed layout'}}]});
     const updatedDiagram=(await callTool('qea_read_model',{workspaceRoot:dir,kind:'diagram',guid:diagramGuid})).diagram;
     assert.equal(updatedDiagram.name,'Reviewed agent view');
     assert.equal(updatedDiagram.description,'reviewed layout');
@@ -106,4 +106,65 @@ test('AT-2791-21: QEA semantic tools describe when the agent should call them', 
   assert.match(applyTool.description, /When the human/i);
   assert.match(applyTool.description, /design draft/i);
   assert.match(applyTool.description, /dryRun/i);
+});
+
+test('AT-2791-21: draft context reads reuse the canonical graph context traversal on the .qea snapshot', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qea-draft-context-'));
+  const file = path.join(dir, 'isolated.qea');
+  fs.copyFileSync(TEMPLATE, file);
+  try {
+    const dbPkg = new DatabaseSync(file);
+    const pkg = dbPkg.prepare('SELECT ea_guid FROM t_package WHERE Parent_ID=0 ORDER BY Package_ID LIMIT 1').get();
+    dbPkg.close();
+    const diagram = await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addDiagram', packageGuid: pkg.ea_guid, diagram: { name: 'Draft Child View', description: 'attached draft view' } }],
+    });
+    const diagramGuid = diagram.results[0].diagram.ea_guid;
+    const parent = await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addElement', packageGuid: pkg.ea_guid, diagramGuid, element: { name: 'Draft Parent Node', type: 'Business Object', description: 'parent draft element' }, geometry: { left: 10, top: 10, right: 120, bottom: 70 } }],
+    });
+    const child = await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addElement', packageGuid: pkg.ea_guid, element: { name: 'Draft Child Node', type: 'Business Object', description: 'nested child draft element' } }],
+    });
+    const parentGuid = parent.results[0].element.ea_guid;
+    const childGuid = child.results[0].element.ea_guid;
+    const relationship = await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addRelationship', diagramGuid, relationship: { name: 'draft composition', type: 'Composition', sourceGuid: parentGuid, targetGuid: childGuid } }],
+    });
+    const relationshipGuid = relationship.results[0].relationship.ea_guid;
+    const dbLink = new DatabaseSync(file);
+    const parentRow = dbLink.prepare('SELECT Object_ID FROM t_object WHERE ea_guid=?').get(parentGuid);
+    const childRow = dbLink.prepare('SELECT Object_ID FROM t_object WHERE ea_guid=?').get(childGuid);
+    const diagramRow = dbLink.prepare('SELECT Diagram_ID FROM t_diagram WHERE ea_guid=?').get(diagramGuid);
+    dbLink.prepare('UPDATE t_object SET ParentID=? WHERE Object_ID=?').run(parentRow.Object_ID, childRow.Object_ID);
+    dbLink.prepare('UPDATE t_diagram SET ParentID=? WHERE Diagram_ID=?').run(parentRow.Object_ID, diagramRow.Diagram_ID);
+    dbLink.close();
+
+    const byName = await callTool('qea_read_model', {
+      workspaceRoot: dir, kind: 'element', name: 'Draft Parent Node', context: true,
+      descendantDepth: 1, includeSubviews: true, dependencyDepth: 1, dependentDepth: 0,
+    });
+    assert.equal(byName.status, 'passed', JSON.stringify(byName));
+    assert.equal(byName.target, 'draft');
+    assert.equal(byName.resolved.ea_guid, parentGuid);
+    const elementIds = (byName.subgraph.elements || []).map((element) => element.id);
+    assert.ok(elementIds.includes(parentGuid), 'focus draft element must be in the reused context subgraph');
+    assert.ok(elementIds.includes(childGuid), 'nested draft child must be included through descendantDepth');
+    assert.ok((byName.attachedViews || []).some((view) => view.ea_guid === diagramGuid && view.view_name === 'Draft Child View'), 'attached diagram must be listed through includeSubviews');
+    assert.ok((byName.subgraph.relationships || []).some((rel) => rel.ea_guid === relationshipGuid), 'relationship among included draft elements must be returned');
+
+    const viewContext = await callTool('qea_read_model', {
+      workspaceRoot: dir, kind: 'diagram', guid: diagramGuid, context: true, includeChildViews: true,
+    });
+    assert.equal(viewContext.status, 'passed', JSON.stringify(viewContext));
+    assert.equal(viewContext.target, 'draft');
+    assert.equal(viewContext.view.view_name, 'Draft Child View');
+    assert.ok((viewContext.elements || []).some((element) => element.ea_guid === parentGuid));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

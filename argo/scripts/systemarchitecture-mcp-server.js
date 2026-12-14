@@ -437,12 +437,33 @@ const TOOLS = [
   },
   {
     name: 'qea_read_model',
-    description: 'When the human discusses, or asks you to inspect, review, or analyze, a design draft, sketch, or work-in-progress model in the workspace EA model (the saved .qea working model - e.g. human-drawn or unanchored content, or a co-edited draft not yet in the canonical architecture graph), call this tool to read it through semantic objects. Resolve a package, element, relationship, or diagram by its EA GUID; package reads include contained packages, elements, relationships, and diagrams. Each object reports whether it is a canonical projection (read-only here) or QEA working-model content. For canonical architecture questions use getSystemArchitecture / getIntentElementContext / queryNeo4jGraph instead. The caller never supplies SQL.',
+    description: 'When the human discusses, or asks you to inspect, review, or analyze, a design draft, sketch, or work-in-progress model in the workspace EA model (the saved .qea working model - e.g. human-drawn or unanchored content, or a co-edited draft not yet in the canonical architecture graph), call this tool to read it through semantic objects. Resolve a package, element, relationship, or diagram by its EA GUID; package reads include contained packages, elements, relationships, and diagrams. Set context:true for an element or diagram to reuse the standard architecture context traversal/resolution on the live .qea draft snapshot: locate by guid/id/alias/name, follow semantic dependencies/dependents plus descendantDepth (parent hierarchy) and includeSubviews/includeChildViews, returning the same bounded subgraph/view-context shape as the canonical readers. Each object reports whether it is a canonical projection (read-only here) or QEA working-model content. For canonical architecture questions use getSystemArchitecture / getIntentElementContext / queryNeo4jGraph instead. The caller never supplies SQL.',
     inputSchema: {
-      type: 'object', required: ['kind','guid'],
+      type: 'object', required: ['kind'],
       properties: {
         kind: { type: 'string', enum: ['package','element','relationship','diagram'] },
-        guid: { type: 'string', description: 'EA GUID of the semantic model object.' },
+        guid: { type: 'string', description: 'EA GUID of a package, element, relationship, or diagram (object read; also an element/view locator in context mode).' },
+        id: { type: 'string', description: 'Optional element id or view_id locator for context mode.' },
+        alias: { type: 'string', description: 'Optional element alias locator for context mode.' },
+        name: { type: 'string', description: 'Optional exact element or view name locator for context mode.' },
+        elementId: { type: 'string', description: 'Alias for id in element context mode.' },
+        elementName: { type: 'string', description: 'Alias for name in element context mode.' },
+        view_id: { type: 'string', description: 'View id locator for diagram context mode.' },
+        view_name: { type: 'string', description: 'View name locator for diagram context mode.' },
+        context: { type: 'boolean', description: 'For element or diagram: reuse the shared architecture context traversal/context builder on the .qea draft snapshot.' },
+        profile: { type: 'string', enum: ['implementation-design','coding-repair','audit','generic-agent'], description: 'Element context profile; default generic-agent.' },
+        dependencyDepth: { type: 'number', description: 'Element context dependency depth; default 2.' },
+        dependentDepth: { type: 'number', description: 'Element context dependent depth; default 1.' },
+        associationDepth: { type: 'number', description: 'Element context association depth; default 1.' },
+        associationNeighborDependencyDepth: { type: 'number', description: 'Element context optional dependency expansion from association neighbors; default 0.' },
+        descendantDepth: { type: 'number', description: 'Element context: include nested descendant elements through the parent hierarchy up to this depth (default 0).' },
+        includeSubviews: { type: 'boolean', description: 'Element context: include views whose parent_element_id is an included element (attached views/diagrams).' },
+        includeParentElement: { type: 'boolean', description: 'Diagram context: default true.' },
+        includeChildViews: { type: 'boolean', description: 'Diagram context: include child views declared by member elements through subdiagram_views.' },
+        includeAttributes: { type: 'boolean', description: 'Include attributes in context reads (default false, same as canonical readers).' },
+        includeTestcases: { type: 'boolean', description: 'Include testcases in context reads (default false).' },
+        includeEaGeometry: { type: 'boolean', description: 'Diagram context: optional EA geometry (same as canonical view context).' },
+        maxBytes: { type: 'number', description: 'Optional context output budget in UTF-8 bytes (same semantics as canonical readers).' },
       }, additionalProperties: false,
     },
   },
@@ -532,6 +553,8 @@ function intentElementContextInputSchema() {
       dependentDepth: { type: 'number', description: 'Default: 1. Semantic dependents that rely on the focus element.' },
       associationDepth: { type: 'number', description: 'Default: 1. Association neighbors are expanded at least one layer.' },
       associationNeighborDependencyDepth: { type: 'number', description: 'Default: 0. Optional dependency expansion from association neighbors.' },
+      descendantDepth: { type: 'number', description: 'Default: 0. Include nested descendant elements through the parent hierarchy up to this depth.' },
+      includeSubviews: { type: 'boolean', description: 'Default: false. Include views whose parent_element_id is an included element (attached views/diagrams).' },
       includeAttributes: { type: 'boolean', description: 'Default: false. Include `attributes` (commit/session/release ledgers) verbatim. Omitted by default from this structural read; the focus element always keeps its own. Semantic retrieval embeds attributes, so semantic hits keep them. On a hub element this ledger can dominate the payload — prefer leaving it off and reading bookkeeping narrowly.' },
       includeTestcases: { type: 'boolean', description: 'Default: false. Include member `testcases` verbatim. Omitted by default from this structural read (bookkeeping); pass true when you need acceptance cases. Semantic retrieval embeds testcase descriptions, so semantic hits keep them. On a hub element this can be large — prefer leaving it off.' },
       maxBytes: { type: 'number', description: 'Optional output budget in UTF-8 bytes (the exact serialized response). Default: ARGO_CONTEXT_MAX_BYTES env or 32000. 0 = unlimited. When the payload exceeds the budget, non-focus members degrade to identity (id/type/name) and a complete id manifest is returned under `truncation` — the payload is never silently truncated by the host.' },
@@ -1028,6 +1051,33 @@ function buildIntentElementContext(context, args = {}) {
     }
   }
 
+  const descendantDepth = normalizeDepth(args.descendantDepth, 0);
+  if (descendantDepth > 0) {
+    const childrenByParent = new Map();
+    for (const element of context.document.elements || []) {
+      if (!element || !element.parent) continue;
+      if (!childrenByParent.has(element.parent)) childrenByParent.set(element.parent, []);
+      childrenByParent.get(element.parent).push(element.id);
+    }
+    const visitedDescendants = new Set([focusElement.id]);
+    const descendantQueue = [{ elementId: focusElement.id, depth: 0 }];
+    for (let index = 0; index < descendantQueue.length; index += 1) {
+      const current = descendantQueue[index];
+      if (current.depth >= descendantDepth) continue;
+      for (const childId of childrenByParent.get(current.elementId) || []) {
+        if (visitedDescendants.has(childId) || !graphIndex.elementById.has(childId)) continue;
+        visitedDescendants.add(childId);
+        includedElementIds.add(childId);
+        descendantQueue.push({ elementId: childId, depth: current.depth + 1 });
+      }
+    }
+    for (const relationship of context.document.relationships || []) {
+      if (includedElementIds.has(relationship.source_id) && includedElementIds.has(relationship.target_id)) {
+        includedRelationshipIds.add(relationship.id);
+      }
+    }
+  }
+
   includeViewAnchors(context.document, includedElementIds, includedRelationshipIds, graphIndex);
   const boundary = buildBoundary({
     graphIndex,
@@ -1047,6 +1097,20 @@ function buildIntentElementContext(context, args = {}) {
   });
 
   const subgraph = buildNativeSubgraph(context.document, includedElementIds, includedRelationshipIds);
+  const attachedViews = [];
+  if (args.includeSubviews === true) {
+    for (const view of context.document.views || []) {
+      if (view && view.parent_element_id && includedElementIds.has(view.parent_element_id)) {
+        attachedViews.push({
+          view_id: view.view_id,
+          view_name: view.view_name,
+          parent_element_id: view.parent_element_id,
+          ...(view.ea_guid ? { ea_guid: view.ea_guid } : {}),
+          ...(view.provenance ? { provenance: view.provenance } : {}),
+        });
+      }
+    }
+  }
   const includeAttributes = args.includeAttributes === true;
   const includeTestcases = args.includeTestcases === true;
   const omitted = { attributes: 0, testcases: 0, bytes: 0 };
@@ -1079,6 +1143,8 @@ function buildIntentElementContext(context, args = {}) {
       dependentDepth,
       associationDepth,
       associationNeighborDependencyDepth,
+      ...(descendantDepth > 0 ? { descendantDepth } : {}),
+      ...(args.includeSubviews === true ? { includeSubviews: true } : {}),
       traversalMode: 'archimate-semantic',
     },
     focusElementId: focusElement.id,
@@ -1088,6 +1154,7 @@ function buildIntentElementContext(context, args = {}) {
     workContext: {},
     diagnostics: [],
   };
+  if (attachedViews.length > 0) result.attachedViews = attachedViews;
   const projection = buildAgentProjection(omitted);
   if (projection) result.projection = projection;
   return applyContextBudget(result, resolveContextMaxBytes(args));
@@ -3431,6 +3498,60 @@ async function callTool(name, args = {}, dependencies = undefined) {
     const resolved=loadSchemaBundleAndOntology(root);
     const mdgTools=require('./ea-mdg.js');
     const eaTypeMapping = mdgTools.writeMdgTechnology(root, { writeTechnology: false }).mapping;
+    if (name === 'qea_read_model' && args.context === true) {
+      if (args.kind !== 'element' && args.kind !== 'diagram') {
+        return toolResult({
+          status: 'failed',
+          error: { category: 'UNSUPPORTED_CONTEXT_KIND', message: 'context:true supports kind element or diagram' },
+        });
+      }
+      const draftTarget = require('./qea-draft-target.js');
+      const snapshot = draftTarget.readDraftDocument(existing[0], { typeMapping: eaTypeMapping });
+      const draftContext = {
+        workspaceRoot: root,
+        graphPath: { absolutePath: existing[0], relativePath: path.basename(existing[0]) },
+        schemaPath: resolved.bundle.schema,
+        schemaBundle: resolved.bundle,
+        ontology: resolved.ontology,
+        document: snapshot.document,
+        schema: resolved.bundle.schemaDocument,
+        target: 'draft',
+      };
+      if (args.kind === 'element') {
+        const located = draftTarget.resolveDraftElement(snapshot, args);
+        if (located.status !== 'passed') {
+          return toolResult({
+            status: 'failed',
+            error: { category: located.status === 'ambiguous' ? 'ELEMENT_AMBIGUOUS' : 'ELEMENT_NOT_FOUND', message: located.error },
+            candidates: located.candidates || [],
+          });
+        }
+        const response = buildIntentElementContext(draftContext, { ...args, elementId: located.element.id });
+        return toolResult({
+          ...response,
+          qea: path.basename(existing[0]),
+          savedModelOnly: true,
+          target: 'draft',
+          resolved: { kind: 'element', id: located.element.id, ea_guid: located.element.ea_guid || null, provenance: located.element.provenance || null },
+        });
+      }
+      const located = draftTarget.resolveDraftView(snapshot, args);
+      if (located.status !== 'passed') {
+        return toolResult({
+          status: 'failed',
+          error: { category: located.status === 'ambiguous' ? 'VIEW_AMBIGUOUS' : 'VIEW_NOT_FOUND', message: located.error },
+          candidates: located.candidates || [],
+        });
+      }
+      const response = buildViewContext(draftContext, { ...args, view_id: located.view.view_id });
+      return toolResult({
+        ...response,
+        qea: path.basename(existing[0]),
+        savedModelOnly: true,
+        target: 'draft',
+        resolved: { kind: 'diagram', view_id: located.view.view_id, ea_guid: located.view.ea_guid || null, provenance: located.view.provenance || null },
+      });
+    }
     if (name === 'qea_apply_mutations') {
       const enums=resolveTypeEnums(resolved.bundle);
       for(const mutation of (args.mutations||[])){
@@ -3440,8 +3561,31 @@ async function callTool(name, args = {}, dependencies = undefined) {
           throw new Error(`type ${type} is not declared by the workspace ontology bundle`);
       }
     }
+    let readArgs = args;
+    if (name === 'qea_read_model') {
+      const hasGuid = typeof args.guid === 'string' && args.guid.trim() !== '';
+      const hasLocator = args.id !== undefined || args.alias !== undefined || args.name !== undefined
+        || args.elementId !== undefined || args.elementName !== undefined
+        || args.view_id !== undefined || args.view_name !== undefined;
+      if (!hasGuid && hasLocator && (args.kind === 'element' || args.kind === 'diagram')) {
+        const draftTarget = require('./qea-draft-target.js');
+        const snapshot = draftTarget.readDraftDocument(existing[0], { typeMapping: eaTypeMapping });
+        const located = args.kind === 'element'
+          ? draftTarget.resolveDraftElement(snapshot, args)
+          : draftTarget.resolveDraftView(snapshot, args);
+        if (located.status !== 'passed') {
+          const kindPrefix = args.kind === 'element' ? 'ELEMENT' : 'VIEW';
+          return toolResult({
+            status: 'failed',
+            error: { category: located.status === 'ambiguous' ? kindPrefix + '_AMBIGUOUS' : kindPrefix + '_NOT_FOUND', message: located.error },
+            candidates: located.candidates || [],
+          });
+        }
+        readArgs = { ...args, guid: args.kind === 'element' ? located.element.ea_guid : located.view.ea_guid };
+      }
+    }
     const response = name === 'qea_read_model'
-      ? semanticQea.readModel(existing[0], args,{typeMapping:eaTypeMapping})
+      ? semanticQea.readModel(existing[0], readArgs,{typeMapping:eaTypeMapping})
       : semanticQea.applyMutations(existing[0], args.mutations, { dryRun: args.dryRun, typeMapping:eaTypeMapping, ontology:resolved.ontology });
     return toolResult({ ...response, qea: path.basename(existing[0]), savedModelOnly: true });
   }

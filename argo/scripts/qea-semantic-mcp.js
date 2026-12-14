@@ -5,6 +5,7 @@
 const { DatabaseSync } = require('node:sqlite');
 const crypto = require('node:crypto');
 const { elementObjectType, canonicalArchimateType, relationshipMap, deterministicGuid } = require('./ea-qea-sync-lib.js');
+const losslessWriteGate = require('./lossless-write-gate.js');
 
 const text = value => String(value === undefined || value === null ? '' : value);
 const guid = () => '{' + crypto.randomUUID().toUpperCase() + '}';
@@ -125,11 +126,16 @@ function assertDeleteAcknowledged(mutation, entity) {
   if(mutation.acknowledgeLoss!==true) throw new Error(`${entity} removal is destructive; set acknowledgeLoss=true after reviewing the object`);
 }
 function assertLosslessText(previous, next, mutation, field) {
-  const before=text(previous), after=text(next);
-  if(after.length>=before.length) return;
-  if(!mutation.acknowledgeLoss) throw new Error(`${field} shortens existing QEA content; set acknowledgeLoss=true after reviewing the old value`);
-  if(before.length>=100 && after.length<before.length/2 && !text(mutation.lossJustification).trim())
-    throw new Error(`${field} would remove most of a long value; provide lossJustification`);
+  const loss = losslessWriteGate.detectTextLoss(previous, next);
+  const hasLoss = loss.removedSegments.length > 0 || loss.structuredTokensRemoved.length > 0;
+  if (!hasLoss) return;
+  const major = loss.removedChars > losslessWriteGate.MAJOR_REMOVED_CHARS
+    || (loss.oldChars > losslessWriteGate.MAJOR_REMOVED_CHARS && loss.ratio > losslessWriteGate.MAJOR_REMOVED_RATIO);
+  const acknowledged = mutation.acknowledgeLoss === true
+    && (!major || text(mutation.lossJustification).trim() !== '');
+  if (acknowledged) return;
+  const why = major && !text(mutation.lossJustification).trim() ? ' (major loss requires a non-empty lossJustification)' : '';
+  throw new Error(`${field} would remove ${loss.removedChars} char(s) / ${loss.removedSegments.length} line(s)${why}; set acknowledgeLoss=true after reviewing the old value`);
 }
 function addElement(db, mutation) {
   const pkg=packageByGuid(db,mutation.packageGuid), e=mutation.element||{};
@@ -273,4 +279,4 @@ function applyMutations(file, mutations, options = {}) {
   },true,!!options.dryRun);
 }
 
-module.exports={readModel,applyMutations};
+module.exports={readModel,applyMutations,canonicalType};
