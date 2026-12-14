@@ -74,6 +74,8 @@ const SYSTEM_ARCHITECTURE_TOOL_NAMES = new Set([
   'removeArchitectureView',
   'queryNeo4jGraph',
   'memory_search',
+  'qea_read_model',
+  'qea_apply_mutations',
 ]);
 
 const TOOLS = [

@@ -138,3 +138,51 @@ test('AT argo-mcp-tools: purpose enum is general + audit (internal categories re
   assert.equal(payload.status, 'failed');
   assert.equal(payload.error && payload.error.category, 'QUERY_PURPOSE_INVALID');
 });
+
+function callToolInWorkspace(workspace, name, callArguments) {
+  const input = [
+    { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'argo-mcp-tools-test', version: '1' } } },
+    { jsonrpc: '2.0', method: 'notifications/initialized', params: {} },
+    { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name, arguments: callArguments } },
+  ].map(r => JSON.stringify(r)).join('\n') + '\n';
+  const result = spawnSync(process.execPath, [SERVER], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    env: { ...process.env, ARGO_REPO_ROOT: workspace },
+    input,
+    maxBuffer: 20 * 1024 * 1024,
+  });
+  assert.equal(result.status, 0, `server exited ${result.status}: ${String(result.stderr || '').slice(0, 500)}`);
+  const responses = String(result.stdout || '').split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line));
+  const call = responses.find(r => r && r.id === 2);
+  assert.ok(call && call.result, 'tools/call must respond');
+  return JSON.parse(call.result.content[0].text);
+}
+
+test('AT argo-mcp-tools: qea_read_model and qea_apply_mutations are routed through the aggregator', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const { DatabaseSync } = require('node:sqlite');
+  // GIVEN an isolated QEA working model and the aggregator server entrypoint
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'argo-mcp-qea-route-'));
+  try {
+    const file = path.join(dir, 'isolated.qea');
+    fs.copyFileSync(path.join(ROOT, 'argo', 'defaults', 'EA-model-template.qea'), file);
+    const db = new DatabaseSync(file);
+    const pkg = db.prepare('SELECT ea_guid FROM t_package WHERE Parent_ID=0 ORDER BY Package_ID LIMIT 1').get();
+    db.close();
+    // WHEN each QEA tool is called via tools/call on the aggregator
+    const read = callToolInWorkspace(dir, 'qea_read_model', { workspaceRoot: dir, kind: 'package', guid: pkg.ea_guid });
+    const preview = callToolInWorkspace(dir, 'qea_apply_mutations', {
+      workspaceRoot: dir, dryRun: true,
+      mutations: [{ type: 'addElement', packageGuid: pkg.ea_guid, element: { name: 'Aggregator route probe', type: 'Business Object' } }],
+    });
+    // THEN the aggregator routes both tools to their implementation instead of rejecting them as unknown tools
+    assert.equal(read.status, 'passed');
+    assert.equal(read.package && read.package.ea_guid, pkg.ea_guid);
+    assert.equal(preview.status, 'passed');
+    assert.equal(preview.written, false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
