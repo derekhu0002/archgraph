@@ -119,13 +119,13 @@ function openRead(q) {
   return new DatabaseSync(q);
 }
 
-test('ea-qea-sync (AT-2791-11): every relationship is projected with an explicit Direction so arrowheads render', () => {
-  // GIVEN a canonical graph with a mix of undirected (Association/Composition/Aggregation)
-  //   and directed relationships, projected into an isolated .qea
+test('ea-qea-sync (AT-2791-11): every relationship is projected with its EA Direction (directed arrowheads, composition Unspecified)', () => {
+  // GIVEN a canonical graph with a mix of directed and Composition/Aggregation relationships
+  //   projected into an isolated .qea
   // WHEN the connector row for each projected relationship is read back
-  // THEN every relationship must carry Direction = "Source -> Destination" so the EA view
-  //   renders the source->target arrowhead (empty/Unspecified renders Association-mapped
-  //   connectors as arrowless lines and loses the orientation).
+  // THEN directed relationships carry Direction = "Source -> Destination" so the EA view
+  //   renders the source->target arrowhead, while Composition/Aggregation carry
+  //   Direction = "Unspecified" so EA's MDG compositionKind semantics drive the diamond.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ea-qea-'));
   try {
     const qea = tmpQea(dir);
@@ -141,9 +141,10 @@ test('ea-qea-sync (AT-2791-11): every relationship is projected with an explicit
       const guid = lib.deterministicGuid('rel:' + rel.id);
       const row = db.prepare('SELECT Connector_ID, Direction FROM t_connector WHERE ea_guid = ?').get(guid);
       if (!row) { bad.push({ id: rel.id, error: 'connector missing' }); continue; }
-      if ((row.Direction || '') !== 'Source -> Destination') { bad.push({ id: rel.id, direction: row.Direction }); }
+      const expected = lib.relationshipMap(rel.type).direction || 'Source -> Destination';
+      if ((row.Direction || '') !== expected) { bad.push({ id: rel.id, direction: row.Direction, expected }); }
     }
-    assert.deepEqual(bad, [], `every relationship must be projected with Direction='Source -> Destination'; problems: ${JSON.stringify(bad)}`);
+    assert.deepEqual(bad, [], `every relationship must be projected with its expected Direction; problems: ${JSON.stringify(bad)}`);
     db.close();
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

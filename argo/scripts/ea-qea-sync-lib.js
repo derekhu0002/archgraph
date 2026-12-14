@@ -60,7 +60,7 @@ function elementObjectType(type) {
   const norm = alnum(normalizeName(type));
   if (norm === 'ApplicationComponent') { return 'Component'; }
   if (ACTIVITY_ALNUM.has(norm)) { return 'Activity'; }
-  if (norm === 'Junction' || norm === 'AndJunction' || norm === 'OrJunction') { return 'StateNode'; }
+  if (norm === 'Junction' || norm === 'AndJunction' || norm === 'OrJunction') { return 'Decision'; }
   return 'Class';
 }
 function canonicalArchimateType(type) {
@@ -72,11 +72,12 @@ function relStereotype(type) {
 }
 function relationshipMap(type) {
   const norm = alnum(normalizeName(type));
-  const meta = { connectorType: 'Association', directed: false };
+  const meta = { connectorType: 'Association', directed: false, direction: 'Source -> Destination' };
   switch (norm) {
     case 'Composition':
     case 'Aggregation':
       meta.connectorType = 'Association';
+      meta.direction = 'Unspecified';
       break;
     case 'Specialization':
       meta.connectorType = 'Generalization';
@@ -476,13 +477,14 @@ function syncGraphToQea(graph, qeaPath, opts) {
       if (start === undefined || end === undefined) { continue; }
       const mappedType = typeMapping?.relationships?.[rel.type];
       if (typeMapping && !mappedType) { throw new Error(`EA MDG mapping has no relationship type: ${rel.type}`); }
-      const map = mappedType ? { connectorType: mappedType.baseType, directed: mappedType.directed } : relationshipMap(rel.type);
-      // Every ArchiMate relationship in the graph carries an explicit source->target
-      // orientation. Write an EA Direction unconditionally so the projected VIEW renders
-      // each relationship's arrowhead and the source/target orientation is never lost —
-      // an empty/Unspecified Direction renders Association-mapped connectors as arrowless
-      // lines (Serving/Assignment/Composition/Aggregation) which hides their direction.
-      const direction = 'Source -> Destination';
+      const baseRelation = relationshipMap(rel.type);
+      const map = mappedType
+        ? { connectorType: mappedType.baseType, directed: mappedType.directed, direction: mappedType.direction || baseRelation.direction }
+        : baseRelation;
+      // Directed relationships write an explicit Source -> Destination Direction so the
+      // view renders their arrowhead; Composition/Aggregation keep EA's Unspecified
+      // direction so the MDG compositionKind semantics (diamond at source) drive rendering.
+      const direction = map.direction || 'Source -> Destination';
       const existing = relByGuid.get(guid);
       const intended = {
         Name: safeName(rel.name, alias),

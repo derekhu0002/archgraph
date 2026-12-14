@@ -148,7 +148,7 @@ function buildEaTypeMapping(bundle, ontology, sharedIdentity = null) {
   }
   for (const type of [...(ontology.relationshipTypes || [])].sort()) {
     const base = qea.relationshipMap(type);
-    relationships[type] = { baseType: base.connectorType, directed: base.directed, stereotype: uniqueStereotype(qea.relStereotype(type) || type), label: type };
+    relationships[type] = { baseType: base.connectorType, directed: base.directed, direction: base.direction, stereotype: uniqueStereotype(qea.relStereotype(type) || type), label: type };
   }
   return {
     enabled: true,
@@ -189,9 +189,34 @@ function buildEaStereotypedRelationshipRules(typeMapping, ontology) {
   return rulesBySource;
 }
 
-function stereotypeXml(name, baseType, notes = '', relationshipRules = []) {
+function eaApplyMetadata(kind, type) {
+  const key = alnum(type).toLowerCase();
+  if (kind === 'element') {
+    return { metatype: alnum(type), properties: { _HideUmlLinks: 'True' } };
+  }
+  const properties = { _HideUmlLinks: 'True' };
+  if (key === 'composition') {
+    properties.direction = 'Unspecified';
+    properties.compositionKind = 'Composite at Source';
+  } else if (key === 'aggregation') {
+    properties.direction = 'Unspecified';
+    properties.compositionKind = 'Aggregate at Source';
+  } else if (key === 'association') {
+    properties.direction = 'Unspecified';
+  } else if (key === 'assignment' || key === 'serving' || key === 'access') {
+    properties.direction = 'Source -> Destination';
+  }
+  return { metatype: alnum(type), properties };
+}
+function stereotypeXml(name, baseType, notes = '', relationshipRules = [], applyMetadata = {}) {
   const rules = relationshipRules.length ? `<stereotypedrelationships>${relationshipRules.join('')}</stereotypedrelationships>` : '';
-  return `<Stereotype name="${xml(name)}" notes="${xml(notes)}" cx="0" cy="0" bgcolor="-1" fontcolor="-1" bordercolor="-1" borderwidth="-1" hideicon="0">${rules}<AppliesTo><Apply type="${xml(baseType)}"/></AppliesTo></Stereotype>`;
+  const metatype = applyMetadata.metatype ? ` metatype="${xml(applyMetadata.metatype)}"` : '';
+  const properties = Object.entries(applyMetadata.properties || {})
+    .map(([key, value]) => `<Property name="${xml(key)}" value="${xml(value)}"/>`).join('');
+  const apply = properties
+    ? `<Apply type="${xml(baseType)}">${properties}</Apply>`
+    : `<Apply type="${xml(baseType)}"/>`;
+  return `<Stereotype name="${xml(name)}"${metatype} notes="${xml(notes)}" cx="0" cy="0" bgcolor="-1" fontcolor="-1" bordercolor="-1" borderwidth="-1" hideicon="0">${rules}<AppliesTo>${apply}</AppliesTo></Stereotype>`;
 }
 function toolboxTag(mapping, entry, baseType) {
   return `<Tag name="${xml(mapping.profileName)}::${xml(entry.stereotype)}(UML::${xml(baseType)})" type="" description="" unit="" values="" default="${xml(entry.label)}"/>`;
@@ -202,8 +227,8 @@ function profileSection(documentation, stereotypes) {
 
 function generateMdgTechnology(bundle, ontology, typeMapping = buildEaTypeMapping(bundle, ontology), fingerprint = generationFingerprint(bundle, ontology)) {
   const relationshipRules = buildEaStereotypedRelationshipRules(typeMapping, ontology);
-  const elementStereotypes = Object.entries(typeMapping.elements).map(([type, entry]) => stereotypeXml(entry.stereotype, entry.baseType, `ArchGraph element type: ${type}`, relationshipRules[type] || [])).join('');
-  const relationshipStereotypes = Object.entries(typeMapping.relationships).map(([type, entry]) => stereotypeXml(entry.stereotype, entry.baseType, `ArchGraph relationship type: ${type}`)).join('');
+  const elementStereotypes = Object.entries(typeMapping.elements).map(([type, entry]) => stereotypeXml(entry.stereotype, entry.baseType, `ArchGraph element type: ${type}`, relationshipRules[type] || [], eaApplyMetadata('element', type))).join('');
+  const relationshipStereotypes = Object.entries(typeMapping.relationships).map(([type, entry]) => stereotypeXml(entry.stereotype, entry.baseType, `ArchGraph relationship type: ${type}`, [], eaApplyMetadata('relationship', type))).join('');
   const profileDoc = { id: typeMapping.profileName, name: typeMapping.profileName, version: typeMapping.version, notes: `Generated from ${typeMapping.language}` };
   const mainProfile = profileSection(profileDoc, elementStereotypes + relationshipStereotypes);
   const diagramProfile = profileSection(

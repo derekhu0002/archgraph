@@ -173,9 +173,10 @@ function addRelationship(db, mutation) {
   }
   const mdg=mutation.typeMapping?.relationships?.[r.type];
   if(mutation.typeMapping?.enabled&&!mdg) throw new Error('EA MDG mapping has no relationship type: '+r.type);
-  const mapped=mdg?{connectorType:mdg.baseType}:relationshipMap(r.type), id=guid();
+  const baseRelation=relationshipMap(r.type);
+  const mapped=mdg?{connectorType:mdg.baseType,direction:mdg.direction||baseRelation.direction}:baseRelation, id=guid();
   const result=db.prepare('INSERT INTO t_connector (Name,Direction,Notes,Connector_Type,Stereotype,Start_Object_ID,End_Object_ID,ea_guid) VALUES (?,?,?,?,?,?,?,?)')
-    .run(text(r.name),'Source -> Destination',text(r.description),mapped.connectorType,mdg?.stereotype||canonicalArchimateType(r.type),source.Object_ID,target.Object_ID,id);
+    .run(text(r.name),mapped.direction||'Source -> Destination',text(r.description),mapped.connectorType,mdg?.stereotype||canonicalArchimateType(r.type),source.Object_ID,target.Object_ID,id);
   if(mutation.diagramGuid){
     const d=diagramByGuid(db,mutation.diagramGuid);
     db.prepare('INSERT INTO t_diagramlinks (DiagramID,ConnectorID,Geometry,Style,Hidden,Path) VALUES (?,?,?, ?,0,?)').run(d.Diagram_ID,Number(result.lastInsertRowid),'','','');
