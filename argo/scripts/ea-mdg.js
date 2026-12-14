@@ -159,8 +159,8 @@ function buildEaTypeMapping(bundle, ontology, sharedIdentity = null) {
     version: '1.0',
     diagramType: 'Logical',
     diagramStereotype: 'SchemaView',
-    elementToolbox: `${profileName}_Elements`,
-    relationshipToolbox: `${profileName}_Relationships`,
+    elementToolbox: `${profileName}_Model`,
+    relationshipToolbox: `${profileName}_Model`,
     elements,
     relationships,
   };
@@ -189,7 +189,8 @@ function generateMdgTechnology(bundle, ontology, typeMapping = buildEaTypeMappin
   const relationshipTags = Object.values(typeMapping.relationships).map((entry) => toolboxTag(typeMapping, entry, entry.baseType)).join('');
   const toolboxProfile = (name, tags) => `<UMLProfile profiletype="uml2"><Documentation id="${xml(name)}" name="${xml(name)}" version="${xml(typeMapping.version)}" notes="Generated ArchGraph toolbox"/><Content><Stereotypes><Stereotype name="${xml(name)}" alias="${xml(name)}" notes="ArchGraph ontology types"><AppliesTo><Apply type="ToolboxPage"><Property name="isActive" value=""/></Apply></AppliesTo><TaggedValues>${tags}</TaggedValues></Stereotype></Stereotypes><TaggedValueTypes/><ViewDefinitions/><Metamodel/></Content></UMLProfile>`;
   const name = xml(typeMapping.technologyName);
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<!-- ArchGraph-MDG-Fingerprint: ${fingerprint} -->\n<MDG.Technology version="1.0"><Documentation id="${xml(typeMapping.technologyId)}" name="${name}" version="${xml(typeMapping.version)}" notes="Generated from ontology ${xml(typeMapping.language)}"/><UMLProfiles>${mainProfile}</UMLProfiles><DiagramProfile>${diagramProfile}</DiagramProfile><UIToolboxes>${toolboxProfile(typeMapping.elementToolbox, elementTags)}${toolboxProfile(typeMapping.relationshipToolbox, relationshipTags)}</UIToolboxes></MDG.Technology>\n`;
+  const combinedTags = elementTags + relationshipTags;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<!-- ArchGraph-MDG-Fingerprint: ${fingerprint} -->\n<MDG.Technology version="1.0"><Documentation id="${xml(typeMapping.technologyId)}" name="${name}" version="${xml(typeMapping.version)}" notes="Generated from ontology ${xml(typeMapping.language)}"/><UMLProfiles>${mainProfile}</UMLProfiles><DiagramProfile>${diagramProfile}</DiagramProfile><UIToolboxes>${toolboxProfile(typeMapping.elementToolbox, combinedTags)}</UIToolboxes></MDG.Technology>\n`;
 }
 
 function writeMdgTechnology(workspaceRoot, options = {}) {

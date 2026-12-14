@@ -26,6 +26,10 @@ test('GIVEN the resolved custom schema WHEN generating an EA technology THEN MDG
   assert.match(technology, /^<\?xml version=/);
   assert.match(technology, /<MDG\.Technology version="1\.0">/);
   assert.ok(mapping.technologyId.length <= 12);
+  assert.equal(mapping.elementToolbox, mapping.relationshipToolbox, 'elements and relationships should use one model toolbox page');
+  assert.equal((technology.match(/notes="Generated ArchGraph toolbox"/g) || []).length, 1, 'the MDG should generate one combined toolbox page');
+  assert.ok(technology.includes(`<Tag name="${mapping.profileName}::${mapping.elements.State.stereotype}(UML::${mapping.elements.State.baseType})"`), 'combined toolbox must include element tools');
+  assert.ok(technology.includes(`<Tag name="${mapping.profileName}::${mapping.relationships.Transition.stereotype}(UML::${mapping.relationships.Transition.baseType})"`), 'combined toolbox must include relationship tools');
   for (const type of ontology.elementTypes) {
     const entry = mapping.elements[type];
     assert.ok(entry, `missing element mapping for ${type}`);
