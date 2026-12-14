@@ -173,6 +173,7 @@ function buildEaStereotypedRelationshipRules(typeMapping, ontology) {
   for (const [sourceType, source] of Object.entries(typeMapping.elements)) {
     const rules = [];
     for (const [relationshipType, relationship] of Object.entries(typeMapping.relationships)) {
+      const constraints = [];
       for (const [targetType, target] of Object.entries(typeMapping.elements)) {
         const errors = validateEndpoints(
           { id: 'ea-mdg-relationship', type: relationshipType },
@@ -180,8 +181,11 @@ function buildEaStereotypedRelationshipRules(typeMapping, ontology) {
           { id: 'ea-mdg-target', name: targetType, type: targetType },
         );
         if (!errors.length) {
-          rules.push(`<stereotypedrelationship stereotype="${xml(typeMapping.profileName)}::${xml(relationship.stereotype)}" constraint="${xml(typeMapping.profileName)}::${xml(target.stereotype)}"/>`);
+          constraints.push(`${typeMapping.profileName}::${target.stereotype}`);
         }
+      }
+      if (constraints.length > 0) {
+        rules.push(`<stereotypedrelationship stereotype="${xml(typeMapping.profileName)}::${xml(relationship.stereotype)}" constraint="${xml(constraints.join(';'))}"/>`);
       }
     }
     rulesBySource[sourceType] = rules;

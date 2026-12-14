@@ -31,8 +31,20 @@ test('GIVEN the resolved custom schema WHEN generating an EA technology THEN MDG
   assert.ok(technology.includes(`<Tag name="${mapping.profileName}::${mapping.elements.State.stereotype}(UML::${mapping.elements.State.baseType})"`), 'combined toolbox must include element tools');
   assert.ok(technology.includes(`<Tag name="${mapping.profileName}::${mapping.relationships.Transition.stereotype}(UML::${mapping.relationships.Transition.baseType})"`), 'combined toolbox must include relationship tools');
   const actorRules = technology.match(new RegExp(`<Stereotype name="${mapping.elements['Business Actor'].stereotype}"[^>]*>[\\s\\S]*?<\\/Stereotype>`))?.[0] || '';
-  assert.ok(actorRules.includes(`<stereotypedrelationship stereotype="${mapping.profileName}::${mapping.relationships.Assignment.stereotype}" constraint="${mapping.profileName}::${mapping.elements['Business Role'].stereotype}"/>`), 'EA rules must include schema-allowed Business Actor -> Assignment -> Business Role');
-  assert.ok(!actorRules.includes(`stereotype="${mapping.profileName}::${mapping.relationships.Composition.stereotype}" constraint="${mapping.profileName}::${mapping.elements['Business Role'].stereotype}"`), 'EA rules must omit schema-forbidden Business Actor -> Composition -> Business Role');
+  const qlConstraints = (sourceType, relationshipType) => {
+    const source = mapping.elements[sourceType];
+    const relationship = mapping.relationships[relationshipType];
+    if (!source || !relationship) return [];
+    const block = technology.match(new RegExp(`<Stereotype name="${source.stereotype}"[^>]*>[\\s\\S]*?<\\/Stereotype>`))?.[0] || '';
+    const match = block.match(new RegExp(`<stereotypedrelationship stereotype="${mapping.profileName}::${relationship.stereotype}" constraint="([^"]*)"\\/>`));
+    return match ? match[1].split(';') : [];
+  };
+  assert.ok(qlConstraints('Business Actor', 'Assignment').includes(`${mapping.profileName}::${mapping.elements['Business Role'].stereotype}`), 'EA rules must include schema-allowed Business Actor -> Assignment -> Business Role');
+  assert.ok(!qlConstraints('Business Actor', 'Composition').includes(`${mapping.profileName}::${mapping.elements['Business Role'].stereotype}`), 'EA rules must omit schema-forbidden Business Actor -> Composition -> Business Role');
+  assert.ok(qlConstraints('Business Object', 'Composition').includes(`${mapping.profileName}::${mapping.elements['Business Object'].stereotype}`), 'EA rules must include same-type Business Object -> Composition -> Business Object');
+  assert.ok(qlConstraints('Business Object', 'Aggregation').includes(`${mapping.profileName}::${mapping.elements['Business Object'].stereotype}`), 'EA rules must include same-type Business Object -> Aggregation -> Business Object');
+  const actorRelationshipStereotypes = [...actorRules.matchAll(/<stereotypedrelationship stereotype="([^"]+)"/g)].map((match) => match[1]);
+  assert.equal(new Set(actorRelationshipStereotypes).size, actorRelationshipStereotypes.length, 'each source/relationship must emit one grouped constraint rule, not duplicate entries');
   for (const type of ontology.elementTypes) {
     const entry = mapping.elements[type];
     assert.ok(entry, `missing element mapping for ${type}`);
