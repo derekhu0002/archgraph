@@ -382,3 +382,62 @@ test('GIVEN junction and composition types WHEN projecting to QEA THEN junctions
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('GIVEN custom schema eaRelationshipSemantics WHEN generating MDG and projecting THEN custom containment maps to EA composition/aggregation semantics', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ea-mdg-custom-semantics-'));
+  const workspace = path.join(dir, 'workspace');
+  fs.mkdirSync(path.join(workspace, '.argo'), { recursive: true });
+  fs.cpSync(path.join(ROOT, '.argo', 'schema'), path.join(workspace, '.argo', 'schema'), { recursive: true });
+  try {
+    const configPath = path.join(workspace, '.argo', 'schema', 'schema-bundle.config.json');
+    const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    config.addRelationships = { ...(config.addRelationships || {}), Contains: 'Structural', PartOf: 'Structural' };
+    config.eaRelationshipSemantics = {
+      Contains: { aggregation: 'strong' },
+      PartOf: { aggregation: 'weak' },
+    };
+    fs.writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf8');
+    const { bundle, ontology } = loadSchemaBundleAndOntology(workspace);
+    const mapping = mdg.buildEaTypeMapping(bundle, ontology);
+    assert.equal(mapping.relationships.Contains.sourceIsAggregate, 2);
+    assert.equal(mapping.relationships.Contains.direction, 'Unspecified');
+    assert.equal(mapping.relationships.PartOf.sourceIsAggregate, 1);
+    assert.equal(mapping.relationships.PartOf.direction, 'Unspecified');
+    const technology = mdg.generateMdgTechnology(bundle, ontology);
+    const containsBlock = technology.match(new RegExp(`<Stereotype name="${mapping.relationships.Contains.stereotype}"[^>]*>[\\s\\S]*?<\\/Stereotype>`))?.[0] || '';
+    assert.match(containsBlock, /<Property name="compositionKind" value="Composite at Source"\/>/);
+    assert.match(containsBlock, /<Property name="direction" value="Unspecified"\/>/);
+    const partOfBlock = technology.match(new RegExp(`<Stereotype name="${mapping.relationships.PartOf.stereotype}"[^>]*>[\\s\\S]*?<\\/Stereotype>`))?.[0] || '';
+    assert.match(partOfBlock, /<Property name="compositionKind" value="Aggregate at Source"\/>/);
+    const graph = {
+      name: 'Custom UML containment fixture',
+      elements: [
+        { id: 's1', name: 'Whole State', type: 'State' },
+        { id: 's2', name: 'Part State', type: 'State' },
+      ],
+      relationships: [
+        { id: 'c1', name: 'contains', type: 'Contains', source_id: 's1', target_id: 's2' },
+        { id: 'p1', name: 'part of', type: 'PartOf', source_id: 's1', target_id: 's2' },
+      ],
+      views: [],
+    };
+    const qeaPath = path.join(dir, 'fixture.qea');
+    fs.copyFileSync(path.join(ROOT, 'argo/defaults/EA-model-template.qea'), qeaPath);
+    qea.fullProjection(graph, qeaPath, { typeMapping: mapping });
+    const db = new DatabaseSync(qeaPath, { readOnly: true });
+    const containsConnector = db.prepare('SELECT Connector_Type, Stereotype, Direction, SourceIsAggregate, DestIsAggregate FROM t_connector WHERE ea_guid=?').get(qea.deterministicGuid('rel:c1'));
+    const partOfConnector = db.prepare('SELECT Connector_Type, Stereotype, Direction, SourceIsAggregate, DestIsAggregate FROM t_connector WHERE ea_guid=?').get(qea.deterministicGuid('rel:p1'));
+    db.close();
+    assert.equal(containsConnector.Connector_Type, 'Association');
+    assert.equal(containsConnector.Stereotype, mapping.relationships.Contains.stereotype);
+    assert.equal(containsConnector.Direction, 'Unspecified');
+    assert.equal(containsConnector.SourceIsAggregate, 2);
+    assert.equal(containsConnector.DestIsAggregate, 0);
+    assert.equal(partOfConnector.Stereotype, mapping.relationships.PartOf.stereotype);
+    assert.equal(partOfConnector.Direction, 'Unspecified');
+    assert.equal(partOfConnector.SourceIsAggregate, 1);
+    assert.equal(partOfConnector.DestIsAggregate, 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

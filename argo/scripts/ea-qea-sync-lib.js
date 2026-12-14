@@ -70,20 +70,46 @@ function canonicalArchimateType(type) {
 function relStereotype(type) {
   return alnum(normalizeName(type));
 }
-function relationshipMap(type) {
+function configuredAggregationKind(entry) {
+  if (!entry) return null;
+  const raw = typeof entry === 'string' ? entry : (entry.aggregation ?? entry.aggregationKind ?? entry.kind);
+  const key = alnum(normalizeName(raw)).toLowerCase();
+  if (key === 'strong' || key === 'composition' || key === 'composite' || key === 'compositeatsource') return 'strong';
+  if (key === 'weak' || key === 'aggregation' || key === 'aggregate' || key === 'aggregateatsource') return 'weak';
+  return null;
+}
+
+function resolveRelationshipSemantics(type, eaRelationshipSemantics = null) {
+  const norm = alnum(normalizeName(type));
+  if (eaRelationshipSemantics && typeof eaRelationshipSemantics === 'object') {
+    const targetKey = norm.toLowerCase();
+    for (const [entryKey, entryValue] of Object.entries(eaRelationshipSemantics)) {
+      if (alnum(normalizeName(entryKey)).toLowerCase() !== targetKey) continue;
+      return configuredAggregationKind(entryValue);
+    }
+  }
+  if (norm === 'Composition') return 'strong';
+  if (norm === 'Aggregation') return 'weak';
+  return null;
+}
+
+function relationshipMap(type, eaRelationshipSemantics = null) {
   const norm = alnum(normalizeName(type));
   const meta = { connectorType: 'Association', directed: false, direction: 'Source -> Destination', sourceIsAggregate: 0 };
+  const aggregation = resolveRelationshipSemantics(type, eaRelationshipSemantics);
+  if (aggregation === 'strong') {
+    meta.connectorType = 'Association';
+    meta.direction = 'Unspecified';
+    meta.sourceIsAggregate = 2;
+    return meta;
+  }
+  if (aggregation === 'weak') {
+    meta.connectorType = 'Association';
+    meta.direction = 'Unspecified';
+    meta.sourceIsAggregate = 1;
+    return meta;
+  }
   switch (norm) {
-    case 'Composition':
-      meta.connectorType = 'Association';
-      meta.direction = 'Unspecified';
-      meta.sourceIsAggregate = 2;
-      break;
-    case 'Aggregation':
-      meta.connectorType = 'Association';
-      meta.direction = 'Unspecified';
-      meta.sourceIsAggregate = 1;
-      break;
     case 'Specialization':
       meta.connectorType = 'Generalization';
       meta.directed = true;
@@ -1020,6 +1046,7 @@ module.exports = {
   elementStereotype,
   relStereotype,
   relationshipMap,
+  resolveRelationshipSemantics,
   canonicalArchimateType,
   syncGraphToQea,
   exportQeaToGraph,

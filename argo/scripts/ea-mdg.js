@@ -24,12 +24,16 @@ function stableJson(value) { return JSON.stringify(stableValue(value)); }
 function sha256(value) { return crypto.createHash('sha256').update(value).digest('hex'); }
 
 function ontologyFingerprint(bundle, ontology) {
-  return sha256(stableJson({
+  const payload = {
     language: ontology.language || '',
     elementTypes: [...(ontology.elementTypes || [])].sort(),
     relationshipTypes: [...(ontology.relationshipTypes || [])].sort(),
     eaMapping: { enabled: true },
-  }));
+  };
+  if (bundle.config?.eaRelationshipSemantics && Object.keys(bundle.config.eaRelationshipSemantics).length > 0) {
+    payload.eaRelationshipSemantics = bundle.config.eaRelationshipSemantics;
+  }
+  return sha256(stableJson(payload));
 }
 
 function generationFingerprint(bundle, ontology, fingerprint = ontologyFingerprint(bundle, ontology)) {
@@ -147,7 +151,7 @@ function buildEaTypeMapping(bundle, ontology, sharedIdentity = null) {
     elements[type] = { baseType: qea.elementObjectType(type), stereotype: uniqueStereotype(legacyName), label: type };
   }
   for (const type of [...(ontology.relationshipTypes || [])].sort()) {
-    const base = qea.relationshipMap(type);
+    const base = qea.relationshipMap(type, bundle.config?.eaRelationshipSemantics);
     relationships[type] = { baseType: base.connectorType, directed: base.directed, direction: base.direction, sourceIsAggregate: base.sourceIsAggregate || 0, stereotype: uniqueStereotype(qea.relStereotype(type) || type), label: type };
   }
   return {
@@ -193,16 +197,17 @@ function buildEaStereotypedRelationshipRules(typeMapping, ontology) {
   return rulesBySource;
 }
 
-function eaApplyMetadata(kind, type) {
+function eaApplyMetadata(kind, type, eaRelationshipSemantics = null) {
   const key = alnum(type).toLowerCase();
   if (kind === 'element') {
     return { metatype: alnum(type), properties: { _HideUmlLinks: 'True' } };
   }
   const properties = { _HideUmlLinks: 'True' };
-  if (key === 'composition') {
+  const aggregation = qea.resolveRelationshipSemantics(type, eaRelationshipSemantics);
+  if (aggregation === 'strong') {
     properties.direction = 'Unspecified';
     properties.compositionKind = 'Composite at Source';
-  } else if (key === 'aggregation') {
+  } else if (aggregation === 'weak') {
     properties.direction = 'Unspecified';
     properties.compositionKind = 'Aggregate at Source';
   } else if (key === 'association') {
@@ -232,7 +237,7 @@ function profileSection(documentation, stereotypes) {
 function generateMdgTechnology(bundle, ontology, typeMapping = buildEaTypeMapping(bundle, ontology), fingerprint = generationFingerprint(bundle, ontology)) {
   const relationshipRules = buildEaStereotypedRelationshipRules(typeMapping, ontology);
   const elementStereotypes = Object.entries(typeMapping.elements).map(([type, entry]) => stereotypeXml(entry.stereotype, entry.baseType, `ArchGraph element type: ${type}`, relationshipRules[type] || [], eaApplyMetadata('element', type))).join('');
-  const relationshipStereotypes = Object.entries(typeMapping.relationships).map(([type, entry]) => stereotypeXml(entry.stereotype, entry.baseType, `ArchGraph relationship type: ${type}`, [], eaApplyMetadata('relationship', type))).join('');
+  const relationshipStereotypes = Object.entries(typeMapping.relationships).map(([type, entry]) => stereotypeXml(entry.stereotype, entry.baseType, `ArchGraph relationship type: ${type}`, [], eaApplyMetadata('relationship', type, bundle.config?.eaRelationshipSemantics))).join('');
   const profileDoc = { id: typeMapping.profileName, name: typeMapping.profileName, version: typeMapping.version, notes: `Generated from ${typeMapping.language}` };
   const mainProfile = profileSection(profileDoc, elementStereotypes + relationshipStereotypes);
   const diagramProfile = profileSection(
