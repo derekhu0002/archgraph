@@ -4,7 +4,7 @@
 // identities and model concepts (package, element, relationship, diagram).
 const { DatabaseSync } = require('node:sqlite');
 const crypto = require('node:crypto');
-const { elementObjectType, canonicalArchimateType, relationshipMap } = require('./ea-qea-sync-lib.js');
+const { elementObjectType, canonicalArchimateType, relationshipMap, deterministicGuid } = require('./ea-qea-sync-lib.js');
 
 const text = value => String(value === undefined || value === null ? '' : value);
 const guid = () => '{' + crypto.randomUUID().toUpperCase() + '}';
@@ -57,6 +57,12 @@ function modelAttributes(db, objectId) {
 }
 function isCanonicalElement(db, id) { return objectTags(db, id).some(t => t.name === 'schema_id'); }
 function isCanonicalRelationship(db, id) { return connectorTags(db, id).some(t => t.name === 'schema_id'); }
+function isCanonicalDiagram(db, row) {
+  if(/(?:^|;|\s)schema_view_id=[^;]+/i.test(text(row.StyleEx))) return true;
+  const hasMeta=db.prepare("SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='kg_sync_meta'").get();
+  if(!hasMeta) return false;
+  return db.prepare("SELECT key FROM kg_sync_meta WHERE kind='view'").all().some(view=>deterministicGuid('diag:'+view.key)===row.ea_guid);
+}
 function canonicalType(mapping, kind, stereotype, fallback) {
   const entries=mapping?.[kind]||{};
   return Object.entries(entries).find(([,entry])=>String(entry.stereotype).toLowerCase()===String(stereotype||'').toLowerCase())?.[0]||stereotype||fallback;
@@ -85,7 +91,7 @@ function diagramSemantic(db, row, mapping) {
     .map(r => ({ ...objectSemantic(db, r,mapping), geometry: { left:r.left,top:r.top,right:r.right,bottom:r.bottom } }));
   const relationships = db.prepare('SELECT c.* FROM t_diagramlinks dl JOIN t_connector c ON c.Connector_ID=dl.ConnectorID WHERE dl.DiagramID=? ORDER BY c.Name').all(row.Diagram_ID).map(r=>relationshipSemantic(db,r,mapping));
   return { ea_guid: row.ea_guid, name: row.Name, type: row.Diagram_Type, description: row.Notes || '',
-    packageGuid: pkg?.ea_guid || null, provenance: /schema_view_id=/.test(row.StyleEx || '') ? 'canonical-projection' : 'qea-working-model', elements: objects, relationships };
+    packageGuid: pkg?.ea_guid || null, provenance: isCanonicalDiagram(db,row) ? 'canonical-projection' : 'qea-working-model', elements: objects, relationships };
 }
 
 function readModel(file, request = {}, options = {}) {
@@ -219,6 +225,28 @@ function addDiagram(db, mutation) {
   const result=db.prepare('INSERT INTO t_diagram (Package_ID,Diagram_Type,Name,Notes,ea_guid) VALUES (?,?,?,?,?)').run(pkg.Package_ID,text(d.type)||'Logical',text(d.name),text(d.description),id);
   return {diagram:{ea_guid:id,name:text(d.name),type:text(d.type)||'Logical',description:text(d.description),packageGuid:pkg.ea_guid,provenance:'qea-working-model',elements:[],relationships:[]}};
 }
+function updateDiagram(db, mutation) {
+  const row=diagramByGuid(db,mutation.guid);
+  if(isCanonicalDiagram(db,row)) throw new Error('canonical-owned QEA object is read-only through this interface; update the canonical graph with ARGO and let projection refresh QEA');
+  const allowed={name:'Name',description:'Notes',type:'Diagram_Type'};const set=[],args=[];
+  for(const [key,column] of Object.entries(allowed)) if(Object.hasOwn(mutation.patch||{},key)){
+    if(key==='name'||key==='description') assertLosslessText(row[column],mutation.patch[key],mutation,'diagram.'+key);
+    set.push(column+'=?');args.push(text(mutation.patch[key]));
+  }
+  if(!set.length) throw new Error('updateDiagram patch must include name, description, or type');
+  db.prepare('UPDATE t_diagram SET '+set.join(',')+' WHERE Diagram_ID=?').run(...args,row.Diagram_ID);
+  return {diagram:diagramSemantic(db,diagramByGuid(db,mutation.guid),mutation.typeMapping)};
+}
+function removeDiagram(db, mutation) {
+  const row=diagramByGuid(db,mutation.guid);
+  if(isCanonicalDiagram(db,row)) throw new Error('canonical-owned QEA object is read-only through this interface; update the canonical graph with ARGO and let projection refresh QEA');
+  assertDeleteAcknowledged(mutation,'diagram');
+  const deleted=diagramSemantic(db,row,mutation.typeMapping);
+  db.prepare('DELETE FROM t_diagramlinks WHERE DiagramID=?').run(row.Diagram_ID);
+  db.prepare('DELETE FROM t_diagramobjects WHERE Diagram_ID=?').run(row.Diagram_ID);
+  db.prepare('DELETE FROM t_diagram WHERE Diagram_ID=?').run(row.Diagram_ID);
+  return {deleted};
+}
 function applyMutations(file, mutations, options = {}) {
   if(!Array.isArray(mutations)||!mutations.length) throw new Error('mutations must be a non-empty array');
   return withDb(file,db=>{
@@ -234,6 +262,8 @@ function applyMutations(file, mutations, options = {}) {
         case 'removeRelationship': result=removeRelationship(db,mutation); break;
         case 'removeElement': result=removeElement(db,mutation); break;
         case 'addDiagram': result=addDiagram(db,mutation); break;
+        case 'updateDiagram': result=updateDiagram(db,mutation); break;
+        case 'removeDiagram': result=removeDiagram(db,mutation); break;
         default: throw new Error('unsupported semantic QEA mutation: '+mutation.type);
       }
       results.push({type:mutation.type,...result});

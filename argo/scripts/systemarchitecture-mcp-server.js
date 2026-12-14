@@ -448,13 +448,13 @@ const TOOLS = [
   },
   {
     name: 'qea_apply_mutations',
-    description: 'Apply semantic changes to the saved QEA working model. Supported mutations: addElement (packageGuid + element), updateElement (guid + patch name/description/status/alias), removeElement (guid + acknowledgeLoss; refuses elements that still have relationships), addRelationship (relationship name/type/sourceGuid/targetGuid), updateRelationship (guid + patch name/description), removeRelationship (guid + acknowledgeLoss), and addDiagram (packageGuid + diagram). Deletions return the removed semantic object snapshot. Canonical-projection objects are read-only and must be changed through ARGO canonical graph mutations. Writes are transactional; dryRun previews then rolls back. The caller never supplies SQL.',
+    description: 'Apply semantic changes to the saved QEA working model. Supports add/update/remove for elements and relationships plus add/update/remove for diagrams (EA views). Element deletion refuses while relationships remain. Every removal requires acknowledgeLoss and returns a semantic snapshot. Canonical-projection objects are read-only and must be changed through ARGO canonical graph mutations. Writes are transactional; dryRun previews then rolls back. The caller never supplies SQL.',
     inputSchema: {
       type: 'object', required: ['mutations'],
       properties: {
         dryRun: { type: 'boolean', description: 'Run the semantic mutations in a transaction and roll them back; default false.' },
         mutations: { type: 'array', minItems: 1, items: { type: 'object', required: ['type'], properties: {
-          type: { type: 'string', enum: ['addElement','updateElement','removeElement','addRelationship','updateRelationship','removeRelationship','addDiagram'] },
+          type: { type: 'string', enum: ['addElement','updateElement','removeElement','addRelationship','updateRelationship','removeRelationship','addDiagram','updateDiagram','removeDiagram'] },
           packageGuid: { type: 'string' }, guid: { type: 'string' }, patch: { type: 'object' }, diagramGuid: { type: 'string' },
           acknowledgeLoss: { type:'boolean', description:'Confirm after reviewing an intentional shortening of existing names or descriptions.' },
           lossJustification: { type:'string', description:'Required when an intentional shortening removes most of a long value.' },

@@ -67,6 +67,14 @@ test('AT-2791-21: semantic QEA MCP reads and writes by EA GUID without exposing 
     const removedElement=await callTool('qea_apply_mutations',{workspaceRoot:dir,mutations:[{type:'removeElement',guid:secondGuid,acknowledgeLoss:true}]});
     assert.equal(removedElement.results[0].deleted.name,'Draft consumer');
     await assert.rejects(()=>callTool('qea_read_model',{workspaceRoot:dir,kind:'element',guid:secondGuid}),/element not found/);
+    await callTool('qea_apply_mutations',{workspaceRoot:dir,mutations:[{type:'updateDiagram',guid:diagramGuid,patch:{name:'Reviewed agent view',description:'reviewed layout'}}]});
+    const updatedDiagram=(await callTool('qea_read_model',{workspaceRoot:dir,kind:'diagram',guid:diagramGuid})).diagram;
+    assert.equal(updatedDiagram.name,'Reviewed agent view');
+    assert.equal(updatedDiagram.description,'reviewed layout');
+    await assert.rejects(()=>callTool('qea_apply_mutations',{workspaceRoot:dir,mutations:[{type:'removeDiagram',guid:diagramGuid}]}),/acknowledgeLoss/);
+    const removedDiagram=await callTool('qea_apply_mutations',{workspaceRoot:dir,mutations:[{type:'removeDiagram',guid:diagramGuid,acknowledgeLoss:true}]});
+    assert.equal(removedDiagram.results[0].deleted.name,'Reviewed agent view');
+    await assert.rejects(()=>callTool('qea_read_model',{workspaceRoot:dir,kind:'diagram',guid:diagramGuid}),/diagram not found/);
 
     // THEN an unanchored EA object changes in place, while canonical-owned objects stay protected
     const projected = qea.applyMutations(file, [{
@@ -79,6 +87,11 @@ test('AT-2791-21: semantic QEA MCP reads and writes by EA GUID without exposing 
     protectDb.close();
     assert.throws(() => qea.applyMutations(file, [{ type: 'updateElement', guid: projected.ea_guid, patch: { name: 'unsafe' } }]), /canonical-owned/);
     assert.throws(() => qea.applyMutations(file, [{ type: 'removeElement', guid: projected.ea_guid, acknowledgeLoss:true }]), /canonical-owned/);
+    const canonicalDiagram=qea.applyMutations(file,[{type:'addDiagram',packageGuid:pkg.ea_guid,diagram:{name:'Canonical view'}}]).results[0].diagram;
+    const viewDb=new DatabaseSync(file);
+    viewDb.prepare('UPDATE t_diagram SET StyleEx=? WHERE ea_guid=?').run('schema_view_id=canonical-view-1;',canonicalDiagram.ea_guid);
+    viewDb.close();
+    assert.throws(() => qea.applyMutations(file,[{type:'removeDiagram',guid:canonicalDiagram.ea_guid,acknowledgeLoss:true}]),/canonical-owned/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
