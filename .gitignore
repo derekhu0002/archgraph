@@ -23,3 +23,5 @@ results/navigation-agent-raw/
 results/
 **/.argo/temp/
 .paperclip-runtime
+**/.argo/ea/.archgraph-mdg-registry.json
+**/.argo/ea/*.manifest.json
