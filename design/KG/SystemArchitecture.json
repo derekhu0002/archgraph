@@ -6641,7 +6641,7 @@
           "type": "Acceptance Test",
           "Input": "tests/qea-semantic-mcp.test.js",
           "acceptanceCriteria": "tests/qea-semantic-mcp.test.js",
-          "description": "GIVEN an isolated QEA model with packages, objects, relationships and diagrams; WHEN an agent calls semantic QEA read/write MCP tools; THEN it reads them by EA GUID including structured t_attribute values, applies scoped semantic changes, preserves unspecified fields and diagram geometry, rejects canonical-anchored mutations, and never accepts caller-supplied SQL."
+          "description": "GIVEN an isolated QEA model with packages, objects, relationships and diagrams; WHEN an agent calls semantic QEA read/write MCP tools; THEN it reads by EA GUID including t_attribute values, adds/updates/removes working-model elements and relationships with explicit loss acknowledgement and deletion snapshots, preserves diagram geometry, rejects canonical-anchored mutations and dangling-element deletion, and never accepts caller-supplied SQL."
         }
       ],
       "type": "Work Package"

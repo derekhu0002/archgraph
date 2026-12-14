@@ -115,6 +115,9 @@ function ensureDraftTarget(db, kind, row) {
   const canonical = kind === 'element' ? isCanonicalElement(db,row.Object_ID) : isCanonicalRelationship(db,row.Connector_ID);
   if (canonical) throw new Error('canonical-owned QEA object is read-only through this interface; update the canonical graph with ARGO and let projection refresh QEA');
 }
+function assertDeleteAcknowledged(mutation, entity) {
+  if(mutation.acknowledgeLoss!==true) throw new Error(`${entity} removal is destructive; set acknowledgeLoss=true after reviewing the object`);
+}
 function assertLosslessText(previous, next, mutation, field) {
   const before=text(previous), after=text(next);
   if(after.length>=before.length) return;
@@ -184,6 +187,31 @@ function updateRelationship(db, mutation) {
   db.prepare('UPDATE t_connector SET '+set.join(',')+' WHERE Connector_ID=?').run(...args,row.Connector_ID);
   return {relationship:relationshipSemantic(db,relationshipByGuid(db,mutation.guid),mutation.typeMapping)};
 }
+function removeRelationship(db, mutation) {
+  const row=relationshipByGuid(db,mutation.guid);
+  ensureDraftTarget(db,'relationship',row);
+  assertDeleteAcknowledged(mutation,'relationship');
+  const deleted=relationshipSemantic(db,row,mutation.typeMapping);
+  db.prepare('DELETE FROM t_diagramlinks WHERE ConnectorID=?').run(row.Connector_ID);
+  db.prepare('DELETE FROM t_connectorconstraint WHERE ConnectorID=?').run(row.Connector_ID);
+  db.prepare('DELETE FROM t_connectortag WHERE ElementID=?').run(row.Connector_ID);
+  db.prepare('DELETE FROM t_connector WHERE Connector_ID=?').run(row.Connector_ID);
+  return {deleted};
+}
+function removeElement(db, mutation) {
+  const row=objectByGuid(db,mutation.guid);
+  ensureDraftTarget(db,'element',row);
+  assertDeleteAcknowledged(mutation,'element');
+  const connected=db.prepare('SELECT COUNT(*) AS count FROM t_connector WHERE Start_Object_ID=? OR End_Object_ID=?').get(row.Object_ID,row.Object_ID).count;
+  if(Number(connected)>0) throw new Error('element still has relationships; remove those relationships first');
+  const deleted=objectSemantic(db,row,mutation.typeMapping);
+  db.prepare('DELETE FROM t_diagramobjects WHERE Object_ID=?').run(row.Object_ID);
+  db.prepare('DELETE FROM t_attribute WHERE Object_ID=?').run(row.Object_ID);
+  db.prepare('DELETE FROM t_objecttests WHERE Object_ID=?').run(row.Object_ID);
+  db.prepare('DELETE FROM t_objectproperties WHERE Object_ID=?').run(row.Object_ID);
+  db.prepare('DELETE FROM t_object WHERE Object_ID=?').run(row.Object_ID);
+  return {deleted};
+}
 function addDiagram(db, mutation) {
   const pkg=packageByGuid(db,mutation.packageGuid), d=mutation.diagram||{};
   if(!text(d.name)) throw new Error('addDiagram requires diagram.name');
@@ -203,6 +231,8 @@ function applyMutations(file, mutations, options = {}) {
         case 'updateElement': result=updateElement(db,mutation); break;
         case 'addRelationship': result=addRelationship(db,mutation); break;
         case 'updateRelationship': result=updateRelationship(db,mutation); break;
+        case 'removeRelationship': result=removeRelationship(db,mutation); break;
+        case 'removeElement': result=removeElement(db,mutation); break;
         case 'addDiagram': result=addDiagram(db,mutation); break;
         default: throw new Error('unsupported semantic QEA mutation: '+mutation.type);
       }

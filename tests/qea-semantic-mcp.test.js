@@ -57,6 +57,16 @@ test('AT-2791-21: semantic QEA MCP reads and writes by EA GUID without exposing 
     assert.equal(diagram.elements.find(e=>e.ea_guid===secondGuid).geometry.left,120);
     assert.deepEqual(diagram.elements.find(e=>e.ea_guid===secondGuid).attributes[0],{ea_guid:'{TEST-ATTRIBUTE-GUID}',name:'owner',type:'String',value:'operations',description:'responsible team',scope:'Public',lowerBound:'',upperBound:'',static:false,collection:false,ordered:false});
     assert.equal(diagram.relationships.length,1);
+    const relationshipGuid=diagram.relationships[0].ea_guid;
+    await assert.rejects(()=>callTool('qea_apply_mutations',{workspaceRoot:dir,mutations:[{type:'removeElement',guid:secondGuid,acknowledgeLoss:true}]}),/still has relationships/);
+    await assert.rejects(()=>callTool('qea_apply_mutations',{workspaceRoot:dir,mutations:[{type:'removeRelationship',guid:relationshipGuid}]}),/acknowledgeLoss/);
+    const removedRelationship=await callTool('qea_apply_mutations',{workspaceRoot:dir,mutations:[{type:'removeRelationship',guid:relationshipGuid,acknowledgeLoss:true}]});
+    assert.equal(removedRelationship.results[0].deleted.name,'uses');
+    await assert.rejects(()=>callTool('qea_read_model',{workspaceRoot:dir,kind:'relationship',guid:relationshipGuid}),/relationship not found/);
+    await assert.rejects(()=>callTool('qea_apply_mutations',{workspaceRoot:dir,mutations:[{type:'removeElement',guid:secondGuid}]}),/acknowledgeLoss/);
+    const removedElement=await callTool('qea_apply_mutations',{workspaceRoot:dir,mutations:[{type:'removeElement',guid:secondGuid,acknowledgeLoss:true}]});
+    assert.equal(removedElement.results[0].deleted.name,'Draft consumer');
+    await assert.rejects(()=>callTool('qea_read_model',{workspaceRoot:dir,kind:'element',guid:secondGuid}),/element not found/);
 
     // THEN an unanchored EA object changes in place, while canonical-owned objects stay protected
     const projected = qea.applyMutations(file, [{
@@ -68,6 +78,7 @@ test('AT-2791-21: semantic QEA MCP reads and writes by EA GUID without exposing 
     protectDb.prepare("INSERT INTO t_objectproperties (Object_ID, Property, Value, Notes) VALUES (?, 'schema_id', 'kg-id-1', '')").run(objectId);
     protectDb.close();
     assert.throws(() => qea.applyMutations(file, [{ type: 'updateElement', guid: projected.ea_guid, patch: { name: 'unsafe' } }]), /canonical-owned/);
+    assert.throws(() => qea.applyMutations(file, [{ type: 'removeElement', guid: projected.ea_guid, acknowledgeLoss:true }]), /canonical-owned/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
