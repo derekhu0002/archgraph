@@ -72,12 +72,17 @@ function relStereotype(type) {
 }
 function relationshipMap(type) {
   const norm = alnum(normalizeName(type));
-  const meta = { connectorType: 'Association', directed: false, direction: 'Source -> Destination' };
+  const meta = { connectorType: 'Association', directed: false, direction: 'Source -> Destination', sourceIsAggregate: 0 };
   switch (norm) {
     case 'Composition':
+      meta.connectorType = 'Association';
+      meta.direction = 'Unspecified';
+      meta.sourceIsAggregate = 2;
+      break;
     case 'Aggregation':
       meta.connectorType = 'Association';
       meta.direction = 'Unspecified';
+      meta.sourceIsAggregate = 1;
       break;
     case 'Specialization':
       meta.connectorType = 'Generalization';
@@ -464,7 +469,7 @@ function syncGraphToQea(graph, qeaPath, opts) {
     for (const ex of existingElems) { if (ex.Alias) { elemIdByAliasAll.set(String(ex.Alias), Number(ex.Object_ID)); } }
     if (!o.dryRun) { for (const [a, id] of aliasToId) { elemIdByAliasAll.set(a, id); } }
     const relByGuid = new Map();
-    const existingRels = db.prepare('SELECT Connector_ID, ea_guid, Name, Connector_Type, Stereotype, Notes, Direction, Start_Object_ID, End_Object_ID FROM t_connector').all();
+    const existingRels = db.prepare('SELECT Connector_ID, ea_guid, Name, Connector_Type, Stereotype, Notes, Direction, Start_Object_ID, End_Object_ID, SourceIsAggregate, DestIsAggregate FROM t_connector').all();
     for (const r of existingRels) { if (r.ea_guid) { relByGuid.set(String(r.ea_guid), r); } }
     const newRels = [];
     const relAliasToId = new Map();
@@ -479,11 +484,12 @@ function syncGraphToQea(graph, qeaPath, opts) {
       if (typeMapping && !mappedType) { throw new Error(`EA MDG mapping has no relationship type: ${rel.type}`); }
       const baseRelation = relationshipMap(rel.type);
       const map = mappedType
-        ? { connectorType: mappedType.baseType, directed: mappedType.directed, direction: mappedType.direction || baseRelation.direction }
+        ? { connectorType: mappedType.baseType, directed: mappedType.directed, direction: mappedType.direction || baseRelation.direction, sourceIsAggregate: mappedType.sourceIsAggregate ?? baseRelation.sourceIsAggregate }
         : baseRelation;
       // Directed relationships write an explicit Source -> Destination Direction so the
       // view renders their arrowhead; Composition/Aggregation keep EA's Unspecified
-      // direction so the MDG compositionKind semantics (diamond at source) drive rendering.
+      // direction plus SourceIsAggregate (2=composition, 1=aggregation) so EA renders the
+      // diamond at the whole end and applies nested composition semantics.
       const direction = map.direction || 'Source -> Destination';
       const existing = relByGuid.get(guid);
       const intended = {
@@ -494,15 +500,19 @@ function syncGraphToQea(graph, qeaPath, opts) {
         Direction: direction,
         Start_Object_ID: Number(start),
         End_Object_ID: Number(end),
+        SourceIsAggregate: Number(map.sourceIsAggregate || 0),
+        DestIsAggregate: 0,
       };
       if (existing) {
         relAliasToId.set(alias, Number(existing.Connector_ID));
         const changed = intended.Name !== (existing.Name || '') || (intended.Connector_Type || '') !== (existing.Connector_Type || '') ||
           (intended.Stereotype || '') !== (existing.Stereotype || '') || intended.Notes !== (existing.Notes || '') ||
           intended.Direction !== (existing.Direction || '') || Number(intended.Start_Object_ID) !== Number(existing.Start_Object_ID || 0) ||
-          Number(intended.End_Object_ID) !== Number(existing.End_Object_ID || 0);
+          Number(intended.End_Object_ID) !== Number(existing.End_Object_ID || 0) ||
+          Number(intended.SourceIsAggregate) !== Number(existing.SourceIsAggregate || 0) ||
+          Number(intended.DestIsAggregate) !== Number(existing.DestIsAggregate || 0);
         if (changed && !o.dryRun) {
-          updateRow(db, 't_connector', ['Name', 'Connector_Type', 'Stereotype', 'Notes', 'Direction', 'Start_Object_ID', 'End_Object_ID'], 'Connector_ID', Number(existing.Connector_ID), intended);
+          updateRow(db, 't_connector', ['Name', 'Connector_Type', 'Stereotype', 'Notes', 'Direction', 'Start_Object_ID', 'End_Object_ID', 'SourceIsAggregate', 'DestIsAggregate'], 'Connector_ID', Number(existing.Connector_ID), intended);
         }
         stats[changed ? 'updated' : 'skipped'].relationships++;
       } else {
@@ -512,7 +522,7 @@ function syncGraphToQea(graph, qeaPath, opts) {
     }
     if (!o.dryRun) {
       if (newRels.length > 0) {
-        insertMany(db, 't_connector', ['Name', 'Connector_Type', 'Stereotype', 'Notes', 'Direction', 'Start_Object_ID', 'End_Object_ID', 'ea_guid'], newRels);
+        insertMany(db, 't_connector', ['Name', 'Connector_Type', 'Stereotype', 'Notes', 'Direction', 'Start_Object_ID', 'End_Object_ID', 'SourceIsAggregate', 'DestIsAggregate', 'ea_guid'], newRels);
       }
       for (let i = 0; i < newRels.length; i += 200) {
         const part = newRels.slice(i, i + 200);

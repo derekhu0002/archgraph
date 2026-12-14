@@ -232,3 +232,32 @@ test('AT-2791-21: diagram membership mutations place/remove existing elements an
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('AT-2791-21: working-model Composition and Aggregation set EA aggregate flags', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qea-aggregate-flags-'));
+  const file = path.join(dir, 'isolated.qea');
+  fs.copyFileSync(TEMPLATE, file);
+  try {
+    const dbPkg = new DatabaseSync(file);
+    const pkg = dbPkg.prepare('SELECT ea_guid FROM t_package WHERE Parent_ID=0 ORDER BY Package_ID LIMIT 1').get();
+    dbPkg.close();
+    const whole = await callTool('qea_apply_mutations', { workspaceRoot: dir, mutations: [{ type: 'addElement', packageGuid: pkg.ea_guid, element: { name: 'Whole Draft', type: 'Business Object' } }] });
+    const part = await callTool('qea_apply_mutations', { workspaceRoot: dir, mutations: [{ type: 'addElement', packageGuid: pkg.ea_guid, element: { name: 'Part Draft', type: 'Business Object' } }] });
+    const wholeGuid = whole.results[0].element.ea_guid;
+    const partGuid = part.results[0].element.ea_guid;
+    const composition = await callTool('qea_apply_mutations', { workspaceRoot: dir, mutations: [{ type: 'addRelationship', relationship: { name: 'composition draft', type: 'Composition', sourceGuid: wholeGuid, targetGuid: partGuid } }] });
+    const aggregation = await callTool('qea_apply_mutations', { workspaceRoot: dir, mutations: [{ type: 'addRelationship', relationship: { name: 'aggregation draft', type: 'Aggregation', sourceGuid: wholeGuid, targetGuid: partGuid } }] });
+    const db = new DatabaseSync(file, { readOnly: true });
+    const compRow = db.prepare('SELECT Direction, SourceIsAggregate, DestIsAggregate FROM t_connector WHERE ea_guid=?').get(composition.results[0].relationship.ea_guid);
+    const aggRow = db.prepare('SELECT Direction, SourceIsAggregate, DestIsAggregate FROM t_connector WHERE ea_guid=?').get(aggregation.results[0].relationship.ea_guid);
+    db.close();
+    assert.equal(compRow.Direction, 'Unspecified');
+    assert.equal(compRow.SourceIsAggregate, 2);
+    assert.equal(compRow.DestIsAggregate, 0);
+    assert.equal(aggRow.Direction, 'Unspecified');
+    assert.equal(aggRow.SourceIsAggregate, 1);
+    assert.equal(aggRow.DestIsAggregate, 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

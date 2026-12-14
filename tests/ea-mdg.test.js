@@ -350,6 +350,7 @@ test('GIVEN junction and composition types WHEN projecting to QEA THEN junctions
     relationships: [
       { id: 'r1', name: 'composition part', type: 'Composition', source_id: 'j1', target_id: 'j2' },
       { id: 'r2', name: 'serving link', type: 'Serving', source_id: 'j1', target_id: 'j2' },
+      { id: 'r3', name: 'aggregation part', type: 'Aggregation', source_id: 'j1', target_id: 'j2' },
     ],
     views: [],
   };
@@ -360,15 +361,23 @@ test('GIVEN junction and composition types WHEN projecting to QEA THEN junctions
     qea.fullProjection(graph, qeaPath, { typeMapping: mapping });
     const db = new DatabaseSync(qeaPath, { readOnly: true });
     const objects = db.prepare("SELECT Alias, Object_Type, Stereotype FROM t_object WHERE Alias IN ('j1','j2') ORDER BY Alias").all();
-    const comp = db.prepare('SELECT Stereotype, Connector_Type, Direction FROM t_connector WHERE ea_guid=?').get(qea.deterministicGuid('rel:r1'));
-    const serv = db.prepare('SELECT Direction FROM t_connector WHERE ea_guid=?').get(qea.deterministicGuid('rel:r2'));
+    const comp = db.prepare('SELECT Stereotype, Connector_Type, Direction, SourceIsAggregate, DestIsAggregate FROM t_connector WHERE ea_guid=?').get(qea.deterministicGuid('rel:r1'));
+    const serv = db.prepare('SELECT Direction, SourceIsAggregate FROM t_connector WHERE ea_guid=?').get(qea.deterministicGuid('rel:r2'));
+    const agg = db.prepare('SELECT Stereotype, Connector_Type, Direction, SourceIsAggregate, DestIsAggregate FROM t_connector WHERE ea_guid=?').get(qea.deterministicGuid('rel:r3'));
     db.close();
     assert.deepEqual(objects.map(o => o.Object_Type), ['Decision', 'Decision']);
     assert.deepEqual(objects.map(o => o.Stereotype), [mapping.elements['And Junction'].stereotype, mapping.elements['Or Junction'].stereotype]);
     assert.equal(comp.Stereotype, mapping.relationships.Composition.stereotype);
     assert.equal(comp.Connector_Type, 'Association');
     assert.equal(comp.Direction, 'Unspecified');
+    assert.equal(comp.SourceIsAggregate, 2);
+    assert.equal(comp.DestIsAggregate, 0);
     assert.equal(serv.Direction, 'Source -> Destination');
+    assert.equal(serv.SourceIsAggregate, 0);
+    assert.equal(agg.Stereotype, mapping.relationships.Aggregation.stereotype);
+    assert.equal(agg.Direction, 'Unspecified');
+    assert.equal(agg.SourceIsAggregate, 1);
+    assert.equal(agg.DestIsAggregate, 0);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

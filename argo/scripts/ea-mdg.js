@@ -148,7 +148,7 @@ function buildEaTypeMapping(bundle, ontology, sharedIdentity = null) {
   }
   for (const type of [...(ontology.relationshipTypes || [])].sort()) {
     const base = qea.relationshipMap(type);
-    relationships[type] = { baseType: base.connectorType, directed: base.directed, direction: base.direction, stereotype: uniqueStereotype(qea.relStereotype(type) || type), label: type };
+    relationships[type] = { baseType: base.connectorType, directed: base.directed, direction: base.direction, sourceIsAggregate: base.sourceIsAggregate || 0, stereotype: uniqueStereotype(qea.relStereotype(type) || type), label: type };
   }
   return {
     enabled: true,
