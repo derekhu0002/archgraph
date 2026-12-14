@@ -880,6 +880,7 @@ function createService(options = {}) {
   const staticDir = options.staticDir || path.join(REPO_ROOT, 'web');
   const undoDepth = options.undoDepth || DEFAULT_UNDO_DEPTH;
   const mcpAdapter = options.mcpAdapter || createMcpAdapter(options.mcp || {});
+  const sessionBoardDir = options.sessionBoardDir;
   // 布局侧车（M1-S2，2026-09-03 修订：默认按项目隔离）：坐标独立持久化，与图谱 JSON 物理隔离。
   // 默认落在各项目自己的 <projectRoot>/design/KG/ea-layouts/<view_id>.json；
   // layoutRoot 选项 / EA_LAYOUT_ROOT 环境变量可显式覆盖为集中存储根。
@@ -1206,20 +1207,27 @@ function createService(options = {}) {
     if (rest === '/session-boards' && req.method === 'POST') {
       const project=getProject(projectId); const body=await readJsonBody(req,MAX_BODY_BYTES);
       const sessionId=`board_${require('node:crypto').randomUUID().replace(/-/g,'')}`;
-      const board=require('../argo/scripts/session-board.js').write(project.root,sessionId,{name:String(body.name||'会话白板').slice(0,120),project:project.name,model:body.model||{nodes:[],edges:[]},note:body.note||'',createdAt:new Date().toISOString()});
+      const board=require('../argo/scripts/session-board.js').write(project.root,sessionId,{name:String(body.name||'会话白板').slice(0,120),project:project.name,model:body.model||{nodes:[],edges:[]},note:body.note||'',createdAt:new Date().toISOString()},sessionBoardDir);
       return sendJson(res,200,{board});
     }
     const boardMatch=rest.match(/^\/session-boards\/([A-Za-z0-9_-]+)$/);
     if(boardMatch&&req.method==='GET'){
-      const project=getProject(projectId); const result=await mcpAdapter.callTool('getSessionBoard',{sessionId:boardMatch[1]},project.root);
-      if(!result.ok)throw new HttpError(404,result.error?.message||'session board not found');
-      return sendJson(res,200,result.payload);
+      const project=getProject(projectId);
+      try { return sendJson(res,200,{board:require('../argo/scripts/session-board.js').read(project.root,boardMatch[1],sessionBoardDir)}); }
+      catch(error) { throw new HttpError(404,error.message||'session board not found'); }
     }
     if(boardMatch&&req.method==='PUT'){
       const project=getProject(projectId); const body=await readJsonBody(req,MAX_BODY_BYTES);
-      const result=await mcpAdapter.callTool('updateSessionBoard',{sessionId:boardMatch[1],patch:body},project.root);
-      if(!result.ok)throw new HttpError(404,result.error?.message||'session board not found');
-      return sendJson(res,200,result.payload);
+      if(body.note!==undefined&&typeof body.note!=='string')throw new HttpError(400,'note must be a string');
+      if(body.model!==undefined&&(!body.model||typeof body.model!=='object'||Array.isArray(body.model)))throw new HttpError(400,'model must be an object');
+      try {
+        const store=require('../argo/scripts/session-board.js');
+        const current=store.read(project.root,boardMatch[1],sessionBoardDir);
+        const patch={};
+        if(body.note!==undefined)patch.note=body.note;
+        if(body.model!==undefined)patch.model=body.model;
+        return sendJson(res,200,{board:store.write(project.root,boardMatch[1],{...current,...patch},sessionBoardDir)});
+      } catch(error) { throw new HttpError(404,error.message||'session board not found'); }
     }
     if (rest === '' || rest === '/') {
       return sendJson(res, 200, { project: computeStatus(getProject(projectId)) });

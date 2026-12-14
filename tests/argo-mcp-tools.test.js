@@ -46,6 +46,14 @@ test('AT argo-mcp-tools: generateArchitectureDiffPlantuml is removed from tools/
   assert.ok(!toolNames.includes('generateArchitectureDiffPlantuml'), 'generateArchitectureDiffPlantuml must be removed');
 });
 
+test('AT argo-mcp-tools: session board remains UI-only and is absent from tools/list', () => {
+  // GIVEN the session board is a human editing surface with JSON handoff
+  const toolNames = listTools();
+  // THEN Agents cannot read or mutate the UI's ephemeral session board via MCP
+  assert.ok(!toolNames.includes('getSessionBoard'), 'getSessionBoard must not be advertised');
+  assert.ok(!toolNames.includes('updateSessionBoard'), 'updateSessionBoard must not be advertised');
+});
+
 test('AT argo-mcp-tools: initializeWorkspace is removed from the MCP surface (init moved to the argo-init CLI)', () => {
   // GIVEN init is slow and human/skill-triggered (caused MCP client timeouts)
   const toolNames = listTools();

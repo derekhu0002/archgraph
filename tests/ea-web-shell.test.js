@@ -180,7 +180,9 @@ test('AT-2788-S2-01：三栏外壳全区域自适应（1600/1024/640 三档视�
     await page.waitForFunction(() => document.querySelector('#session-feedback').textContent.includes('已添加关系'), null, {timeout:8000});
     assert.match(await page.locator('#session-feedback').innerText(),/会话白板/);
     assert.equal(JSON.parse(fs.readFileSync(path.join(projectRoot,...GRAPH_REL),'utf8')).elements.length,3,'session edit must not mutate project graph');
-    const sessionModel=(await service.mcpAdapter.callTool('getSessionBoard',{sessionId:await page.locator('#board-id').innerText()},projectRoot)).payload.board.model;
+    const sessionProjects=(await(await fetch(`http://127.0.0.1:${port}/api/projects`)).json()).projects;
+    const sessionId=await page.locator('#board-id').innerText();
+    const sessionModel=(await(await fetch(`http://127.0.0.1:${port}/api/projects/${sessionProjects[0].id}/session-boards/${sessionId}`)).json()).board.model;
     assert.equal(sessionModel.nodes.length,2,'canvas concept creation should reach session board');
     assert.equal(sessionModel.edges.length,1,'canvas relationship creation should reach session board');
     await page.click('#btn-dock-toggle');

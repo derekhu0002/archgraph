@@ -101,11 +101,11 @@
       else{const r=await api(`/api/projects/${state.selectedProjectId}/session-boards/${state.boardId}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({model,note})});state.boardUpdatedAt=r.board.updatedAt;}
       $('board-setup').hidden=true;$('board-identity').hidden=false;$('board-title').textContent=state.boardName;$('board-id').textContent=state.boardId;$('board-scope').textContent=seed==='view'?'当前视图局部模型':'空白会话模型';$('board-project').textContent=`项目：${state.projects.find(p=>p.id===state.selectedProjectId)?.name||'当前项目'}`;$('status-bar').textContent=seed==='view'?'白板只包含你明确选定的当前视图。':'白板为空；项目图谱未载入。';
       state.graph={nodes:model.nodes,edges:model.edges};$('graph-title').textContent=state.boardName;$('canvas-mode').textContent='会话白板';$('graph-panel').hidden=false;$('no-selection').hidden=true;renderGraph();
-      $('session-feedback').textContent='白板已创建。复制 MCP 指令到 Harness session，Agent 会针对该白板操作。';
+      $('session-feedback').textContent='白板已创建。可复制模型消息发送给 Agent，再导入它返回的修改。';
       if(state.boardPoll)clearInterval(state.boardPoll);state.boardPoll=setInterval(pollSessionBoard,1800);
     }catch(e){$('session-feedback').textContent='白板同步失败：'+e.message;}
   }
-  async function pollSessionBoard(){if(!state.boardId||!state.selectedProjectId)return;try{const r=await api(`/api/projects/${state.selectedProjectId}/session-boards/${state.boardId}`);const b=r.board;if(!b||b.updatedAt===state.boardUpdatedAt)return;state.boardUpdatedAt=b.updatedAt;if(b.model&&Array.isArray(b.model.nodes)&&Array.isArray(b.model.edges)){state.graph={...state.graph,nodes:b.model.nodes,edges:b.model.edges};renderGraph();$('session-feedback').textContent='收到白板更新（MCP）；Agent 与你正在查看同一模型。';}}catch{/* Board may expire when session ends. */}}
+  async function pollSessionBoard(){if(!state.boardId||!state.selectedProjectId)return;try{const r=await api(`/api/projects/${state.selectedProjectId}/session-boards/${state.boardId}`);const b=r.board;if(!b||b.updatedAt===state.boardUpdatedAt)return;state.boardUpdatedAt=b.updatedAt;if(b.model&&Array.isArray(b.model.nodes)&&Array.isArray(b.model.edges)){state.graph={...state.graph,nodes:b.model.nodes,edges:b.model.edges};renderGraph();$('session-feedback').textContent='白板内容已更新。';}}catch{/* Board may expire when session ends. */}}
 
   // ------------------------------------------------------------------
   // 项目（顶栏）：列表 / 添加 / 移除（WP2787 能力全保留）
@@ -910,7 +910,6 @@
     $('btn-import-model').addEventListener('click',()=>$('model-file').click());
     $('btn-create-board').addEventListener('click',()=>syncSessionBoard(true));
     $('btn-sync-board').addEventListener('click',()=>syncSessionBoard(false));
-    $('btn-copy-board').addEventListener('click',async()=>{const p=state.projects.find(x=>x.id===state.selectedProjectId);const handoff=`请只操作当前会话白板，不要修改项目持久化图谱。白板：${state.boardName}；项目：${p?.name||'当前项目'}；sessionId：${state.boardId}。先调用 getSessionBoard(sessionId) 读取；修改时调用 updateSessionBoard(sessionId, patch)；完成后在本 Harness session 用自然语言说明改了什么。`;try{await navigator.clipboard.writeText(handoff);$('session-feedback').textContent='操作指令已复制。粘贴到 Harness session，Agent 会按唯一 sessionId 操作。';}catch{$('session-feedback').textContent=handoff;}});
     $('btn-add-concept').addEventListener('click', () => openCanvasEditor('element'));
     $('btn-add-relationship').addEventListener('click', () => openCanvasEditor('relationship'));
     $('canvas-editor-form').addEventListener('submit', saveCanvasEdit);

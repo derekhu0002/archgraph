@@ -197,16 +197,6 @@ const HANDLED_MUTATION_TYPES = new Set([
 
 const TOOLS = [
   {
-    name: 'getSessionBoard',
-    description: 'Read an ephemeral model board by sessionId. This is conversation state under .argo/temp/session-boards, not the persistent workspace graph.',
-    inputSchema: { type:'object', required:['sessionId'], properties:{ sessionId:{type:'string'}, workspaceRoot:{type:'string'} }, additionalProperties:false },
-  },
-  {
-    name: 'updateSessionBoard',
-    description: 'Update an ephemeral session model board by sessionId so the human whiteboard UI and Agent share one model. Does not modify the persistent workspace graph.',
-    inputSchema: { type:'object', required:['sessionId','patch'], properties:{ sessionId:{type:'string'}, patch:{type:'object',properties:{note:{type:'string'},model:{type:'object'}},additionalProperties:false}, workspaceRoot:{type:'string'} }, additionalProperties:false },
-  },
-  {
     name: 'getSystemArchitecture',
     description: 'Read-only intent architecture access via semantic query. One field is enough: query.intent (a natural-language intent); purpose defaults to "general". Pass purpose:"audit" + subject only for strict proof-closure reads. Then use the returned element ids with getIntentElementContext for focused dependency context. Full-graph snapshot access is not exposed.',
     inputSchema: {
@@ -3389,16 +3379,6 @@ async function runMutationCall(args, write, dependencies, buildMutations, lossAc
 }
 
 async function callTool(name, args = {}, dependencies = undefined) {
-  if (name === 'getSessionBoard' || name === 'updateSessionBoard') {
-    try {
-      const store=require('./session-board.js');
-      const root=resolveWorkspaceRoot(args);
-      if(name==='getSessionBoard') return toolResult({status:'passed',board:store.read(root,args.sessionId)});
-      const current=store.read(root,args.sessionId);
-      const board=store.write(root,args.sessionId,{...current,...args.patch},dependencies&&dependencies.sessionBoardDir);
-      return toolResult({status:'passed',board});
-    } catch(error) { return toolResult({status:'failed',error:{message:error.message}}); }
-  }
   if (name === 'getSystemArchitecture') {
     if (Object.prototype.hasOwnProperty.call(args, 'query')) {
       const validation = validateExplicitQuery(args.query);

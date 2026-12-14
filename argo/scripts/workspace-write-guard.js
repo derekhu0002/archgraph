@@ -45,7 +45,6 @@ const WRITE_TOOLS = Object.freeze(new Set([
   'addArchitectureView',
   'updateArchitectureView',
   'removeArchitectureView',
-  'updateSessionBoard',
 ]));
 
 function guardDisabled(env = process.env) {

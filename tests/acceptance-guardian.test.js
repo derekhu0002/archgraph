@@ -51,8 +51,6 @@ const MCP_INTERFACE_GUARDS = [
   ['applySystemArchitectureMutation', 'tests/ea-web-service-impl.test.js'],
   ['validateSystemArchitecture', 'tests/argo-global-install.test.js'],
   ['runArchitectureTests', 'tests/acceptance-guardian.test.js'],
-  ['getSessionBoard', 'tests/session-board-mcp.test.js'],
-  ['updateSessionBoard', 'tests/session-board-mcp.test.js'],
 ];
 
 // [deliverableLabel, testFile] — core framework deliverable guards.
@@ -89,7 +87,7 @@ const DELIVERABLE_GUARDS = [
   ['FEATURE: docs detail pages (getting-started / capabilities / worked case)', 'tests/docs-pages.test.js'],
   ['WeChat publishing deliverable', 'tests/wechat-article.test.js'],
   ['EA tooling deliverable (web-service + import)', 'tests/ea-web-service-impl.test.js'],
-  ['FEATURE: shared session board via MCP (ephemeral, UI and Agent same model)', 'tests/session-board-mcp.test.js'],
+  ['FEATURE: human-only ephemeral session board with JSON handoff', 'tests/session-board-ui.test.js'],
   ['FEATURE: cross-project graph query (projectId -> federation center)', 'tests/external-graph-query.test.js'],
   ['FEATURE: cross-project workspaceRoot is read-only (write pinned to home workspace)', 'tests/workspace-write-guard.test.js'],
   ['FEATURE: local cross-project access boundary per harness (dsh bridge pins the session workspace)', 'tests/dsh-cross-project-access.test.js'],
@@ -149,8 +147,6 @@ test('AT acceptance-guardian: every ARGO MCP interface has a functional guard', 
     'applySystemArchitectureMutation',
     'validateSystemArchitecture',
     'runArchitectureTests',
-    'getSessionBoard',
-    'updateSessionBoard',
   ];
   const covered = new Set(MCP_INTERFACE_GUARDS.map(([name]) => name));
   // THEN every interface appears in the registry (coverage cannot silently regress)
