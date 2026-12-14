@@ -95,10 +95,13 @@ function writeMdgTechnology(workspaceRoot, options = {}) {
   fs.writeFileSync(output, technology, 'utf8');
   let installed = null;
   if (options.installUser) {
-    if (process.platform !== 'win32') throw new Error('--install-user is supported on Windows only.');
-    const appData = process.env.APPDATA;
-    if (!appData) throw new Error('APPDATA is not set; cannot install the MDG for the current Windows user.');
-    const installDir = path.join(appData, 'Sparx Systems', 'EA', 'MDGTechnologies');
+    let installDir = options.installDirectory ? path.resolve(options.installDirectory) : null;
+    if (!installDir) {
+      if (process.platform !== 'win32') throw new Error('EA user MDG installation is supported on Windows only.');
+      const appData = process.env.APPDATA;
+      if (!appData) throw new Error('APPDATA is not set; cannot install the MDG for the current Windows user.');
+      installDir = path.join(appData, 'Sparx Systems', 'EA', 'MDGTechnologies');
+    }
     fs.mkdirSync(installDir, { recursive: true });
     installed = path.join(installDir, `${mapping.technologyId}.xml`);
     fs.copyFileSync(output, installed);
@@ -110,12 +113,14 @@ function main(argv) {
   let workspaceRoot = process.cwd();
   let out = '';
   let installUser = false;
+  let installDirectory = '';
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--workspace') workspaceRoot = path.resolve(argv[++i] || '.');
     else if (argv[i] === '--out') out = argv[++i] || '';
     else if (argv[i] === '--install-user') installUser = true;
+    else if (argv[i] === '--install-dir') installDirectory = argv[++i] || '';
   }
-  const result = writeMdgTechnology(workspaceRoot, { out, installUser });
+  const result = writeMdgTechnology(workspaceRoot, { out, installUser: installUser || !!installDirectory, installDirectory });
   console.log(JSON.stringify({ status: 'passed', technologyPath: result.technologyPath, installedPath: result.installedPath, technologyId: result.mapping.technologyId, elements: Object.keys(result.mapping.elements).length, relationships: Object.keys(result.mapping.relationships).length, bytes: result.bytes }, null, 2));
 }
 

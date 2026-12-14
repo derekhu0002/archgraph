@@ -9,12 +9,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const { DatabaseSync } = require('node:sqlite');
 
 const ROOT = path.resolve(__dirname, '..');
 const { loadSchemaBundleAndOntology } = require(path.join(ROOT, 'argo/scripts/schema-bundle.js'));
 const mdg = require(path.join(ROOT, 'argo/scripts/ea-mdg.js'));
 const qea = require(path.join(ROOT, 'argo/scripts/ea-qea-sync-lib.js'));
+const systemArchitectureMcp = require(path.join(ROOT, 'argo/scripts/systemarchitecture-mcp-server.js'));
 
 test('GIVEN the resolved custom schema WHEN generating an EA technology THEN MDG declares all schema types', () => {
   const { bundle, ontology } = loadSchemaBundleAndOntology(ROOT);
@@ -82,6 +84,100 @@ test('GIVEN element and relationship types WHEN projecting a graph THEN QEA ster
     assert.equal(repeat.stats.updated.relationships, 0);
     assert.equal(repeat.stats.updated.diagrams, 0);
   } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('GIVEN one QEA projection run WHEN MDG installation is requested THEN it installs the generated technology and projects with that same mapping', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ea-mdg-unified-projection-'));
+  const workspace = path.join(dir, 'workspace');
+  const qeaPath = path.join(workspace, 'fixture.qea');
+  const graphPath = path.join(workspace, 'graph.json');
+  const installDir = path.join(dir, 'EA', 'MDGTechnologies');
+  fs.mkdirSync(path.join(workspace, '.argo'), { recursive: true });
+  fs.cpSync(path.join(ROOT, '.argo', 'schema'), path.join(workspace, '.argo', 'schema'), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'argo/defaults/EA-model-template.qea'), qeaPath);
+  fs.writeFileSync(graphPath, JSON.stringify({
+    name: 'Unified MDG projection fixture',
+    elements: [
+      { id: 'state-1', name: 'Ready', type: 'State' },
+      { id: 'state-2', name: 'Done', type: 'Final State' },
+    ],
+    relationships: [{ id: 'transition-1', name: 'complete', type: 'Transition', source_id: 'state-1', target_id: 'state-2' }],
+    views: [{ view_id: 'state-view', view_name: 'State Model', included_elements: ['state-1', 'state-2'], included_relationships: ['transition-1'] }],
+  }), 'utf8');
+
+  try {
+    const result = spawnSync(process.execPath, [
+      path.join(ROOT, 'argo/scripts/ea-qea-sync.js'), '--mode', 'sync', '--graph', graphPath, '--qea', qeaPath,
+      '--mdg-install-dir', installDir, '--no-backup',
+    ], { cwd: workspace, encoding: 'utf8', windowsHide: true });
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+
+    const mapping = mdg.buildEaTypeMapping(...Object.values(loadSchemaBundleAndOntology(workspace)));
+    const projectMdg = path.join(workspace, '.argo', 'ea', `${mapping.technologyId}.xml`);
+    const installedMdg = path.join(installDir, `${mapping.technologyId}.xml`);
+    assert.equal(fs.readFileSync(installedMdg, 'utf8'), fs.readFileSync(projectMdg, 'utf8'));
+
+    const db = new DatabaseSync(qeaPath, { readOnly: true });
+    const objects = db.prepare("SELECT Name, Stereotype FROM t_object WHERE Alias IN ('state-1','state-2') ORDER BY Alias").all();
+    const connector = db.prepare('SELECT Stereotype FROM t_connector WHERE ea_guid=?').get(qea.deterministicGuid('rel:transition-1'));
+    db.close();
+    assert.deepEqual(objects.map((x) => x.Stereotype), [mapping.elements.State.stereotype, mapping.elements['Final State'].stereotype]);
+    assert.equal(connector.Stereotype, mapping.relationships.Transition.stereotype);
+
+    const dryRunInstallDir = path.join(dir, 'dry-run-install');
+    const dryRun = spawnSync(process.execPath, [
+      path.join(ROOT, 'argo/scripts/ea-qea-sync.js'), '--mode', 'sync', '--graph', graphPath, '--qea', qeaPath,
+      '--mdg-install-dir', dryRunInstallDir, '--dry-run', '--no-backup',
+    ], { cwd: workspace, encoding: 'utf8', windowsHide: true });
+    assert.equal(dryRun.status, 0, dryRun.stderr || dryRun.stdout);
+    assert.equal(fs.existsSync(dryRunInstallDir), false, 'dry-run must not install an MDG into an EA technology directory');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('GIVEN an EA-backed graph workspace WHEN an ARGO graph write projects to QEA THEN the result reports the matching installed MDG', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ea-mdg-mcp-projection-'));
+  const previousAppData = process.env.APPDATA;
+  const appData = path.join(dir, 'appdata');
+  fs.mkdirSync(path.join(dir, '.argo'), { recursive: true });
+  fs.cpSync(path.join(ROOT, '.argo', 'schema'), path.join(dir, '.argo', 'schema'), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'argo/defaults/EA-model-template.qea'), path.join(dir, 'fixture.qea'));
+  const graphPath = path.join(dir, 'graph.json');
+  fs.writeFileSync(graphPath, JSON.stringify({
+    name: 'MDG MCP projection fixture',
+    description: 'Fixture graph for unified MDG installation and QEA projection.',
+    elements: [
+      { id: 'actor-1', name: 'Actor One', type: 'Business Actor', attributes: [], subdiagram_views: [], testcases: [] },
+      { id: 'actor-2-base', name: 'Actor Two Base', type: 'Business Actor', attributes: [], subdiagram_views: [], testcases: [] },
+    ],
+    relationships: [{ id: 'rel-1', name: 'association', type: 'Association', source_id: 'actor-1', source_name: 'Actor One', target_id: 'actor-2-base', target_name: 'Actor Two Base', statement: 'Actor One --(Association)--> Actor Two Base', attributes: [] }],
+    views: [{ view_id: 'sys', view_name: 'SystemArchitecture', included_elements: ['actor-1', 'actor-2-base'], included_relationships: ['rel-1'] }],
+  }), 'utf8');
+
+  try {
+    process.env.APPDATA = appData;
+    const result = await systemArchitectureMcp.callTool('applySystemArchitectureMutation', {
+      workspaceRoot: dir,
+      architecturePath: graphPath,
+      mutations: [{ type: 'addElement', element: { id: 'actor-2', name: 'Actor Two', type: 'Business Actor' }, view_ids: ['sys'] }],
+    });
+    const payload = JSON.parse(result.content[0].text);
+    assert.equal(payload.status, 'passed', JSON.stringify(payload));
+    assert.equal(payload.qeaProjection.status, 'passed', JSON.stringify(payload.qeaProjection));
+    assert.equal(payload.qeaProjection.mdg.language, 'Acme + UML 2 State Machine');
+    if (process.platform === 'win32') {
+      assert.ok(payload.qeaProjection.mdg.installedPath);
+      assert.equal(fs.existsSync(payload.qeaProjection.mdg.installedPath), true);
+      assert.equal(fs.readFileSync(payload.qeaProjection.mdg.installedPath, 'utf8'), fs.readFileSync(payload.qeaProjection.mdg.technologyPath, 'utf8'));
+    } else {
+      assert.equal(payload.qeaProjection.mdg.installedPath, null);
+    }
+  } finally {
+    if (previousAppData === undefined) delete process.env.APPDATA;
+    else process.env.APPDATA = previousAppData;
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

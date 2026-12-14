@@ -19,7 +19,7 @@ const schemaBundle = require(path.join(__dirname, 'schema-bundle.js'));
 const mdg = require(path.join(__dirname, 'ea-mdg.js'));
 
 function parseArgs(argv) {
-  const args = { mode: 'sync', graph: '', qea: '', allowDelete: false, deleteConfirmFile: '', dryRun: false, snapshotDir: '', out: '', noBackup: false, intervalMs: 2000, pruneMembership: true };
+  const args = { mode: 'sync', graph: '', qea: '', allowDelete: false, deleteConfirmFile: '', dryRun: false, snapshotDir: '', out: '', noBackup: false, intervalMs: 2000, pruneMembership: true, mdgInstallDirectory: '' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const next = () => (i + 1 < argv.length ? argv[++i] : '');
@@ -33,6 +33,7 @@ function parseArgs(argv) {
     else if (a === '--out') { args.out = next(); }
     else if (a === '--no-backup') { args.noBackup = true; }
     else if (a === '--no-prune') { args.pruneMembership = false; }
+    else if (a === '--mdg-install-dir') { args.mdgInstallDirectory = next(); }
     else if (a === '--interval') { args.intervalMs = Number(next()) || 2000; }
     else if (a.startsWith('-')) { /* ignore unknown */ }
     else if (args.modeSet === undefined) { /* positional not used */ }
@@ -98,10 +99,15 @@ function runOnce(args, graphPath, qeaPath) {
   const { bundle, ontology } = schemaBundle.loadSchemaBundleAndOntology(process.cwd());
   let typeMapping = null;
   let technologyPath = null;
+  let installedPath = null;
   if (bundle.config?.eaMapping?.enabled === true) {
-    const generated = mdg.writeMdgTechnology(process.cwd());
+    const generated = mdg.writeMdgTechnology(process.cwd(), {
+      installUser: !args.dryRun && (process.platform === 'win32' || !!args.mdgInstallDirectory),
+      installDirectory: args.mdgInstallDirectory || undefined,
+    });
     typeMapping = generated.mapping;
     technologyPath = generated.technologyPath;
+    installedPath = generated.installedPath;
   }
   let snapshot = null;
   if (!args.dryRun && !args.noBackup) {
@@ -111,7 +117,7 @@ function runOnce(args, graphPath, qeaPath) {
     ? lib.fullProjection(graph, qeaPath, { dryRun: args.dryRun, typeMapping })
     : lib.syncGraphToQea(graph, qeaPath, { dryRun: args.dryRun, allowDelete: confirmDelete(args), pruneMembership: args.pruneMembership, typeMapping });
   const mode = args.dryRun ? 'dry-run' : 'sync';
-  console.log(JSON.stringify({ mode, graph: graphPath, qea: qeaPath, snapshot, mdg: typeMapping ? { technologyId: typeMapping.technologyId, language: typeMapping.language, technologyPath } : null, result: res }, null, 2));
+  console.log(JSON.stringify({ mode, graph: graphPath, qea: qeaPath, snapshot, mdg: typeMapping ? { technologyId: typeMapping.technologyId, language: typeMapping.language, technologyPath, installedPath } : null, result: res }, null, 2));
 }
 
 main().catch((e) => {

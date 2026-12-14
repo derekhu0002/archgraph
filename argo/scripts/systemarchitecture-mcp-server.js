@@ -2631,7 +2631,7 @@ async function buildMutationResult(context, mutations, write, dependencies, loss
       try {
         const projection = await runQeaProjection(qeaTarget);
         if (projection.ok) {
-          result.qeaProjection = { status: 'passed', qea: qeaTarget.qeaPath, ms: projection.ms };
+          result.qeaProjection = { status: 'passed', qea: qeaTarget.qeaPath, ms: projection.ms, ...(projection.mdg ? { mdg: projection.mdg } : {}) };
         } else {
           result.qeaProjection = { status: 'failed', qea: qeaTarget.qeaPath, error: projection.error || ('exit ' + projection.code), ms: projection.ms };
           result.warnings = addUnique(result.warnings || [], ['ea-qea projection failed (non-fatal): ' + (projection.error || ('exit code ' + projection.code))]);
@@ -2927,10 +2927,17 @@ function runQeaProjection(target) {
   try {
     const res = spawnSync(process.execPath, args, { cwd: target.workspaceRoot, windowsHide: true, encoding: 'utf8', timeout: 120000 });
     const ok = res.status === 0;
+    let mdg = null;
+    try {
+      const output = String(res.stdout || '');
+      const reportStart = output.indexOf('{');
+      if (reportStart >= 0) mdg = JSON.parse(output.slice(reportStart)).mdg || null;
+    } catch { /* preserve projection status if an older CLI omitted structured output */ }
     return {
       ok,
       code: res.status,
       ms: Date.now() - started,
+      ...(mdg ? { mdg } : {}),
       stderr: String(res.stderr || '').slice(0, 600),
       ...(ok ? {} : { error: String((res.stderr || '').slice(0, 600) || ('exit ' + res.status)) }),
     };
@@ -3259,7 +3266,7 @@ function compactMutationResponse(payload) {
   if (payload && payload.qeaProjection) {
     const q = payload.qeaProjection;
     if (q.status === 'passed') {
-      compact.qeaProjection = { status: 'passed', ms: q.ms };
+      compact.qeaProjection = { status: 'passed', ms: q.ms, ...(q.mdg ? { mdg: q.mdg } : {}) };
     } else if (q.status === 'noop') {
       compact.qeaProjection = { status: 'noop', reason: q.reason };
     } else {
