@@ -94,6 +94,7 @@ const DELIVERABLE_GUARDS = [
   ['FEATURE: cross-project workspaceRoot is read-only (write pinned to home workspace)', 'tests/workspace-write-guard.test.js'],
   ['FEATURE: local cross-project access boundary per harness (dsh bridge pins the session workspace)', 'tests/dsh-cross-project-access.test.js'],
   ['FEATURE: schema bundle (default + custom schema decoupling)', 'tests/schema-bundle.test.js'],
+  ['FEATURE: schema-generated EA MDG types and QEA projection', 'tests/ea-mdg.test.js'],
   ['FEATURE: schema bundle per-type attribute contracts (attributesByElementType)', 'tests/schema-attribute-contracts.test.js'],
   ['FEATURE: schema bundle extends inheritance (base + delta)', 'tests/schema-bundle-extends.test.js'],
   ['FEATURE: agent-discoverable ontology authoring (schema:true contract + skill + Tier 3 guardrail)', 'tests/ontology-authoring-skill.test.js'],

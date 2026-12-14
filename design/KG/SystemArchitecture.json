@@ -6613,6 +6613,13 @@
           "Input": "tests/ea-qea-sync.test.js",
           "acceptanceCriteria": "tests/ea-qea-sync.test.js",
           "description": "GIVEN 隔离 .qea 中某连接器走线拐点存于 t_diagramlinks.Path（如 '10:20;30:40;50:60'）、覆盖令牌（SX/SY/EX/EY/EDGE=2）存于 t_diagramlinks.Geometry；WHEN readViewDiagramGeometry 读取该视图（即 getArchitectureViewContext includeEaGeometry=true 暴露的 geometry.relationships）；THEN 每条关系返回 path=真实走线串、points=解析出的 [{x,y}] 拐点、edge=EDGE 号、geometry=覆盖串（绝不把覆盖串当 path）；无 Path 的自动布线连接器 path='' 且 points=[]；path 永不含 'SX='/'EDGE='。"
+        },
+        {
+          "name": "AT-2791-20",
+          "type": "Acceptance Test",
+          "description": "GIVEN the workspace schema opts into EA mapping; WHEN generating the MDG and running a full QEA projection; THEN the project MDG defines every resolved element and relationship type, every projected t_object/t_connector uses the corresponding stereotype and base EA type, and rerunning is idempotent.",
+          "Input": "tests/ea-mdg.test.js",
+          "acceptanceCriteria": "tests/ea-mdg.test.js"
         }
       ],
       "type": "Work Package"

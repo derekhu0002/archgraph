@@ -304,6 +304,7 @@ function setStyleToken(styleEx, key, value) {
 //   pruned, and still-in-view members keep their geometry untouched.
 function syncGraphToQea(graph, qeaPath, opts) {
   const o = opts || {};
+  const typeMapping = o.typeMapping && o.typeMapping.enabled ? o.typeMapping : null;
   const pruneMembership = o.pruneMembership !== false;
   const stages = {};
   const stats = {
@@ -343,10 +344,12 @@ function syncGraphToQea(graph, qeaPath, opts) {
       const guid = deterministicGuid('el:' + alias);
       const existing = elemByAlias.get(alias) || elemByGuid.get(guid) || null;
       const parentId = e.parent !== undefined && e.parent !== null && String(e.parent) !== '0' && elemById.has(String(e.parent)) ? parentOf[String(e.parent)] || 0 : 0;
+      const mappedType = typeMapping?.elements?.[e.type];
+      if (typeMapping && !mappedType) { throw new Error(`EA MDG mapping has no element type: ${e.type}`); }
       const intended = {
-        Object_Type: elementObjectType(e.type),
+        Object_Type: mappedType?.baseType || elementObjectType(e.type),
         Name: safeName(e.name, alias),
-        Stereotype: elementStereotype(e.type),
+        Stereotype: mappedType?.stereotype || elementStereotype(e.type),
         Note: String(e.description === null || e.description === undefined ? '' : e.description),
         Status: String(e.status === null || e.status === undefined ? 'Proposed' : e.status),
         ParentID: parentId || 0,
@@ -471,7 +474,9 @@ function syncGraphToQea(graph, qeaPath, opts) {
       const start = elemIdByAliasAll.get(String(rel.source_id));
       const end = elemIdByAliasAll.get(String(rel.target_id));
       if (start === undefined || end === undefined) { continue; }
-      const map = relationshipMap(rel.type);
+      const mappedType = typeMapping?.relationships?.[rel.type];
+      if (typeMapping && !mappedType) { throw new Error(`EA MDG mapping has no relationship type: ${rel.type}`); }
+      const map = mappedType ? { connectorType: mappedType.baseType, directed: mappedType.directed } : relationshipMap(rel.type);
       // Every ArchiMate relationship in the graph carries an explicit source->target
       // orientation. Write an EA Direction unconditionally so the projected VIEW renders
       // each relationship's arrowhead and the source/target orientation is never lost —
@@ -482,7 +487,7 @@ function syncGraphToQea(graph, qeaPath, opts) {
       const intended = {
         Name: safeName(rel.name, alias),
         Connector_Type: map.connectorType,
-        Stereotype: relStereotype(rel.type),
+        Stereotype: mappedType?.stereotype || relStereotype(rel.type),
         Notes: String(rel.description === null || rel.description === undefined ? '' : rel.description),
         Direction: direction,
         Start_Object_ID: Number(start),
@@ -561,7 +566,7 @@ function syncGraphToQea(graph, qeaPath, opts) {
     // it touches an open project and DROPS unknown tokens like schema_view_id — if we
     // only matched by the token we would re-INSERT the same deterministic ea_guid and
     // crash on t_diagram's UNIQUE(ea_guid) (projection failure: Neo4j ok, EA stale).
-    const existingDiags = db.prepare('SELECT Diagram_ID, Package_ID, Name, StyleEx, PDATA, ea_guid FROM t_diagram WHERE Package_ID=?').all(syncId);
+    const existingDiags = db.prepare('SELECT Diagram_ID, Package_ID, Name, Stereotype, StyleEx, PDATA, ea_guid FROM t_diagram WHERE Package_ID=?').all(syncId);
     const diagByView = new Map();
     const diagByGuid = new Map();
     for (const d of existingDiags) {
@@ -586,6 +591,7 @@ function syncGraphToQea(graph, qeaPath, opts) {
       const intended = {
         Name: safeName(view.view_name, viewId),
         Diagram_Type: DIAGRAM_TYPE,
+        Stereotype: typeMapping?.diagramStereotype || '',
         Package_ID: syncId,
         ParentID: parentObjectId,
         Notes: '', // EA .qea 不保留多段 Notes；视图内容经 kg_sync_meta 保真
@@ -607,11 +613,11 @@ function syncGraphToQea(graph, qeaPath, opts) {
           setStyleToken(existing.PDATA, 'HideAtts', '1'),
           'HideOps', '1'
         );
-        const changed = intended.Name !== (existing.Name || '') || (existing.StyleEx || '') !== anchoredStyleEx || (existing.PDATA || '') !== anchoredPdata;
+        const changed = intended.Name !== (existing.Name || '') || (intended.Stereotype || '') !== (existing.Stereotype || '') || (existing.StyleEx || '') !== anchoredStyleEx || (existing.PDATA || '') !== anchoredPdata;
         if (DEBUG && changed) { console.error('DEBUG diagram chg', viewId, JSON.stringify({n:[intended.Name,(existing.Name||'')], style: !!parseStyleToken(existing.StyleEx,'schema_view_id')})); }
         if (changed && !o.dryRun) {
-          db.prepare('UPDATE t_diagram SET Name=?, StyleEx=?, PDATA=? WHERE Diagram_ID=?')
-            .run(intended.Name, anchoredStyleEx, anchoredPdata, Number(existing.Diagram_ID));
+          db.prepare('UPDATE t_diagram SET Name=?, Stereotype=?, StyleEx=?, PDATA=? WHERE Diagram_ID=?')
+            .run(intended.Name, intended.Stereotype, anchoredStyleEx, anchoredPdata, Number(existing.Diagram_ID));
         }
         stats[changed ? 'updated' : 'skipped'].diagrams++;
       } else {
@@ -622,7 +628,7 @@ function syncGraphToQea(graph, qeaPath, opts) {
     const diagAliasToId = new Map();
     if (!o.dryRun) {
       if (newDiags.length > 0) {
-        insertMany(db, 't_diagram', ['Name', 'Diagram_Type', 'Package_ID', 'ParentID', 'StyleEx', 'PDATA', 'ea_guid'], newDiags);
+        insertMany(db, 't_diagram', ['Name', 'Diagram_Type', 'Stereotype', 'Package_ID', 'ParentID', 'StyleEx', 'PDATA', 'ea_guid'], newDiags);
       }
       for (let i = 0; i < newDiags.length; i += 200) {
         const part = newDiags.slice(i, i + 200);
@@ -885,7 +891,7 @@ function fullProjection(graph, qeaPath, opts) {
   } finally {
     if (db) { try { db.close(); } catch { /* ignore */ } }
   }
-  const sync = syncGraphToQea(graph, qeaPath, { dryRun: o.dryRun, allowDelete: false });
+  const sync = syncGraphToQea(graph, qeaPath, { dryRun: o.dryRun, allowDelete: false, typeMapping: o.typeMapping });
   const verification = o.verify === false ? null : verifyQeaCanonical(graph, qeaPath);
   return { ok: true, wiped, sync: sync.stats, verification, ms: { total: nowMs() - t0 } };
 }
@@ -1000,6 +1006,7 @@ module.exports = {
   deterministicGuid,
   elementObjectType,
   elementStereotype,
+  relStereotype,
   relationshipMap,
   canonicalArchimateType,
   syncGraphToQea,

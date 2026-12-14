@@ -15,6 +15,8 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const lib = require(path.join(__dirname, 'ea-qea-sync-lib.js'));
+const schemaBundle = require(path.join(__dirname, 'schema-bundle.js'));
+const mdg = require(path.join(__dirname, 'ea-mdg.js'));
 
 function parseArgs(argv) {
   const args = { mode: 'sync', graph: '', qea: '', allowDelete: false, deleteConfirmFile: '', dryRun: false, snapshotDir: '', out: '', noBackup: false, intervalMs: 2000, pruneMembership: true };
@@ -93,15 +95,23 @@ function statHash(p) {
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 function runOnce(args, graphPath, qeaPath) {
   const graph = readGraph(graphPath);
+  const { bundle, ontology } = schemaBundle.loadSchemaBundleAndOntology(process.cwd());
+  let typeMapping = null;
+  let technologyPath = null;
+  if (bundle.config?.eaMapping?.enabled === true) {
+    const generated = mdg.writeMdgTechnology(process.cwd());
+    typeMapping = generated.mapping;
+    technologyPath = generated.technologyPath;
+  }
   let snapshot = null;
   if (!args.dryRun && !args.noBackup) {
     snapshot = lib.snapshotQea(qeaPath, args.snapshotDir || undefined);
   }
   const res = args.mode === 'full'
-    ? lib.fullProjection(graph, qeaPath, { dryRun: args.dryRun })
-    : lib.syncGraphToQea(graph, qeaPath, { dryRun: args.dryRun, allowDelete: confirmDelete(args), pruneMembership: args.pruneMembership });
+    ? lib.fullProjection(graph, qeaPath, { dryRun: args.dryRun, typeMapping })
+    : lib.syncGraphToQea(graph, qeaPath, { dryRun: args.dryRun, allowDelete: confirmDelete(args), pruneMembership: args.pruneMembership, typeMapping });
   const mode = args.dryRun ? 'dry-run' : 'sync';
-  console.log(JSON.stringify({ mode, graph: graphPath, qea: qeaPath, snapshot, result: res }, null, 2));
+  console.log(JSON.stringify({ mode, graph: graphPath, qea: qeaPath, snapshot, mdg: typeMapping ? { technologyId: typeMapping.technologyId, language: typeMapping.language, technologyPath } : null, result: res }, null, 2));
 }
 
 main().catch((e) => {
