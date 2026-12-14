@@ -30,6 +30,9 @@ test('GIVEN the resolved custom schema WHEN generating an EA technology THEN MDG
   assert.equal((technology.match(/notes="Generated ArchGraph toolbox"/g) || []).length, 1, 'the MDG should generate one combined toolbox page');
   assert.ok(technology.includes(`<Tag name="${mapping.profileName}::${mapping.elements.State.stereotype}(UML::${mapping.elements.State.baseType})"`), 'combined toolbox must include element tools');
   assert.ok(technology.includes(`<Tag name="${mapping.profileName}::${mapping.relationships.Transition.stereotype}(UML::${mapping.relationships.Transition.baseType})"`), 'combined toolbox must include relationship tools');
+  const actorRules = technology.match(new RegExp(`<Stereotype name="${mapping.elements['Business Actor'].stereotype}"[^>]*>[\\s\\S]*?<\\/Stereotype>`))?.[0] || '';
+  assert.ok(actorRules.includes(`<stereotypedrelationship stereotype="${mapping.profileName}::${mapping.relationships.Assignment.stereotype}" constraint="${mapping.profileName}::${mapping.elements['Business Role'].stereotype}"/>`), 'EA rules must include schema-allowed Business Actor -> Assignment -> Business Role');
+  assert.ok(!actorRules.includes(`stereotype="${mapping.profileName}::${mapping.relationships.Composition.stereotype}" constraint="${mapping.profileName}::${mapping.elements['Business Role'].stereotype}"`), 'EA rules must omit schema-forbidden Business Actor -> Composition -> Business Role');
   for (const type of ontology.elementTypes) {
     const entry = mapping.elements[type];
     assert.ok(entry, `missing element mapping for ${type}`);

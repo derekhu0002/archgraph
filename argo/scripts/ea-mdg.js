@@ -166,8 +166,32 @@ function buildEaTypeMapping(bundle, ontology, sharedIdentity = null) {
   };
 }
 
-function stereotypeXml(name, baseType, notes = '') {
-  return `<Stereotype name="${xml(name)}" notes="${xml(notes)}" cx="0" cy="0" bgcolor="-1" fontcolor="-1" bordercolor="-1" borderwidth="-1" hideicon="0"><AppliesTo><Apply type="${xml(baseType)}"/></AppliesTo></Stereotype>`;
+function buildEaStereotypedRelationshipRules(typeMapping, ontology) {
+  const validateEndpoints = ontology?.validateRelationshipEndpointTypes;
+  if (typeof validateEndpoints !== 'function') return {};
+  const rulesBySource = {};
+  for (const [sourceType, source] of Object.entries(typeMapping.elements)) {
+    const rules = [];
+    for (const [relationshipType, relationship] of Object.entries(typeMapping.relationships)) {
+      for (const [targetType, target] of Object.entries(typeMapping.elements)) {
+        const errors = validateEndpoints(
+          { id: 'ea-mdg-relationship', type: relationshipType },
+          { id: 'ea-mdg-source', name: sourceType, type: sourceType },
+          { id: 'ea-mdg-target', name: targetType, type: targetType },
+        );
+        if (!errors.length) {
+          rules.push(`<stereotypedrelationship stereotype="${xml(typeMapping.profileName)}::${xml(relationship.stereotype)}" constraint="${xml(typeMapping.profileName)}::${xml(target.stereotype)}"/>`);
+        }
+      }
+    }
+    rulesBySource[sourceType] = rules;
+  }
+  return rulesBySource;
+}
+
+function stereotypeXml(name, baseType, notes = '', relationshipRules = []) {
+  const rules = relationshipRules.length ? `<stereotypedrelationships>${relationshipRules.join('')}</stereotypedrelationships>` : '';
+  return `<Stereotype name="${xml(name)}" notes="${xml(notes)}" cx="0" cy="0" bgcolor="-1" fontcolor="-1" bordercolor="-1" borderwidth="-1" hideicon="0">${rules}<AppliesTo><Apply type="${xml(baseType)}"/></AppliesTo></Stereotype>`;
 }
 function toolboxTag(mapping, entry, baseType) {
   return `<Tag name="${xml(mapping.profileName)}::${xml(entry.stereotype)}(UML::${xml(baseType)})" type="" description="" unit="" values="" default="${xml(entry.label)}"/>`;
@@ -177,7 +201,8 @@ function profileSection(documentation, stereotypes) {
 }
 
 function generateMdgTechnology(bundle, ontology, typeMapping = buildEaTypeMapping(bundle, ontology), fingerprint = generationFingerprint(bundle, ontology)) {
-  const elementStereotypes = Object.entries(typeMapping.elements).map(([type, entry]) => stereotypeXml(entry.stereotype, entry.baseType, `ArchGraph element type: ${type}`)).join('');
+  const relationshipRules = buildEaStereotypedRelationshipRules(typeMapping, ontology);
+  const elementStereotypes = Object.entries(typeMapping.elements).map(([type, entry]) => stereotypeXml(entry.stereotype, entry.baseType, `ArchGraph element type: ${type}`, relationshipRules[type] || [])).join('');
   const relationshipStereotypes = Object.entries(typeMapping.relationships).map(([type, entry]) => stereotypeXml(entry.stereotype, entry.baseType, `ArchGraph relationship type: ${type}`)).join('');
   const profileDoc = { id: typeMapping.profileName, name: typeMapping.profileName, version: typeMapping.version, notes: `Generated from ${typeMapping.language}` };
   const mainProfile = profileSection(profileDoc, elementStereotypes + relationshipStereotypes);
