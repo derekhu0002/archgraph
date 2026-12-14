@@ -100,14 +100,23 @@ function runOnce(args, graphPath, qeaPath) {
   let typeMapping = null;
   let technologyPath = null;
   let installedPath = null;
+  let ontologyFingerprint = null;
+  let technologyUpdated = false;
+  let installationUpdated = false;
+  let registryCreated = false;
   if (bundle.config?.eaMapping?.enabled === true) {
     const generated = mdg.writeMdgTechnology(process.cwd(), {
       installUser: !args.dryRun && (process.platform === 'win32' || !!args.mdgInstallDirectory),
       installDirectory: args.mdgInstallDirectory || undefined,
+      writeTechnology: !args.dryRun,
     });
     typeMapping = generated.mapping;
     technologyPath = generated.technologyPath;
     installedPath = generated.installedPath;
+    ontologyFingerprint = generated.ontologyFingerprint;
+    technologyUpdated = generated.technologyUpdated;
+    installationUpdated = generated.installationUpdated;
+    registryCreated = generated.registryCreated;
   }
   let snapshot = null;
   if (!args.dryRun && !args.noBackup) {
@@ -117,7 +126,7 @@ function runOnce(args, graphPath, qeaPath) {
     ? lib.fullProjection(graph, qeaPath, { dryRun: args.dryRun, typeMapping })
     : lib.syncGraphToQea(graph, qeaPath, { dryRun: args.dryRun, allowDelete: confirmDelete(args), pruneMembership: args.pruneMembership, typeMapping });
   const mode = args.dryRun ? 'dry-run' : 'sync';
-  console.log(JSON.stringify({ mode, graph: graphPath, qea: qeaPath, snapshot, mdg: typeMapping ? { technologyId: typeMapping.technologyId, language: typeMapping.language, technologyPath, installedPath } : null, result: res }, null, 2));
+  console.log(JSON.stringify({ mode, graph: graphPath, qea: qeaPath, snapshot, mdg: typeMapping ? { technologyId: typeMapping.technologyId, language: typeMapping.language, ontologyFingerprint, technologyPath, installedPath, technologyUpdated, installationUpdated, registryCreated } : null, result: res }, null, 2));
 }
 
 main().catch((e) => {

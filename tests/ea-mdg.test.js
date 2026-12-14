@@ -41,8 +41,11 @@ test('GIVEN the resolved custom schema WHEN generating an EA technology THEN MDG
 test('GIVEN an opted-in workspace WHEN writing the MDG THEN the technology file is emitted at the requested project path', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ea-mdg-file-'));
   try {
+    const workspace = path.join(dir, 'workspace');
+    fs.mkdirSync(path.join(workspace, '.argo'), { recursive: true });
+    fs.cpSync(path.join(ROOT, '.argo', 'schema'), path.join(workspace, '.argo', 'schema'), { recursive: true });
     const output = path.join(dir, 'project-technology.xml');
-    const result = mdg.writeMdgTechnology(ROOT, { out: output });
+    const result = mdg.writeMdgTechnology(workspace, { out: output });
     assert.equal(result.technologyPath, output);
     assert.equal(result.installedPath, null);
     assert.equal(fs.readFileSync(output, 'utf8').startsWith('<?xml version='), true);
@@ -113,6 +116,9 @@ test('GIVEN one QEA projection run WHEN MDG installation is requested THEN it in
       '--mdg-install-dir', installDir, '--no-backup',
     ], { cwd: workspace, encoding: 'utf8', windowsHide: true });
     assert.equal(result.status, 0, result.stderr || result.stdout);
+    const firstReport = JSON.parse(result.stdout);
+    assert.equal(firstReport.mdg.technologyUpdated, true, 'first projection should generate the MDG technology');
+    assert.equal(firstReport.mdg.installationUpdated, true, 'first projection should install the MDG technology');
 
     const mapping = mdg.buildEaTypeMapping(...Object.values(loadSchemaBundleAndOntology(workspace)));
     const projectMdg = path.join(workspace, '.argo', 'ea', `${mapping.technologyId}.xml`);
@@ -125,6 +131,39 @@ test('GIVEN one QEA projection run WHEN MDG installation is requested THEN it in
     db.close();
     assert.deepEqual(objects.map((x) => x.Stereotype), [mapping.elements.State.stereotype, mapping.elements['Final State'].stereotype]);
     assert.equal(connector.Stereotype, mapping.relationships.Transition.stereotype);
+
+    const repeated = spawnSync(process.execPath, [
+      path.join(ROOT, 'argo/scripts/ea-qea-sync.js'), '--mode', 'sync', '--graph', graphPath, '--qea', qeaPath,
+      '--mdg-install-dir', installDir, '--no-backup',
+    ], { cwd: workspace, encoding: 'utf8', windowsHide: true });
+    assert.equal(repeated.status, 0, repeated.stderr || repeated.stdout);
+    const repeatedMdg = JSON.parse(repeated.stdout).mdg;
+    assert.equal(repeatedMdg.technologyUpdated, false, 'normal graph mutations should not regenerate an unchanged MDG');
+    assert.equal(repeatedMdg.installationUpdated, false, 'normal graph mutations should not reinstall an unchanged MDG');
+
+    fs.rmSync(installedMdg);
+    const repaired = spawnSync(process.execPath, [
+      path.join(ROOT, 'argo/scripts/ea-qea-sync.js'), '--mode', 'sync', '--graph', graphPath, '--qea', qeaPath,
+      '--mdg-install-dir', installDir, '--no-backup',
+    ], { cwd: workspace, encoding: 'utf8', windowsHide: true });
+    assert.equal(repaired.status, 0, repaired.stderr || repaired.stdout);
+    const repairedMdg = JSON.parse(repaired.stdout).mdg;
+    assert.equal(repairedMdg.technologyUpdated, false, 'a missing installation should not require regenerating the project MDG');
+    assert.equal(repairedMdg.installationUpdated, true, 'a missing installation should be repaired');
+
+    const bundleConfigPath = path.join(workspace, '.argo', 'schema', 'schema-bundle.config.json');
+    const bundleConfig = JSON.parse(fs.readFileSync(bundleConfigPath, 'utf8'));
+    bundleConfig.language += ' Updated';
+    fs.writeFileSync(bundleConfigPath, JSON.stringify(bundleConfig, null, 2), 'utf8');
+    const changedSchema = spawnSync(process.execPath, [
+      path.join(ROOT, 'argo/scripts/ea-qea-sync.js'), '--mode', 'sync', '--graph', graphPath, '--qea', qeaPath,
+      '--mdg-install-dir', installDir, '--no-backup',
+    ], { cwd: workspace, encoding: 'utf8', windowsHide: true });
+    assert.equal(changedSchema.status, 0, changedSchema.stderr || changedSchema.stdout);
+    const changedMdg = JSON.parse(changedSchema.stdout).mdg;
+    assert.equal(changedMdg.technologyUpdated, true, 'a changed schema must regenerate the MDG');
+    assert.equal(changedMdg.installationUpdated, true, 'a changed schema must update the installed MDG');
+    assert.notEqual(changedMdg.technologyId, firstReport.mdg.technologyId, 'a changed ontology must not overwrite another registered ontology with the same bundle id');
 
     const dryRunInstallDir = path.join(dir, 'dry-run-install');
     const dryRun = spawnSync(process.execPath, [
@@ -178,6 +217,51 @@ test('GIVEN an EA-backed graph workspace WHEN an ARGO graph write projects to QE
   } finally {
     if (previousAppData === undefined) delete process.env.APPDATA;
     else process.env.APPDATA = previousAppData;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('GIVEN two projects with identical ontology types but different project bundle ids WHEN both project to EA THEN they share one installed MDG technology', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ea-mdg-cross-project-reuse-'));
+  const installDir = path.join(dir, 'shared-EA', 'MDGTechnologies');
+  const graph = {
+    name: 'Shared ontology fixture',
+    elements: [{ id: 'state-1', name: 'Ready', type: 'State' }, { id: 'state-2', name: 'Done', type: 'Final State' }],
+    relationships: [{ id: 'transition-1', name: 'complete', type: 'Transition', source_id: 'state-1', target_id: 'state-2' }],
+    views: [{ view_id: 'state-view', view_name: 'State Model', included_elements: ['state-1', 'state-2'], included_relationships: ['transition-1'] }],
+  };
+  function prepareWorkspace(name, bundleId) {
+    const workspace = path.join(dir, name);
+    fs.mkdirSync(path.join(workspace, '.argo'), { recursive: true });
+    fs.cpSync(path.join(ROOT, '.argo', 'schema'), path.join(workspace, '.argo', 'schema'), { recursive: true });
+    const configPath = path.join(workspace, '.argo', 'schema', 'schema-bundle.config.json');
+    const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    config.id = bundleId;
+    fs.writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf8');
+    fs.copyFileSync(path.join(ROOT, 'argo/defaults/EA-model-template.qea'), path.join(workspace, 'fixture.qea'));
+    fs.writeFileSync(path.join(workspace, 'graph.json'), JSON.stringify(graph), 'utf8');
+    return workspace;
+  }
+  function project(workspace) {
+    return spawnSync(process.execPath, [
+      path.join(ROOT, 'argo/scripts/ea-qea-sync.js'), '--mode', 'sync', '--graph', path.join(workspace, 'graph.json'),
+      '--qea', path.join(workspace, 'fixture.qea'), '--mdg-install-dir', installDir, '--no-backup',
+    ], { cwd: workspace, encoding: 'utf8', windowsHide: true });
+  }
+
+  try {
+    const first = project(prepareWorkspace('project-one', 'ontology-copy-one'));
+    assert.equal(first.status, 0, first.stderr || first.stdout);
+    const firstMdg = JSON.parse(first.stdout).mdg;
+    const second = project(prepareWorkspace('project-two', 'ontology-copy-two'));
+    assert.equal(second.status, 0, second.stderr || second.stdout);
+    const secondMdg = JSON.parse(second.stdout).mdg;
+
+    assert.equal(secondMdg.technologyId, firstMdg.technologyId, 'the ontology fingerprint must resolve to the shared EA Technology ID');
+    assert.equal(secondMdg.installationUpdated, false, 'the second project must reuse the existing installed technology');
+    assert.equal(fs.readFileSync(secondMdg.technologyPath, 'utf8'), fs.readFileSync(firstMdg.technologyPath, 'utf8'));
+    assert.equal(fs.readdirSync(installDir).filter((entry) => entry.toLowerCase().endsWith('.xml')).length, 1, 'only one ontology MDG XML should be installed');
+  } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
