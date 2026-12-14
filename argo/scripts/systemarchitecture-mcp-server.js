@@ -435,6 +435,37 @@ const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'qea_read_model',
+    description: 'Read the current saved EA QEA model through semantic objects. Resolve a package, element, relationship, or diagram by its EA GUID. Package reads include contained packages, elements, relationships, and diagrams. Each object reports whether it is a canonical projection or QEA working-model content. The caller never supplies SQL.',
+    inputSchema: {
+      type: 'object', required: ['kind','guid'],
+      properties: {
+        kind: { type: 'string', enum: ['package','element','relationship','diagram'] },
+        guid: { type: 'string', description: 'EA GUID of the semantic model object.' },
+      }, additionalProperties: false,
+    },
+  },
+  {
+    name: 'qea_apply_mutations',
+    description: 'Apply semantic changes to the saved QEA working model. Supported mutations: addElement (packageGuid + element), updateElement (guid + patch name/description/status/alias), addRelationship (relationship name/type/sourceGuid/targetGuid), updateRelationship (guid + patch name/description), and addDiagram (packageGuid + diagram). Updates to canonical-projection objects are rejected and must go through ARGO canonical graph mutations. Writes are transactional; dryRun previews then rolls back. The caller never supplies SQL.',
+    inputSchema: {
+      type: 'object', required: ['mutations'],
+      properties: {
+        dryRun: { type: 'boolean', description: 'Run the semantic mutations in a transaction and roll them back; default false.' },
+        mutations: { type: 'array', minItems: 1, items: { type: 'object', required: ['type'], properties: {
+          type: { type: 'string', enum: ['addElement','updateElement','addRelationship','updateRelationship','addDiagram'] },
+          packageGuid: { type: 'string' }, guid: { type: 'string' }, patch: { type: 'object' }, diagramGuid: { type: 'string' },
+          acknowledgeLoss: { type:'boolean', description:'Confirm after reviewing an intentional shortening of existing names or descriptions.' },
+          lossJustification: { type:'string', description:'Required when an intentional shortening removes most of a long value.' },
+          geometry: { type: 'object', properties:{left:{type:'number'},top:{type:'number'},right:{type:'number'},bottom:{type:'number'}}, additionalProperties:false },
+          element: { type: 'object', properties: { name:{type:'string'},type:{type:'string'},description:{type:'string'},status:{type:'string'},alias:{type:'string'} }, additionalProperties:false },
+          relationship: { type: 'object', properties: { name:{type:'string'},type:{type:'string'},description:{type:'string'},sourceGuid:{type:'string'},targetGuid:{type:'string'} }, additionalProperties:false },
+          diagram: { type: 'object', properties: { name:{type:'string'},type:{type:'string'},description:{type:'string'} }, additionalProperties:false },
+        }, additionalProperties:false } },
+      }, additionalProperties: false,
+    },
+  },
 ];
 
 // Every tool accepts an optional per-call `workspaceRoot` (absolute path,
@@ -3386,6 +3417,37 @@ async function runMutationCall(args, write, dependencies, buildMutations, lossAc
 }
 
 async function callTool(name, args = {}, dependencies = undefined) {
+  if (name === 'qea_read_model' || name === 'qea_apply_mutations') {
+    const root = resolveWorkspaceRoot(args);
+    const envPath = process.env.ARGO_EA_QEA;
+    const candidates = [];
+    if (envPath) candidates.push(path.isAbsolute(envPath) ? envPath : path.resolve(root, envPath));
+    else {
+      try { candidates.push(...fs.readdirSync(root).filter(file => file.toLowerCase().endsWith('.qea')).map(file => path.join(root,file))); } catch {}
+    }
+    const existing = [...new Set(candidates)].filter(file => fs.existsSync(file));
+    if (existing.length !== 1) throw new Error(existing.length ? `multiple QEA models found (${existing.map(path.basename).join(', ')}); set ARGO_EA_QEA` : 'no QEA model found (set ARGO_EA_QEA or place one .qea at the workspace root)');
+    const semanticQea = require('./qea-semantic-mcp.js');
+    const resolved=loadSchemaBundleAndOntology(root);
+    const mdgTools=require('./ea-mdg.js');
+    let eaTypeMapping=resolved.bundle.config?.eaMapping?.enabled===true
+      ? mdgTools.writeMdgTechnology(root,{writeTechnology:false}).mapping
+      : mdgTools.buildEaTypeMapping(resolved.bundle,resolved.ontology);
+    if (name === 'qea_apply_mutations') {
+      const enums=resolveTypeEnums(resolved.bundle);
+      for(const mutation of (args.mutations||[])){
+        const type=mutation.type==='addElement' ? mutation.element?.type : mutation.type==='addRelationship' ? mutation.relationship?.type : null;
+        const allowed=mutation.type==='addElement' ? enums.elementTypes : mutation.type==='addRelationship' ? enums.relationshipTypes : null;
+        if(type && Array.isArray(allowed) && allowed.length && !allowed.includes(type))
+          throw new Error(`type ${type} is not declared by the workspace ontology bundle`);
+      }
+    }
+    const response = name === 'qea_read_model'
+      ? semanticQea.readModel(existing[0], args,{typeMapping:eaTypeMapping})
+      : semanticQea.applyMutations(existing[0], args.mutations, { dryRun: args.dryRun, typeMapping:eaTypeMapping, ontology:resolved.ontology });
+    return toolResult({ ...response, qea: path.basename(existing[0]), savedModelOnly: true });
+  }
+
   if (name === 'getSystemArchitecture') {
     if (Object.prototype.hasOwnProperty.call(args, 'query')) {
       const validation = validateExplicitQuery(args.query);

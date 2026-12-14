@@ -6625,6 +6625,13 @@
           "description": "GIVEN the workspace schema opts into EA mapping; WHEN generating the MDG and running a full QEA projection; THEN the project MDG defines every resolved element and relationship type, every projected t_object/t_connector uses the corresponding stereotype and base EA type, and rerunning is idempotent.",
           "Input": "tests/ea-mdg.test.js",
           "acceptanceCriteria": "tests/ea-mdg.test.js"
+        },
+        {
+          "name": "AT-2791-21",
+          "type": "Acceptance Test",
+          "Input": "tests/qea-semantic-mcp.test.js",
+          "acceptanceCriteria": "tests/qea-semantic-mcp.test.js",
+          "description": "GIVEN an isolated QEA model with packages, objects, relationships and diagrams; WHEN an agent calls semantic QEA read/write MCP tools; THEN it reads them by EA GUID, applies scoped semantic changes, preserves unspecified fields and diagram geometry, rejects canonical-anchored mutations, and never accepts caller-supplied SQL."
         }
       ],
       "type": "Work Package"

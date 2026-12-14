@@ -74,6 +74,8 @@ test('AT argo-mcp-tools: kept validators and architecture tools are still advert
     'getArchitectureViewContext',
     'queryNeo4jGraph',
     'memory_search',
+    'qea_read_model',
+    'qea_apply_mutations',
     'previewSystemArchitectureMutation',
     'applySystemArchitectureMutation',
     'addArchitectureElement',
