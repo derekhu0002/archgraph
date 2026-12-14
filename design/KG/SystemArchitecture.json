@@ -15092,8 +15092,20 @@
     {
       "name": "里程碑：会话级白板通过 ARGO MCP 共享读写原型",
       "type": "Business Object",
-      "description": "Result: implemented shared ephemeral model board for Harness Agent and local Web UI. Natural language remains in Harness; UI creates a board and exposes sessionId; Agent reads/writes it with getSessionBoard/updateSessionBoard. Data is under .argo/temp/session-boards with 24h expiry; workspace graph remains unchanged by board edits. Existing MCP default behavior unchanged; JSON import/export is auxiliary. Commit ee362cfc9cb2014a3f4af7a718f55d0d05829322. Files: argo/scripts/argo-mcp-server.js, systemarchitecture-mcp-server.js, session-board.js, workspace-write-guard.js; scripts/ea-web-service.js; web/app.js, index.html, style.css; tests/session-board-mcp.test.js, acceptance-guardian.test.js. Verification: 41 related tests and follow-up 10 tests passed, zero fail/skip; validateSystemArchitecture passed. Pitfall: create response nests sessionId in board; corrected. Existing archgraph.qea changes preserved; deployment validation deferred. memory-capture: argo:design/KG/SystemArchitecture.json#argo-mcp",
-      "id": "argo-mcp"
+      "description": "Result: implemented shared ephemeral model board for Harness Agent and local Web UI. Natural language remains in Harness; UI creates a board and exposes sessionId; Agent reads/writes it with getSessionBoard/updateSessionBoard. Data is under .argo/temp/session-boards with 24h expiry; workspace graph remains unchanged by board edits. Existing MCP default behavior unchanged; JSON import/export is auxiliary. Commit ee362cfc9cb2014a3f4af7a718f55d0d05829322. Files: argo/scripts/argo-mcp-server.js, systemarchitecture-mcp-server.js, session-board.js, workspace-write-guard.js; scripts/ea-web-service.js; web/app.js, index.html, style.css; tests/session-board-mcp.test.js, acceptance-guardian.test.js. Verification: 41 related tests and follow-up 10 tests passed, zero fail/skip; validateSystemArchitecture passed. Pitfall: create response nests sessionId in board; corrected. Existing archgraph.qea changes preserved; deployment validation deferred. Historical capture: memory-capture: argo:design/KG/SystemArchitecture.json#argo-mcp\n\n2026-12-14 follow-up: user reversed the Agent-facing shared-board design. Removed getSessionBoard/updateSessionBoard from MCP definitions, dispatch, and write guard. The local Web UI still owns its temporary board through local HTTP APIs and .argo/temp/session-boards; Agent exchange remains in the Harness session using model-message JSON export/import. Updated the session-board work package and acceptance criteria, renamed the UI test file, and registered commit 7b4cadd (implementation) and bbbb677 (graph record). Verification: targeted 15 tests passed; validateSystemArchitecture passed; full npm test 884 passed / 2 failed / 0 skipped. The two failures are existing LTM membership assertions: tests/navigation-eval-dataset.test.js:65 and tests/overseer-ltm-layering.test.js:80, caused by current graph membership including agent, argo-mcp, and schema-ea-mdg-qea outside that test baseline. Decision: remove only the Agent MCP access while keeping the human UI cache and JSON handoff. Pitfall/fix: UI REST routes previously called MCP internally, so tool deletion would break the whiteboard; routes now call the session cache directly. Memory target T2 element: argo-mcp.\nmemory-capture: argo:design/KG/SystemArchitecture.json#argo-mcp",
+      "id": "argo-mcp",
+      "attributes": [
+        {
+          "name": "commit",
+          "value": "7b4cadd",
+          "description": "Removed Agent-facing session board MCP; local UI now reads/writes the ephemeral board directly and uses JSON exchange."
+        },
+        {
+          "name": "commit",
+          "value": "bbbb677",
+          "description": "Updated the session-board work package and acceptance record."
+        }
+      ]
     },
     {
       "name": "原型修订：白板默认为空并明确 Agent 协作目标",
