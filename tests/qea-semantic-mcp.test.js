@@ -96,3 +96,14 @@ test('AT-2791-21: semantic QEA MCP reads and writes by EA GUID without exposing 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('AT-2791-21: QEA semantic tools describe when the agent should call them', () => {
+  const readTool = TOOLS.find(tool => tool.name === 'qea_read_model');
+  const applyTool = TOOLS.find(tool => tool.name === 'qea_apply_mutations');
+  assert.match(readTool.description, /When the human/i);
+  assert.match(readTool.description, /design draft/i);
+  assert.match(readTool.description, /canonical architecture/i);
+  assert.match(applyTool.description, /When the human/i);
+  assert.match(applyTool.description, /design draft/i);
+  assert.match(applyTool.description, /dryRun/i);
+});

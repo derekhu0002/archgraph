@@ -437,7 +437,7 @@ const TOOLS = [
   },
   {
     name: 'qea_read_model',
-    description: 'Read the current saved EA QEA model through semantic objects. Resolve a package, element, relationship, or diagram by its EA GUID. Package reads include contained packages, elements, relationships, and diagrams. Each object reports whether it is a canonical projection or QEA working-model content. The caller never supplies SQL.',
+    description: 'When the human discusses, or asks you to inspect, review, or analyze, a design draft, sketch, or work-in-progress model in the workspace EA model (the saved .qea working model - e.g. human-drawn or unanchored content, or a co-edited draft not yet in the canonical architecture graph), call this tool to read it through semantic objects. Resolve a package, element, relationship, or diagram by its EA GUID; package reads include contained packages, elements, relationships, and diagrams. Each object reports whether it is a canonical projection (read-only here) or QEA working-model content. For canonical architecture questions use getSystemArchitecture / getIntentElementContext / queryNeo4jGraph instead. The caller never supplies SQL.',
     inputSchema: {
       type: 'object', required: ['kind','guid'],
       properties: {
@@ -448,7 +448,7 @@ const TOOLS = [
   },
   {
     name: 'qea_apply_mutations',
-    description: 'Apply semantic changes to the saved QEA working model. Supports add/update/remove for elements and relationships plus add/update/remove for diagrams (EA views). Element deletion refuses while relationships remain. Every removal requires acknowledgeLoss and returns a semantic snapshot. Canonical-projection objects are read-only and must be changed through ARGO canonical graph mutations. Writes are transactional; dryRun previews then rolls back. The caller never supplies SQL.',
+    description: 'When the human asks you to record, revise, or clean up a design draft or working model in the workspace EA model (elements, relationships, or diagrams/views in the saved .qea model) - e.g. while discussing or reviewing a design draft - call this tool; prefer dryRun:true to preview first. Supports add/update/remove for elements and relationships plus add/update/remove for diagrams (EA views). Element deletion refuses while relationships remain. Every removal requires acknowledgeLoss and returns a semantic snapshot. Canonical-projection objects are read-only and must be changed through ARGO canonical graph mutations. Writes are transactional; dryRun previews then rolls back. The caller never supplies SQL.',
     inputSchema: {
       type: 'object', required: ['mutations'],
       properties: {
