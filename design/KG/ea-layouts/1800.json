@@ -2,13 +2,9 @@
   "version": 1,
   "graphKey": "D:\\Projects\\archgraph\\design\\KG\\SystemArchitecture.json",
   "view_id": "1800",
-  "signature": "00e7c20ccdc9a44f7cb990f0b0cea96921953a64b9955cc08ee75dfd9a23a63f",
-  "updatedAt": "2026-09-03T12:26:22.522Z",
+  "signature": "2a807293d8ed85391ef9e0de844d507d68b1da6eba5f0e801865579bc24dc586",
+  "updatedAt": "2026-12-13T12:43:08.379Z",
   "elements": {
-    "2100": {
-      "x": -170,
-      "y": 0
-    },
     "2758": {
       "x": -320,
       "y": 324
@@ -41,25 +37,13 @@
       "x": 420,
       "y": -140
     },
-    "2785": {
-      "x": -70,
-      "y": 120
-    },
-    "2786": {
-      "x": 635,
-      "y": 499
-    },
-    "2787": {
-      "x": 470,
-      "y": 110
-    },
-    "2788": {
-      "x": 1090,
-      "y": 220
-    },
     "subgraph-semantic-retrieval-001": {
       "x": 774,
       "y": -229
+    },
+    "ea-tooling-diagram-001": {
+      "x": 40,
+      "y": -440
     }
   }
 }
