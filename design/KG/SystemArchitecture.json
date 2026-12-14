@@ -15158,6 +15158,11 @@
           "name": "commit",
           "value": "d3e5a0a",
           "description": "argo/scripts/{ea-mdg.js,ea-qea-sync.js}; tests/ea-mdg.test.js; .argo/ea/AG2AF3E65863.xml（schema 指纹缓存 MDG；跨项目注册表复用；只在缺失/过期时生成/安装）"
+        },
+        {
+          "name": "commit",
+          "value": "6c286ca",
+          "description": "argo/scripts/ea-mdg.js; tests/ea-mdg.test.js; .argo/ea/AG2AF3E65863.xml（将元素与关系工具合并到单一 *_Model toolbox 页，保留各自 stereotype/base metatype）"
         }
       ],
       "id": "schema-ea-mdg-qea",
@@ -15165,7 +15170,7 @@
         {
           "name": "AT-ea-mdg-projection-installs-user-technology-01",
           "type": "Acceptance Test",
-          "description": "GIVEN 一个或多个 workspace 使用相同或不同的 schema；WHEN 重复 QEA 投影、缺少/过期 MDG 或跨项目投影相同本体；THEN 通过规范化本体指纹复用单一 Technology ID 与 EA 安装文件，仅在 MDG 内容变化或副本缺失时写入/安装，QEA 始终使用相同类型映射，dry-run 不产生安装副作用。",
+          "description": "GIVEN 一个或多个 workspace 使用相同或不同的 schema；WHEN 重复 QEA 投影、缺少/过期 MDG 或跨项目投影相同本体；THEN 通过规范化本体指纹复用单一 Technology ID 与 EA 安装文件，仅在 MDG 内容变化或副本缺失时写入/安装，QEA 始终使用相同类型映射，dry-run 不产生安装副作用；MDG 的元素与关系工具在同一个 *_Model toolbox 页中呈现且仍保持各自类型映射。",
           "Input": "tests/ea-mdg.test.js",
           "acceptanceCriteria": "tests/ea-mdg.test.js"
         }
