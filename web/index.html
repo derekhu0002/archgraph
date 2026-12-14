@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ArchGraph · 模型会话白板</title>
+  <title>ArchGraph · 图谱编辑器</title>
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/vendor/maxgraph/maxgraph.css">
 </head>
 <body>
   <header>
-    <h1>ArchGraph <span class="brand-light">模型会话白板</span></h1>
-    <p class="subtitle">用模型消息与 Agent 交换设计和修改</p>
+    <h1>ArchGraph <span class="brand-light">图谱编辑器</span></h1>
+    <p class="subtitle">按项目本体查看和编辑图谱</p>
   </header>
 
   <main id="app-shell">
@@ -30,7 +30,6 @@
         </details>
         <span id="current-project" class="muted"></span>
         <span id="current-view-hint" class="muted"></span>
-        <button id="btn-session" class="session-primary" title="创建或查看会话白板">会话白板</button>
         <details id="tools-menu" class="toolbar-menu tools-menu">
           <summary>工具 <span class="chevron">⌄</span></summary>
           <div class="menu-popover tools-popover">
@@ -50,26 +49,18 @@
       <aside id="left-panel">
         <div class="panel-header">
           <h2>模型树</h2>
-          <span class="muted">项目视图 · 不会自动载入白板</span>
+          <span class="muted">项目视图</span>
         </div>
         <ul id="view-list"></ul>
       </aside>
 
       <section id="center-panel">
-        <div id="no-selection" class="placeholder">从左上角选择一个工作区，然后打开模型视图或创建会话白板开始建模。</div>
+        <div id="no-selection" class="placeholder">从左上角选择一个工作区，然后打开模型视图开始建模。</div>
         <div id="graph-panel" hidden>
           <div class="canvas-heading"><div><span class="eyebrow">SHARED MODEL</span><h3 id="graph-title">图形化视图</h3></div><div class="canvas-heading-actions"><div id="canvas-tools" class="canvas-tools"><button id="btn-add-concept" class="secondary" disabled>＋ 元素</button><button id="btn-add-relationship" class="secondary" disabled>连接关系</button></div><span id="canvas-mode" class="state-pill">项目图谱</span></div></div>
           <div id="graph-container"></div>
           <p class="hint">MaxGraph 画布：拖动背景平移 / 滚轮缩放 / 点选查看详情 / 拖动顶点（坐标自动持久化到布局侧车），随窗口自适应。</p>
         </div>
-        <section id="conversation-dock" class="is-collapsed" aria-label="模型会话">
-          <div class="dock-top"><div><span class="eyebrow">SESSION BOARD · LOCAL</span><strong>会话白板</strong><p>本次会话的临时建模空间；通过模型消息与 Agent 交换</p></div><div class="dock-top-actions"><span class="draft-indicator"><i></i>本次会话</span><button id="btn-dock-toggle" class="dock-toggle" aria-expanded="false">新建白板 <span>⌃</span></button></div></div>
-          <div id="board-setup" class="board-setup"><label>白板名称<input id="board-name" value="模型讨论" maxlength="120"></label><label>起始内容<select id="board-seed"><option value="blank">空白画布</option><option value="view" disabled>从当前打开的视图开始</option></select></label><button id="btn-create-board">创建白板</button></div>
-          <textarea id="session-note" rows="2" placeholder="记录模型背景或问题；复制模型消息时会一并交给 Agent。"></textarea>
-          <div id="board-identity" hidden><div class="identity-line"><span class="eyebrow">当前会话模型</span><strong id="board-title"></strong><span id="board-project" class="state-pill"></span><span id="board-scope" class="state-pill">空白会话模型</span><span id="board-id" class="board-id"></span></div><div class="dock-actions"><button id="btn-sync-board" class="secondary">保存白板修改</button><span id="session-feedback" role="status"></span></div></div>
-          <details class="model-transfer"><summary>模型文件（备用导入 / 导出）</summary><div class="dock-actions"><button id="btn-export-model" class="secondary">复制 JSON</button><button id="btn-download-model" class="secondary">下载 JSON</button><button id="btn-import-model" class="secondary">导入 Agent 回复</button><input id="model-file" type="file" accept="application/json,.json" hidden></div></details>
-          <div id="model-diff" hidden></div>
-        </section>
         <dialog id="canvas-editor" class="canvas-editor">
           <form id="canvas-editor-form">
             <div class="editor-heading"><div><span class="eyebrow">ONTOLOGY MODEL</span><h2 id="canvas-editor-title">添加元素</h2></div><button type="button" id="btn-editor-close" class="icon-button" aria-label="关闭">×</button></div>

@@ -154,50 +154,21 @@ test('AT-2788-S2-01：三栏外壳全区域自适应（1600/1024/640 三档视�
     // 模型树列出视图与成员（打开视图前：视图行已列出）
     assert.ok(await page.locator('#view-list .tree-view-row:has-text("V100")').isVisible(), '模型树应列出视图');
 
-    // Session whiteboard starts blank; user explicitly opts into seeding a project view.
-    await page.click('#btn-session');
-    await page.click('#btn-create-board');
-    await page.waitForSelector('#board-identity:not([hidden])');
-    assert.equal(await page.locator('#board-setup').isVisible(), false, '白板创建后隐藏初始化表单');
-    assert.ok(await page.locator('#graph-container').evaluate((el) => el.getBoundingClientRect().height > 300), '会话白板打开后画布仍应保持主工作区尺寸');
-    assert.equal(await page.locator('#graph-container svg rect[rx]').count(), 0, 'blank session board must not silently load project graph');
-    assert.match(await page.locator('#board-id').innerText(), /^board_[a-f0-9]{32}$/);
-    await page.click('#btn-add-concept');
-    assert.equal(await page.locator('#element-fields').isVisible(), true, '新增元素时只展示元素表单');
-    assert.equal(await page.locator('#relationship-fields').isVisible(), false, '新增元素时隐藏关系表单');
-    assert.ok(await page.locator('#concept-type option').count() > 1, '元素类型应从当前工作区本体加载');
-    await page.locator('#concept-name').fill('Session idea');
-    await page.locator('#concept-description').fill('Created directly from the whiteboard');
-    await page.locator('#btn-editor-submit').click();
-    await page.waitForFunction(() => document.querySelector('#session-feedback').textContent.includes('已添加'), null, {timeout:8000});
-    await page.click('#btn-add-concept');
-    await page.locator('#concept-name').fill('Second idea');
-    await page.locator('#btn-editor-submit').click();
-    await page.waitForFunction(() => document.querySelector('#session-feedback').textContent.includes('已添加'), null, {timeout:8000});
-    await page.click('#btn-add-relationship');
-    await page.locator('#relation-name').fill('协作于');
-    await page.locator('#btn-editor-submit').click();
-    await page.waitForFunction(() => document.querySelector('#session-feedback').textContent.includes('已添加关系'), null, {timeout:8000});
-    assert.match(await page.locator('#session-feedback').innerText(),/会话白板/);
-    assert.equal(JSON.parse(fs.readFileSync(path.join(projectRoot,...GRAPH_REL),'utf8')).elements.length,3,'session edit must not mutate project graph');
-    const sessionProjects=(await(await fetch(`http://127.0.0.1:${port}/api/projects`)).json()).projects;
-    const sessionId=await page.locator('#board-id').innerText();
-    const sessionModel=(await(await fetch(`http://127.0.0.1:${port}/api/projects/${sessionProjects[0].id}/session-boards/${sessionId}`)).json()).board.model;
-    assert.equal(sessionModel.nodes.length,2,'canvas concept creation should reach session board');
-    assert.equal(sessionModel.edges.length,1,'canvas relationship creation should reach session board');
-    await page.click('#btn-dock-toggle');
-    assert.equal(await page.locator('#conversation-dock').evaluate((el) => el.classList.contains('is-collapsed')), true, '会话辅助面板应可收起以腾出画布空间');
+    // Session-board interaction has been retired; regular project editing remains.
+    for (const selector of ['#btn-session', '#conversation-dock', '#btn-export-model', '#btn-import-model']) {
+      assert.equal(await page.locator(selector).count(), 0, `session-board UI must be absent: ${selector}`);
+    }
     await page.click('#tab-properties');
 
     // ② 无横向溢出
     await assertNoHorizontalOverflow(page, '宽屏 1600×900');
-    const canvasWide = await page.locator('#graph-container').boundingBox();
 
     // 点视图 → 画布渲染顶点
     await page.click('#view-list .tree-view-row:has-text("V100")');
     await page.waitForSelector('#graph-container svg', { timeout: 20000 });
     await page.waitForSelector('#graph-container svg rect[rx]', { timeout: 20000 });
     await page.waitForFunction(() => document.querySelectorAll('#graph-container svg rect[rx]').length >= 3, null, {timeout:10000});
+    const canvasWide = await page.locator('#graph-container').boundingBox();
     const vertexCount = await page.locator('#graph-container svg rect[rx]').count();
     assert.ok(vertexCount >= 3, `画布应渲染 3 个顶点（实际 ${vertexCount}）`);
 

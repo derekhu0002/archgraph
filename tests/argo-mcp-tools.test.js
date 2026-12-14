@@ -46,10 +46,10 @@ test('AT argo-mcp-tools: generateArchitectureDiffPlantuml is removed from tools/
   assert.ok(!toolNames.includes('generateArchitectureDiffPlantuml'), 'generateArchitectureDiffPlantuml must be removed');
 });
 
-test('AT argo-mcp-tools: session board remains UI-only and is absent from tools/list', () => {
-  // GIVEN the session board is a human editing surface with JSON handoff
+test('AT argo-mcp-tools: retired session board tool names stay absent from tools/list', () => {
+  // GIVEN the session board feature has been retired
   const toolNames = listTools();
-  // THEN Agents cannot read or mutate the UI's ephemeral session board via MCP
+  // THEN old tool names cannot return to the Agent-facing MCP surface
   assert.ok(!toolNames.includes('getSessionBoard'), 'getSessionBoard must not be advertised');
   assert.ok(!toolNames.includes('updateSessionBoard'), 'updateSessionBoard must not be advertised');
 });

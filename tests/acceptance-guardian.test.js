@@ -87,7 +87,7 @@ const DELIVERABLE_GUARDS = [
   ['FEATURE: docs detail pages (getting-started / capabilities / worked case)', 'tests/docs-pages.test.js'],
   ['WeChat publishing deliverable', 'tests/wechat-article.test.js'],
   ['EA tooling deliverable (web-service + import)', 'tests/ea-web-service-impl.test.js'],
-  ['FEATURE: human-only ephemeral session board with JSON handoff', 'tests/session-board-ui.test.js'],
+  ['FEATURE: session board retired (no UI, local API, or cache module)', 'tests/session-board-removal.test.js'],
   ['FEATURE: cross-project graph query (projectId -> federation center)', 'tests/external-graph-query.test.js'],
   ['FEATURE: cross-project workspaceRoot is read-only (write pinned to home workspace)', 'tests/workspace-write-guard.test.js'],
   ['FEATURE: local cross-project access boundary per harness (dsh bridge pins the session workspace)', 'tests/dsh-cross-project-access.test.js'],

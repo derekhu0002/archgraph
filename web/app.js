@@ -28,11 +28,6 @@
     resizeHandler: null,
     layoutSaveTimer: null,
     lastSavedLayout: '',
-    sourceGraph: null,
-    boardId: null,
-    boardUpdatedAt: null,
-    boardPoll: null,
-    boardName: null,
     ontology: null,
     canvasEditMode: null,
   };
@@ -62,50 +57,6 @@
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
   }
-
-  function makeModelMessage() {
-    if (!state.graph) throw new Error('请先打开一个模型视图');
-    return { format: 'archgraph-model-message', version: 1,
-      project: state.projects.find(p => p.id === state.selectedProjectId)?.name || 'Project',
-      view: { id: state.currentViewId, name: $('graph-title').textContent },
-      note: $('session-note').value.trim(), nodes: state.graph.nodes || [], edges: state.graph.edges || [],
-      sentAt: new Date().toISOString() };
-  }
-  async function exportModelMessage(download) {
-    try {
-      const payload = makeModelMessage(); const json = JSON.stringify(payload, null, 2);
-      if (download) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([json], {type:'application/json'})); a.download='archgraph-model-message.json'; a.click(); URL.revokeObjectURL(a.href); }
-      else if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(json);
-      else { const t=document.createElement('textarea'); t.value=json; document.body.append(t); t.select(); document.execCommand('copy'); t.remove(); }
-      $('session-feedback').textContent = download ? '模型消息已下载，可附到 Harness 会话。' : '已复制模型消息，粘贴到 Harness 会话并附上说明。';
-    } catch(e) { $('session-feedback').textContent=e.message; }
-  }
-  function importModelMessage(file) {
-    const reader=new FileReader(); reader.onload=()=>{ try {
-      const incoming=JSON.parse(String(reader.result));
-      if(incoming.format!=='archgraph-model-message'||!Array.isArray(incoming.nodes)||!Array.isArray(incoming.edges)) throw new Error('文件不是 ArchGraph 模型消息');
-      const current=makeModelMessage(); const before=new Map(current.nodes.map(n=>[String(n.id),JSON.stringify(n)])); const after=new Map(incoming.nodes.map(n=>[String(n.id),JSON.stringify(n)]));
-      const added=[...after.keys()].filter(id=>!before.has(id)).length, changed=[...after.keys()].filter(id=>before.has(id)&&before.get(id)!==after.get(id)).length, removed=[...before.keys()].filter(id=>!after.has(id)).length;
-      if(!state.sourceGraph) state.sourceGraph=current;
-      state.graph={...state.graph,nodes:incoming.nodes,edges:incoming.edges}; renderGraph();
-      const box=$('model-diff'); box.hidden=false; box.innerHTML=`<strong>Agent 回复 · 会话草稿</strong><span>新增 ${added} · 修改 ${changed} · 移除 ${removed}</span><button id="btn-restore-source" class="secondary">恢复原图</button><p>${escapeHtml(incoming.note||'Agent 模型已载入画布，可继续查看。')}　<em>尚未写入项目图谱</em></p>`;
-      $('btn-restore-source').addEventListener('click',()=>{state.graph={...state.graph,nodes:state.sourceGraph.nodes,edges:state.sourceGraph.edges};state.sourceGraph=null;renderGraph();box.hidden=true;$('session-feedback').textContent='已恢复项目原图；草稿未写入图谱。';});
-      $('session-feedback').textContent=`已载入 ${incoming.nodes.length} 个概念、${incoming.edges.length} 条关系；当前为会话草稿。`;
-    } catch(e){$('session-feedback').textContent='导入失败：'+e.message;} }; reader.readAsText(file);
-  }
-  async function syncSessionBoard(create=false){
-    try{
-      const seed=$('board-seed').value,model=state.boardId&&!create&&state.graph?{nodes:state.graph.nodes||[],edges:state.graph.edges||[]}:seed==='view'&&state.graph?{nodes:state.graph.nodes||[],edges:state.graph.edges||[]}:{nodes:[],edges:[]},note=$('session-note').value.trim();
-      if(!state.selectedProjectId)throw new Error('先选择项目，白板才会绑定到正确的 workspace');
-      if(!state.boardId||create){const name=$('board-name').value.trim()||'模型讨论';const r=await api(`/api/projects/${state.selectedProjectId}/session-boards`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,model,note})});state.boardId=r.board.sessionId;state.boardName=r.board.name;state.boardUpdatedAt=r.board.updatedAt;}
-      else{const r=await api(`/api/projects/${state.selectedProjectId}/session-boards/${state.boardId}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({model,note})});state.boardUpdatedAt=r.board.updatedAt;}
-      $('board-setup').hidden=true;$('board-identity').hidden=false;$('board-title').textContent=state.boardName;$('board-id').textContent=state.boardId;$('board-scope').textContent=seed==='view'?'当前视图局部模型':'空白会话模型';$('board-project').textContent=`项目：${state.projects.find(p=>p.id===state.selectedProjectId)?.name||'当前项目'}`;$('status-bar').textContent=seed==='view'?'白板只包含你明确选定的当前视图。':'白板为空；项目图谱未载入。';
-      state.graph={nodes:model.nodes,edges:model.edges};$('graph-title').textContent=state.boardName;$('canvas-mode').textContent='会话白板';$('graph-panel').hidden=false;$('no-selection').hidden=true;renderGraph();
-      $('session-feedback').textContent='白板已创建。可复制模型消息发送给 Agent，再导入它返回的修改。';
-      if(state.boardPoll)clearInterval(state.boardPoll);state.boardPoll=setInterval(pollSessionBoard,1800);
-    }catch(e){$('session-feedback').textContent='白板同步失败：'+e.message;}
-  }
-  async function pollSessionBoard(){if(!state.boardId||!state.selectedProjectId)return;try{const r=await api(`/api/projects/${state.selectedProjectId}/session-boards/${state.boardId}`);const b=r.board;if(!b||b.updatedAt===state.boardUpdatedAt)return;state.boardUpdatedAt=b.updatedAt;if(b.model&&Array.isArray(b.model.nodes)&&Array.isArray(b.model.edges)){state.graph={...state.graph,nodes:b.model.nodes,edges:b.model.edges};renderGraph();$('session-feedback').textContent='白板内容已更新。';}}catch{/* Board may expire when session ends. */}}
 
   // ------------------------------------------------------------------
   // 项目（顶栏）：列表 / 添加 / 移除（WP2787 能力全保留）
@@ -223,13 +174,10 @@
   }
 
   async function selectProject(id) {
-    if(state.boardPoll)clearInterval(state.boardPoll);
-    state.boardPoll=null;state.boardId=null;state.boardName=null;$('board-identity').hidden=true;$('board-setup').hidden=false;
     state.selectedProjectId = id;
     $('workspace').classList.add('has-project');
     $('project-menu').open = false;
     state.currentViewId = null;
-    const viewOption=$('board-seed').querySelector('option[value="view"]');viewOption.disabled=true;viewOption.textContent='从当前打开的视图开始';$('board-seed').value='blank';
     state.graph = null;
     destroyGraph();
     $('graph-panel').hidden = true;
@@ -310,7 +258,6 @@
   // ------------------------------------------------------------------
 
   async function openView(viewId, viewName) {
-    if(state.boardId){if(state.boardPoll)clearInterval(state.boardPoll);state.boardPoll=null;state.boardId=null;state.boardName=null;$('board-identity').hidden=true;$('board-setup').hidden=false;$('session-feedback').textContent='已切回项目视图。白板保留在会话临时区。';}
     state.currentViewId = viewId;
     renderViews();
     const data = await api(`/api/projects/${state.selectedProjectId}/views/${viewId}/graph`);
@@ -330,7 +277,6 @@
       /* 布局侧车不可用：使用图端点默认坐标 */
     }
     state.graph = data;
-    const viewOption=$('board-seed').querySelector('option[value="view"]');viewOption.disabled=false;viewOption.textContent=`从当前视图开始：${viewName}`;
     state.lastSavedLayout = '';
     $('graph-title').textContent = `视图：${viewName}`;
     $('current-view-hint').textContent = `当前视图：${viewName}`;
@@ -437,7 +383,7 @@
   }
 
   function updateCanvasActionState() {
-    const canEdit = Boolean(state.graph && (state.boardId || state.currentViewId));
+    const canEdit = Boolean(state.graph && state.currentViewId);
     $('btn-add-concept').disabled = !canEdit;
     $('btn-add-relationship').disabled = !canEdit || (state.graph?.nodes || []).length < 2;
   }
@@ -455,15 +401,15 @@
   }
 
   function openCanvasEditor(mode) {
-    if (!state.graph || (!state.boardId && !state.currentViewId)) {
-      $('status-bar').textContent = '先打开一个模型视图，或创建会话白板，再从画布添加内容。';
+    if (!state.graph || !state.currentViewId) {
+      $('status-bar').textContent = '先打开一个模型视图，再从画布添加内容。';
       return;
     }
     state.canvasEditMode = mode;
     const isElement = mode === 'element';
     $('canvas-editor-title').textContent = isElement ? '添加元素' : '创建关系';
     $('btn-editor-submit').textContent = isElement ? '添加元素' : '创建关系';
-    $('canvas-editor-hint').textContent = state.boardId ? '更改只写入本次会话白板。' : '更改会写入当前项目图谱和视图。';
+    $('canvas-editor-hint').textContent = '更改会写入当前项目图谱和视图。';
     $('element-fields').hidden = !isElement;
     $('relationship-fields').hidden = isElement;
     $('element-fields').querySelectorAll('input,select,textarea').forEach((field) => { field.disabled = !isElement; });
@@ -510,7 +456,7 @@
       const target = $('relation-target').value;
       if (!source || !target || !$('relation-type').value) return;
       if (source === target) {
-        $('session-feedback').textContent = '关系的起点和终点请选择两个不同元素。';
+        $('edit-feedback').textContent = '关系的起点和终点请选择两个不同元素。';
         return;
       }
       const type = $('relation-type').value;
@@ -518,31 +464,15 @@
       payload = { relationship: { id, name: $('relation-name').value.trim() || type, type, source_id: source, target_id: target }, view_ids: viewIds };
     }
     try {
-      if (state.boardId) {
-        const nodes = [...(state.graph.nodes || [])];
-        const edges = [...(state.graph.edges || [])];
-        if (isElement) {
-          nodes.push({ id, label: payload.element.name, type: payload.element.type, layer: '', x: 140 + (nodes.length % 4) * 190, y: 100 + Math.floor(nodes.length / 4) * 100, data: { description: payload.element.description } });
-        } else {
-          const relation = payload.relationship;
-          edges.push({ id, source: relation.source_id, target: relation.target_id, type: relation.type, label: relation.name });
-        }
-        state.graph = { ...state.graph, nodes, edges };
-        renderGraph();
-        await syncSessionBoard(false);
-        $('session-feedback').textContent = isElement ? '已添加元素到会话白板；项目图谱未修改。' : '已添加关系到会话白板；项目图谱未修改。';
-      } else {
-        await api(`/api/projects/${state.selectedProjectId}/edit`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op, payload }) });
-        const viewId = state.currentViewId;
-        const viewName = state.views.find((view) => view.view_id === viewId)?.view_name;
-        await Promise.all([loadStatus(), loadViews()]);
-        if (viewId) await openView(viewId, viewName || viewId);
-        $('edit-feedback').textContent = isElement ? '元素已添加到当前视图。' : '关系已添加到当前视图。';
-      }
+      await api(`/api/projects/${state.selectedProjectId}/edit`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op, payload }) });
+      const viewId = state.currentViewId;
+      const viewName = state.views.find((view) => view.view_id === viewId)?.view_name;
+      await Promise.all([loadStatus(), loadViews()]);
+      if (viewId) await openView(viewId, viewName || viewId);
+      $('edit-feedback').textContent = isElement ? '元素已添加到当前视图。' : '关系已添加到当前视图。';
       $('canvas-editor').close();
     } catch (error) {
-      if (state.boardId) $('session-feedback').textContent = `白板更新失败：${error.message}`;
-      else $('edit-feedback').textContent = `添加失败：${error.message}`;
+      $('edit-feedback').textContent = `添加失败：${error.message}`;
     }
   }
 
@@ -795,17 +725,6 @@
       return;
     }
     try {
-      if(state.boardId){
-        const nodes=[...(state.graph?.nodes||[])],edges=[...(state.graph?.edges||[])];
-        if(op==='addElement'){const e=payload.element||{};const id=String(e.id||`concept_${crypto.randomUUID().slice(0,8)}`);nodes.push({id,label:e.name||id,type:e.type||'Concept',layer:'',x:160+(nodes.length%4)*190,y:120+Math.floor(nodes.length/4)*100,data:{description:e.description||'',attributes:e.attributes||[]}});}
-        else if(op==='updateElement'){const n=nodes.find(x=>String(x.id)===String(payload.id));if(n)Object.assign(n,{label:payload.patch?.name||n.label,type:payload.patch?.type||n.type,data:{...(n.data||{}),...(payload.patch||{})}});}
-        else if(op==='removeElement'){const id=String(payload.id);for(let i=nodes.length-1;i>=0;i--)if(String(nodes[i].id)===id)nodes.splice(i,1);for(let i=edges.length-1;i>=0;i--)if(String(edges[i].source)===id||String(edges[i].target)===id)edges.splice(i,1);}
-        else if(op==='addRelationship'){const r=payload.relationship||{};edges.push({id:String(r.id||`relation_${crypto.randomUUID().slice(0,8)}`),source:String(r.source_id||r.source),target:String(r.target_id||r.target),type:r.type||r.name||'Association',label:r.name||r.type||'Association'});}
-        else if(op==='updateRelationship'){const e=edges.find(x=>String(x.id)===String(payload.id));if(e)Object.assign(e,{type:payload.patch?.type||e.type,label:payload.patch?.name||payload.patch?.type||e.label});}
-        else if(op==='removeRelationship'){for(let i=edges.length-1;i>=0;i--)if(String(edges[i].id)===String(payload.id))edges.splice(i,1);}
-        else throw new Error('会话白板仅接受元素和关系编辑。');
-        state.graph={...state.graph,nodes,edges};renderGraph();await syncSessionBoard(false);$('edit-feedback').textContent=`会话白板已更新：${op}（未写入项目图谱）`;return;
-      }
       const result = await api(`/api/projects/${state.selectedProjectId}/edit`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -901,22 +820,11 @@
     });
     $('btn-toggle-left').addEventListener('click', () => togglePanel('left-panel'));
     $('btn-toggle-right').addEventListener('click', () => togglePanel('right-panel'));
-    const dock=$('conversation-dock');
-    const toggleDock=(open)=>{dock.classList.toggle('is-collapsed',!open);$('btn-dock-toggle').setAttribute('aria-expanded',String(open));$('btn-dock-toggle').innerHTML=open?'收起 <span>⌄</span>':'新建白板 <span>⌃</span>';if(open)setTimeout(()=>$('board-name').focus(),80);};
-    $('btn-session').addEventListener('click',()=>{if(!state.selectedProjectId){$('project-menu').open=true;return;}toggleDock(dock.classList.contains('is-collapsed'));});
-    $('btn-dock-toggle').addEventListener('click',()=>toggleDock(dock.classList.contains('is-collapsed')));
-    $('btn-export-model').addEventListener('click',()=>exportModelMessage(false));
-    $('btn-download-model').addEventListener('click',()=>exportModelMessage(true));
-    $('btn-import-model').addEventListener('click',()=>$('model-file').click());
-    $('btn-create-board').addEventListener('click',()=>syncSessionBoard(true));
-    $('btn-sync-board').addEventListener('click',()=>syncSessionBoard(false));
     $('btn-add-concept').addEventListener('click', () => openCanvasEditor('element'));
     $('btn-add-relationship').addEventListener('click', () => openCanvasEditor('relationship'));
     $('canvas-editor-form').addEventListener('submit', saveCanvasEdit);
     $('btn-editor-close').addEventListener('click', () => $('canvas-editor').close());
     $('btn-editor-cancel').addEventListener('click', () => $('canvas-editor').close());
-    $('board-seed').addEventListener('change',e=>{if(e.target.value==='view'&&!state.currentViewId){e.target.value='blank';$('session-feedback').textContent='请先在左侧打开一个视图，再选择它作为白板起始内容。';}});
-    $('model-file').addEventListener('change',e=>{if(e.target.files[0])importModelMessage(e.target.files[0]);e.target.value='';});
     $('tab-properties').addEventListener('click', () => switchRightTab('properties'));
     $('tab-advanced').addEventListener('click', () => switchRightTab('advanced'));
     $('edit-op').addEventListener('change', (event) => renderEditForm(event.target.value));
