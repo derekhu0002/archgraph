@@ -19,6 +19,7 @@
 const { DatabaseSync } = require('node:sqlite');
 const DEBUG = !!process.env.EA_QEA_DEBUG;
 const crypto = require('node:crypto');
+const layout = require('./ea-diagram-layout.js');
 
 const SYNC_PACKAGE_NAME = 'ArchGraph Sync';
 const DIAGRAM_TYPE = 'Logical';
@@ -341,7 +342,7 @@ function syncGraphToQea(graph, qeaPath, opts) {
   const stages = {};
   const stats = {
     added: { elements: 0, relationships: 0, diagrams: 0, diagramObjects: 0, diagramLinks: 0 },
-    updated: { elements: 0, relationships: 0, diagrams: 0 },
+    updated: { elements: 0, relationships: 0, diagrams: 0, diagramObjects: 0 },
     skipped: { elements: 0, relationships: 0, diagrams: 0 },
     removed: { diagramObjects: 0, diagramLinks: 0 },
     deleteCandidates: 0, deleted: 0,
@@ -702,6 +703,7 @@ function syncGraphToQea(graph, qeaPath, opts) {
     const canonicalRelCids = new Set(
       [...relAliasToId.values()].filter((v) => v >= 0).map((v) => Number(v))
     );
+    const relayout = o.relayout === true;
     for (const view of graph.views || []) {
       if (!view || view.view_id === undefined || view.view_id === null) { continue; }
       const viewId = String(view.view_id);
@@ -727,28 +729,103 @@ function syncGraphToQea(graph, qeaPath, opts) {
         for (const oid of stale) { placedObjs.delete(oid); }
       }
 
-      const nextSeq = objs.length;
-      const newObjs = [];
-      let seq = nextSeq;
+      // wanted member objects in view order (deduped, must exist in the .qea)
+      const wantedOids = [];
+      const wantedSeen = new Set();
       for (const elId of incl) {
         const oid = elemIdByAliasAll.get(String(elId));
         if (oid === undefined) { continue; }
-        if (placedObjs.has(Number(oid))) { continue; }
-        const col = seq % 6;
-        const row = Math.floor(seq / 6);
-        newObjs.push({
-          Diagram_ID: diagramId, Object_ID: Number(oid),
-          RectLeft: 40 + col * 260, RectTop: 40 + row * 160,
-          RectRight: 40 + col * 260 + 180, RectBottom: 40 + row * 160 + 90,
-          Sequence: seq,
+        const numericOid = Number(oid);
+        if (wantedSeen.has(numericOid)) { continue; }
+        wantedSeen.add(numericOid);
+        wantedOids.push(numericOid);
+      }
+
+      // Existing geometry rows (still-visible members and human-drawn shapes) are read
+      // for layout. Preserve mode keeps them pinned (never rewritten); relayout mode
+      // recomputes every wanted member box deterministically.
+      const geometryRows = db.prepare(
+        'SELECT rowid AS row_id, Object_ID, RectLeft, RectTop, RectRight, RectBottom FROM t_diagramobjects WHERE Diagram_ID=? ORDER BY Sequence'
+      ).all(diagramId);
+      const existingRectsById = new Map();
+      const rowIdByObjectId = new Map();
+      for (const row of geometryRows) {
+        const oid = Number(row.Object_ID);
+        rowIdByObjectId.set(oid, Number(row.row_id));
+        const rect = layout.rectLoose({
+          left: row.RectLeft, top: row.RectTop, right: row.RectRight, bottom: row.RectBottom,
         });
-        placedObjs.add(Number(oid));
-        seq++;
+        if (rect) { existingRectsById.set(oid, rect); }
       }
-      if (newObjs.length > 0 && !o.dryRun) {
-        insertMany(db, 't_diagramobjects', ['Diagram_ID', 'Object_ID', 'RectLeft', 'RectTop', 'RectRight', 'RectBottom', 'Sequence'], newObjs);
+      const missingOids = wantedOids.filter((oid) => !placedObjs.has(oid));
+
+      const nodesInput = relayout ? wantedOids : [...existingRectsById.keys(), ...wantedOids];
+      const nodes = [];
+      const nodeSeen = new Set();
+      for (const oid of nodesInput) {
+        const key = String(Number(oid));
+        if (nodeSeen.has(key)) continue;
+        nodeSeen.add(key);
+        nodes.push({ id: key });
       }
-      stats.added.diagramObjects += newObjs.length;
+      const edges = [];
+      for (const relId of view.included_relationships || []) {
+        const rel = (graph.relationships || []).find((entry) => entry && String(entry.id) === String(relId));
+        if (!rel) continue;
+        const sourceOid = elemIdByAliasAll.get(String(rel.source_id));
+        const targetOid = elemIdByAliasAll.get(String(rel.target_id));
+        if (sourceOid === undefined || targetOid === undefined) continue;
+        edges.push({ source: String(Number(sourceOid)), target: String(Number(targetOid)) });
+      }
+
+      const needsPlacement = relayout ? wantedOids.length > 0 : missingOids.length > 0;
+      if (needsPlacement) {
+        const pinned = {};
+        if (!relayout) {
+          for (const [oid, rect] of existingRectsById) { pinned[String(oid)] = rect; }
+        }
+        const layoutResult = layout.layoutDiagramNodes({
+          nodes,
+          edges,
+          pinned,
+          mode: relayout ? 'relayout' : 'preserve',
+        });
+        const nextSeqBase = db.prepare('SELECT COALESCE(MAX(Sequence), 0) AS max_seq FROM t_diagramobjects WHERE Diagram_ID=?').get(diagramId).max_seq;
+        let seq = Number(nextSeqBase) + 1;
+        const newObjs = [];
+        for (const oid of wantedOids) {
+          const pos = layoutResult.positions[String(oid)];
+          if (!pos) continue;
+          if (placedObjs.has(oid)) {
+            if (relayout) {
+              const current = existingRectsById.get(oid);
+              const changed = !current || current.left !== pos.left || current.top !== pos.top || current.right !== pos.right || current.bottom !== pos.bottom;
+              if (changed) {
+                if (!o.dryRun) {
+                  db.prepare('UPDATE t_diagramobjects SET RectLeft=?, RectTop=?, RectRight=?, RectBottom=? WHERE rowid=?')
+                    .run(pos.left, pos.top, pos.right, pos.bottom, rowIdByObjectId.get(oid));
+                }
+                stats.updated.diagramObjects += 1;
+              }
+            }
+            continue;
+          }
+          newObjs.push({
+            Diagram_ID: diagramId, Object_ID: Number(oid),
+            RectLeft: pos.left, RectTop: pos.top, RectRight: pos.right, RectBottom: pos.bottom,
+            Sequence: seq,
+          });
+          placedObjs.add(Number(oid));
+          seq += 1;
+        }
+        if (newObjs.length > 0 && !o.dryRun) {
+          insertMany(db, 't_diagramobjects', ['Diagram_ID', 'Object_ID', 'RectLeft', 'RectTop', 'RectRight', 'RectBottom', 'Sequence'], newObjs);
+        }
+        stats.added.diagramObjects += newObjs.length;
+        if (relayout && !o.dryRun) {
+          db.prepare("UPDATE t_diagramlinks SET Path='' WHERE DiagramID=? AND Path IS NOT NULL AND Path <> ''").run(diagramId);
+        }
+      }
 
       const relIncl = view.included_relationships || [];
       const placedLinks = new Set();
@@ -1050,6 +1127,8 @@ module.exports = {
   canonicalArchimateType,
   syncGraphToQea,
   exportQeaToGraph,
+  parseRoutePoints,
+  parseEdgeToken,
   readViewDiagramGeometry,
   snapshotQea,
   readMetaKind,
