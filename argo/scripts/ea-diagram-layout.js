@@ -3,8 +3,10 @@
 // Deterministic diagram layout for EA .qea projection and QEA draft writes.
 // Framework-generic: placement is derived only from graph topology (nodes and
 // directed edges: source -> target) and optional pinned rectangles, never from
-// ontology-specific type names. Coordinates follow one convention everywhere:
-// left < right, top < bottom (screen-like origin at the top-left, y grows down).
+// ontology-specific type names. Coordinates follow the EA .qea convention
+// everywhere: x grows right (left < right), y grows up (top > bottom; boxes
+// below the origin carry negative y). Earlier code used top < bottom, which EA
+// interprets as a negative rectangle height and renders collapsed/stacked.
 
 const DEFAULTS = Object.freeze({
   nodeWidth: 180,
@@ -29,9 +31,9 @@ function normalizeRect(rect) {
   }
   const left = Math.min(values.left, values.right);
   const right = Math.max(values.left, values.right);
-  const top = Math.min(values.top, values.bottom);
-  const bottom = Math.max(values.top, values.bottom);
-  if (right <= left || bottom <= top) {
+  const top = Math.max(values.top, values.bottom);
+  const bottom = Math.min(values.top, values.bottom);
+  if (right <= left || top <= bottom) {
     throw new Error('geometry must have positive width and height');
   }
   return { left, top, right, bottom };
@@ -43,19 +45,21 @@ function rectLoose(rect) {
   if (!rect || typeof rect !== 'object' || Array.isArray(rect)) return null;
   const left = Math.min(Number(rect.left), Number(rect.right));
   const right = Math.max(Number(rect.left), Number(rect.right));
-  const top = Math.min(Number(rect.top), Number(rect.bottom));
-  const bottom = Math.max(Number(rect.top), Number(rect.bottom));
+  const top = Math.max(Number(rect.top), Number(rect.bottom));
+  const bottom = Math.min(Number(rect.top), Number(rect.bottom));
   if (![left, right, top, bottom].every(Number.isFinite)) return null;
-  if (right <= left || bottom <= top) return null;
+  if (right <= left || top <= bottom) return null;
   return { left, top, right, bottom };
 }
 
-function rectAt(x, y, width, height) {
-  return { left: x, top: y, right: x + width, bottom: y + height };
+// y is the TOP coordinate; in EA coordinates the box extends DOWNWARD from it
+// toward a numerically smaller bottom (negative y below the origin).
+function rectAt(x, top, width, height) {
+  return { left: x, top, right: x + width, bottom: top - height };
 }
 
 function rectsOverlap(a, b) {
-  return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  return a.left < b.right && b.left < a.right && a.top > b.bottom && b.top > a.bottom;
 }
 
 function serializeRoutePoints(points) {
@@ -235,7 +239,9 @@ function layoutDiagramNodes(input = {}) {
     .sort();
 
   const candidates = new Map();
-  let cursorY = options.margin;
+  // EA y grows upward: the first row sits just below the origin (negative y)
+  // and subsequent rows continue downward (more negative top coordinates).
+  let cursorTop = -options.margin;
   if (connectedIds.length) {
     const idSet = new Set(connectedIds);
     const connectedEdges = edges.filter((edge) => idSet.has(edge.source) && idSet.has(edge.target));
@@ -263,11 +269,11 @@ function layoutDiagramNodes(input = {}) {
       let x = offsetX;
       for (const id of row.ids) {
         const node = nodeById.get(id);
-        const y = cursorY + Math.round((row.height - node.height) / 2);
-        candidates.set(id, rectAt(x, y, node.width, node.height));
+        const top = cursorTop - Math.round((row.height - node.height) / 2);
+        candidates.set(id, rectAt(x, top, node.width, node.height));
         x += node.width + options.gapX;
       }
-      cursorY += row.height + options.gapY;
+      cursorTop -= row.height + options.gapY;
     }
   }
 
@@ -283,7 +289,7 @@ function layoutDiagramNodes(input = {}) {
         id,
         rectAt(
           options.margin + column * (cellWidth + options.gapX),
-          cursorY + row * (cellHeight + options.gapY),
+          cursorTop - row * (cellHeight + options.gapY),
           node.width,
           node.height,
         ),
@@ -294,14 +300,14 @@ function layoutDiagramNodes(input = {}) {
   const occupied = [...pinned.values()].map((rect) => ({ ...rect }));
   const placed = [];
   for (const node of freeNodes) {
-    let candidate = candidates.get(node.id) || rectAt(options.margin, cursorY, node.width, node.height);
+    let candidate = candidates.get(node.id) || rectAt(options.margin, cursorTop, node.width, node.height);
     let guard = 0;
     while (occupied.some((rect) => rectsOverlap(candidate, rect)) && guard < 10000) {
       candidate = {
         left: candidate.left,
-        top: candidate.top + node.height + options.gapY,
+        top: candidate.top - (node.height + options.gapY),
         right: candidate.right,
-        bottom: candidate.bottom + node.height + options.gapY,
+        bottom: candidate.bottom - (node.height + options.gapY),
       };
       guard += 1;
     }

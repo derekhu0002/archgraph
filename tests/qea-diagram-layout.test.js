@@ -36,11 +36,16 @@ function assertNoOverlaps(rects, label) {
   }
 }
 
-test('QEA layout engine: one coordinate convention (left<right, top<bottom) and invalid geometry rejected', () => {
+test('QEA layout engine: EA coordinate convention (left<right, top>bottom) and invalid geometry rejected', () => {
   assert.deepEqual(
     layout.normalizeRect({ left: 10, top: 90, right: 110, bottom: 20 }),
-    { left: 10, top: 20, right: 110, bottom: 90 },
-    'inverted input is normalized to top<bottom',
+    { left: 10, top: 90, right: 110, bottom: 20 },
+    'EA-native top>bottom input is preserved',
+  );
+  assert.deepEqual(
+    layout.normalizeRect({ left: 10, top: 20, right: 110, bottom: 90 }),
+    { left: 10, top: 90, right: 110, bottom: 20 },
+    'top<bottom input is normalized to the EA convention (top>bottom)',
   );
   assert.throws(() => layout.normalizeRect({ left: 0, top: 0, right: 0, bottom: 50 }), /positive width/);
   assert.throws(() => layout.normalizeRect({ left: 0, top: 0, right: 10 }), /bottom/);
@@ -54,13 +59,13 @@ test('QEA layout engine: deterministic layered placement follows edge direction 
   const first = layout.layoutDiagramNodes({ nodes, edges, mode: 'relayout' });
   const second = layout.layoutDiagramNodes({ nodes, edges, mode: 'relayout' });
   assert.deepEqual(first, second, 'same input yields identical coordinates');
-  assert.ok(first.positions.a.top < first.positions.b.top, 'source above target');
-  assert.ok(first.positions.b.top < first.positions.c.top, 'chain descends layer by layer');
+  assert.ok(first.positions.a.top > first.positions.b.top, 'source sits above target (EA y grows up)');
+  assert.ok(first.positions.b.top > first.positions.c.top, 'chain descends layer by layer');
   assertNoOverlaps(Object.values(first.positions), 'layered layout');
 });
 
 test('QEA layout engine: preserve mode keeps pinned boxes and places new nodes in free space', () => {
-  const pinned = { a: { left: 40, top: 40, right: 220, bottom: 130 } };
+  const pinned = { a: { left: 40, top: 130, right: 220, bottom: 40 } };
   const result = layout.layoutDiagramNodes({
     nodes: [{ id: 'a' }, { id: 'b' }],
     edges: [{ source: 'a', target: 'b' }],
@@ -117,11 +122,11 @@ test('QEA diagram layout: setDiagramLayout/layoutDiagram give readable geometry,
     assert.equal(laid.results[0].layoutHealth.overlapCount, 0);
     const after = (await callTool('qea_read_model', { workspaceRoot: dir, kind: 'diagram', guid: diagramGuid })).diagram;
     const boxOf = (guid) => after.elements.find((element) => element.ea_guid === guid).geometry;
-    assert.ok(boxOf(guids[0]).top < boxOf(guids[1]).top);
-    assert.ok(boxOf(guids[1]).top < boxOf(guids[2]).top);
+    assert.ok(boxOf(guids[0]).top > boxOf(guids[1]).top);
+    assert.ok(boxOf(guids[1]).top > boxOf(guids[2]).top);
     for (const guid of guids) {
       const box = boxOf(guid);
-      assert.ok(box.left < box.right && box.top < box.bottom);
+      assert.ok(box.left < box.right && box.top > box.bottom);
     }
     assertNoOverlaps(guids.map(boxOf), 'layoutDiagram relayout');
 
@@ -140,7 +145,7 @@ test('QEA diagram layout: setDiagramLayout/layoutDiagram give readable geometry,
       }],
     });
     assert.equal(preview.written, false);
-    assert.equal(preview.results[0].elements[0].geometry.top, 400, 'geometry normalized in preview');
+    assert.equal(preview.results[0].elements[0].geometry.top, 500, 'geometry normalized in preview');
     assert.notEqual(
       (await callTool('qea_read_model', { workspaceRoot: dir, kind: 'diagram', guid: diagramGuid })).diagram.elements.find((element) => element.ea_guid === guids[0]).geometry.left,
       500,
@@ -160,8 +165,8 @@ test('QEA diagram layout: setDiagramLayout/layoutDiagram give readable geometry,
     const explicit = (await callTool('qea_read_model', { workspaceRoot: dir, kind: 'diagram', guid: diagramGuid })).diagram;
     assert.deepEqual(
       explicit.elements.find((element) => element.ea_guid === guids[0]).geometry,
-      { left: 500, top: 400, right: 700, bottom: 500 },
-      'explicit box stored with the unified convention',
+      { left: 500, top: 500, right: 700, bottom: 400 },
+      'explicit box stored with the EA convention (top>bottom)',
     );
     const routed = explicit.relationships.find((relationship) => relationship.ea_guid === rels[0]);
     assert.equal(routed.layout.path, '10:20;30:40');
@@ -269,7 +274,7 @@ test('canonical QEA projection: new members get deterministic layered layout, ex
     syncLib.syncGraphToQea(graph, qeaPath, { dryRun: false, allowDelete: false });
     const first = readRects(qeaPath);
     assert.equal(Object.keys(first).length, 4);
-    assert.ok(first.e1.top < first.e2.top && first.e2.top < first.e3.top, 'projected edges drive layered rows');
+    assert.ok(first.e1.top > first.e2.top && first.e2.top > first.e3.top, 'projected edges drive layered rows (EA y grows up)');
     assertNoOverlaps(Object.values(first), 'fresh canonical projection');
 
     const secondQea = path.join(dir, 'isolated-second.qea');
