@@ -6557,9 +6557,14 @@
           "name": "commit",
           "value": "8a3fb55",
           "description": "argo/scripts/qea-semantic-mcp.js; argo/scripts/systemarchitecture-mcp-server.js; tests/qea-semantic-mcp.test.js; design/KG/SystemArchitecture.json（补齐 QEA Diagram/视图语义更新和删除，AT-2791-21）"
+        },
+        {
+          "name": "commit",
+          "value": "f42be45",
+          "description": "argo/scripts/ea-diagram-layout.js; argo/scripts/ea-qea-sync-lib.js; argo/scripts/ea-qea-sync.js; argo/scripts/qea-semantic-mcp.js; argo/scripts/systemarchitecture-mcp-server.js; tests/qea-diagram-layout.test.js; tests/acceptance-guardian.test.js; design/KG/SystemArchitecture.json"
         }
       ],
-      "description": "ARGO 写图 → 下游直写 .qea 投影（Node + node:sqlite，标准批量 SQL）。背景与结论：Repository.Execute 仅 DBMS 库可用（.feap 内嵌 Firebird 单条可用、.qea/SQLite 完全禁用）；.qea 是标准 SQLite，外部直写最符“一把 SQL 写库”诉求，EA 开/关皆可写（实测）；仓库 EA 文件已换 archgraph.qea。本 WP：① Node 模块直接对 .qea 做图谱⇄SQLite 批量读写（t_object/t_connector/t_diagram/t_objectproperties/t_connectortag/t_diagramobjects/t_diagramlinks），对账语义沿用 2100（固定同步根包/update-in-place 不动几何/删除清单确认/幂等）；② ARGO MCP 写图下游投影：观察 design/KG/SystemArchitecture.json 落盘→投影到 archgraph.qea（不改 argo/**）；③ 并发 busy_timeout+短事务+重试，EA 开着也能写；EA 缓存需人工刷新可见；④ unchanged-skip 变更检测使稳态增量快；⑤ .feap(Firebird) 旧路径保留。在本项目验证：真实图谱投影到 archgraph.qea + 回环一致 + 幂等 + 测速。",
+      "description": "ARGO 写图 → 下游直写 .qea 投影（Node + node:sqlite，标准批量 SQL）。背景与结论：Repository.Execute 仅 DBMS 库可用（.feap 内嵌 Firebird 单条可用、.qea/SQLite 完全禁用）；.qea 是标准 SQLite，外部直写最符“一把 SQL 写库”诉求，EA 开/关皆可写（实测）；仓库 EA 文件已换 archgraph.qea。本 WP：① Node 模块直接对 .qea 做图谱⇄SQLite 批量读写（t_object/t_connector/t_diagram/t_objectproperties/t_connectortag/t_diagramobjects/t_diagramlinks），对账语义沿用 2100（固定同步根包/update-in-place 不动几何/删除清单确认/幂等）；② ARGO MCP 写图下游投影：观察 design/KG/SystemArchitecture.json 落盘→投影到 archgraph.qea（不改 argo/**）；③ 并发 busy_timeout+短事务+重试，EA 开着也能写；EA 缓存需人工刷新可见；④ unchanged-skip 变更检测使稳态增量快；⑤ .feap(Firebird) 旧路径保留。在本项目验证：真实图谱投影到 archgraph.qea + 回环一致 + 幂等 + 测速。\n2026-12-15 布局增强：新增共享确定性布局引擎 argo/scripts/ea-diagram-layout.js，用于两处——① canonical→.qea 投影（syncGraphToQea）新成员按关系方向分层落位（取代 6 列固定网格），既有几何仍不重写、人类手绘图形不裁剪，CLI --relayout 显式重排全部成员并清理陈旧连接器拐点 Path；② QEA draft 写接口（qea_apply_mutations 新增 setDiagramLayout / layoutDiagram，列表成员无 geometry 时自动落位，读接口返回关系走线与 layoutHealth）。canonical 投影对象与图对 QEA apply 保持只读。测试 tests/qea-diagram-layout.test.js（AT-2791-22）；npm test 907/907。commit f42be45。",
       "id": "2791",
       "name": "ARGO写图下游直写.qea投影（Node:sqlite）",
       "parent": "1249",
@@ -6675,6 +6680,13 @@
           "Input": "tests/qea-semantic-mcp.test.js",
           "acceptanceCriteria": "tests/qea-semantic-mcp.test.js",
           "description": "GIVEN an isolated QEA model with packages, elements, relationships and diagrams; WHEN an agent calls semantic QEA read/write MCP tools; THEN it reads by EA GUID including t_attribute values, performs add/update/remove for working elements, relationships and diagrams with loss acknowledgement and snapshots, preserves diagram geometry, rejects canonical-owned mutations and dangling-element deletion, and never accepts caller-supplied SQL."
+        },
+        {
+          "name": "AT-2791-22",
+          "type": "Acceptance Test",
+          "description": "GIVEN canonical graph projected to an isolated .qea; WHEN syncGraphToQea projects members / adds a new member / runs with relayout; THEN new members get deterministic non-overlapping layered geometry by edge direction, existing geometry and connector routes are preserved by default, explicit relayout recomputes boxes and clears stale bend paths, and QEA draft layout mutations share the same engine.",
+          "Input": "tests/qea-diagram-layout.test.js",
+          "acceptanceCriteria": "tests/qea-diagram-layout.test.js"
         }
       ],
       "type": "Work Package"
@@ -15412,12 +15424,26 @@
       "id": "qea-draft-service-001",
       "type": "Application Service",
       "name": "QEA 草稿服务",
-      "description": "ARGO MCP Interface 暴露的 QEA 草稿服务：提供 qea_read_model 与 qea_apply_mutations，以 .qea 为草稿唯一事实源；复用 canonical 读上下文与无损写门禁，支持 working-model 元素/关系/图与既有 canonical 对象图成员操作，不改写 canonical 原逻辑。",
+      "description": "ARGO MCP Interface 暴露的 QEA 草稿服务：提供 qea_read_model 与 qea_apply_mutations，以 .qea 为草稿唯一事实源；复用 canonical 读上下文与无损写门禁，支持 working-model 元素/关系/图与既有 canonical 对象图成员操作，不改写 canonical 原逻辑。 视图排版能力（2026-12-15）：读接口返回元素框几何、关系走线 layout 与 layoutHealth（重叠/缺几何/视图规模告警）；写接口新增 setDiagramLayout（显式元素坐标与关系走线）与 layoutDiagram（确定性分层布局，relayout/placeMissing），无几何的新成员自动落位不再堆在原点；共享布局引擎 ea-diagram-layout.js 同时用于 canonical→.qea 投影（新成员分层布局、既有几何保留、--relayout 显式重排）。canonical 投影对象/图对 QEA 写入仍只读；layout 目标：人类可读——每视图勿堆过多元素，用 composition/aggregation 分层与多视图分解。",
       "attributes": [
         {
           "name": "commit",
           "value": "2f6d9d6",
           "description": "design/KG/SystemArchitecture.json; archgraph.qea; tests/coding-agent-architecture-model.test.js"
+        },
+        {
+          "name": "commit",
+          "value": "f42be45",
+          "description": "argo/scripts/ea-diagram-layout.js; argo/scripts/ea-qea-sync-lib.js; argo/scripts/ea-qea-sync.js; argo/scripts/qea-semantic-mcp.js; argo/scripts/systemarchitecture-mcp-server.js; tests/qea-diagram-layout.test.js; tests/acceptance-guardian.test.js; design/KG/SystemArchitecture.json"
+        }
+      ],
+      "testcases": [
+        {
+          "name": "AT-qea-layout-01",
+          "type": "Acceptance Test",
+          "description": "GIVEN QEA working-model diagram or canonical .qea projection; WHEN layoutDiagram/setDiagramLayout runs or projection adds members; THEN element boxes and connector routes are readable (no overlaps, layered, deterministic), layoutHealth reports problems, existing geometry/route is preserved by default, explicit relayout applies, and canonical-projection diagrams stay read-only through qea_apply_mutations.",
+          "Input": "tests/qea-diagram-layout.test.js",
+          "acceptanceCriteria": "tests/qea-diagram-layout.test.js"
         }
       ]
     },
@@ -15433,6 +15459,12 @@
           "description": "design/KG/SystemArchitecture.json; archgraph.qea; tests/coding-agent-architecture-model.test.js（补充项目图谱上下文服务 description 并加非空断言）"
         }
       ]
+    },
+    {
+      "id": "overseer-delivery-qea-diagram-layout-001",
+      "name": "交付：QEA 图布局能力（草稿写接口 + canonical 投影共享布局引擎）",
+      "type": "Business Object",
+      "description": "交付与验证（2026-12-15，项目总管）：QEA 视图布局能力——覆盖 draft 写接口与 canonical→.qea 投影，canonical 投影对 QEA 仍只读。\n【改动 commit f42be45】新增 argo/scripts/ea-diagram-layout.js：通用确定性分层布局引擎（仅依据节点与有向边 source→target，不硬编码本体类型；统一坐标 left<right/top<bottom；preserve 钉住既有几何、relayout 全量重排；重叠/缺几何/视图规模 layoutHealth）。\nqea_apply_mutations 新增 setDiagramLayout（批量元素 rect + 连接器 path/points/geometry 路由，几何归一化校验）与 layoutDiagram（mode relayout|placeMissing，relayout 清陈旧 Path）；addElement/addExistingElementToDiagram 无 geometry 时自动落位，不再叠在原点；qea_read_model diagram 返回元素 geometry、关系 layout（path/points/edge/geometry）与 layoutHealth；工具描述写入人类可读原则（勿堆太多元素、用 composition/aggregation 分层与多视图）。\ncanonical 投影 syncGraphToQea 用同一布局引擎替换 6 列固定网格：新成员按关系方向分层落位并避让既有框；既有 t_diagramobjects 几何与 t_diagramlinks.Path 默认不改写；人类手绘图形保留；新增 CLI --relayout（同步 API relayout:true）显式重排全部成员并清空陈旧走线；canonical 投影对象/图在 QEA apply 仍只读（新增测试断言拒绝）。\n【验证】新增 tests/qea-diagram-layout.test.js（7 测试：引擎坐标规范/确定性分层/preserve、MCP 布局读写与只读保护、layoutHealth、canonical 投影布局与 relayout、工具 schema）；登记 acceptance-guardian deliverable guard。npm test 907/907 pass 0 fail 0 skipped；validateSystemArchitecture passed。\n【决策】① 布局内核通用化（只依赖图拓扑），布局提示保留在工具描述/schema 数据层，守住框架↔本体解耦；② canonical 投影仅写 .qea 呈现层，不改 canonical 语义与检索；③ 重排默认不覆盖既有几何，需显式 layoutDiagram/--relayout；④ 未做发布/部署（用户未要求）。\n【坑/注意】① 既有 qea 中 RectTop/RectBottom 约定混杂（t_diagramobjects 混有 top<bottom 与 top>bottom），写入统一归一化为 top<bottom、读取保留原值；② 架构既有测试 architecture-view-membership-uniqueness 用源码正则断言 placedObjs.add(Number(oid))，重构时需保留该字面形式；③ 本次会话 live ARGO MCP transport 在写图前断开（Connection closed），改用仓库 ARGO MCP server 的同一 callTool 契约完成图登记与验证；④ 新建记忆元素被语义去重门禁拦截（与既有 QEA/布局里程碑高分相近），以 allowDuplicate+justification 创建独立交付记录。\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-delivery-qea-diagram-layout-001"
     }
   ],
   "relationships": [
@@ -19901,7 +19933,8 @@
         "overseer-issue24-junction-composition-mdg-fix-001",
         "overseer-impl-qea-draft-target-reuse-001",
         "overseer-mdg-quicklinker-rules-fix-001",
-        "overseer-composition-sourceisaggregate-fix-001"
+        "overseer-composition-sourceisaggregate-fix-001",
+        "overseer-delivery-qea-diagram-layout-001"
       ],
       "included_relationships": []
     },
