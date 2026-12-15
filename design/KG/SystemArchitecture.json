@@ -3693,6 +3693,10 @@
         {
           "view_id": "overseer-release-archive-021-024",
           "view_name": "项目总管发布记录·归档（0.21–0.24）"
+        },
+        {
+          "view_id": "overseer-release-archive-025-029",
+          "view_name": "项目总管发布记录·归档（0.25–0.29）"
         }
       ],
       "attributes": [
@@ -15465,6 +15469,19 @@
       "name": "交付：QEA 图布局能力（草稿写接口 + canonical 投影共享布局引擎）",
       "type": "Business Object",
       "description": "交付与验证（2026-12-15，项目总管）：QEA 视图布局能力——覆盖 draft 写接口与 canonical→.qea 投影，canonical 投影对 QEA 仍只读。\n【改动 commit f42be45】新增 argo/scripts/ea-diagram-layout.js：通用确定性分层布局引擎（仅依据节点与有向边 source→target，不硬编码本体类型；统一坐标 left<right/top<bottom；preserve 钉住既有几何、relayout 全量重排；重叠/缺几何/视图规模 layoutHealth）。\nqea_apply_mutations 新增 setDiagramLayout（批量元素 rect + 连接器 path/points/geometry 路由，几何归一化校验）与 layoutDiagram（mode relayout|placeMissing，relayout 清陈旧 Path）；addElement/addExistingElementToDiagram 无 geometry 时自动落位，不再叠在原点；qea_read_model diagram 返回元素 geometry、关系 layout（path/points/edge/geometry）与 layoutHealth；工具描述写入人类可读原则（勿堆太多元素、用 composition/aggregation 分层与多视图）。\ncanonical 投影 syncGraphToQea 用同一布局引擎替换 6 列固定网格：新成员按关系方向分层落位并避让既有框；既有 t_diagramobjects 几何与 t_diagramlinks.Path 默认不改写；人类手绘图形保留；新增 CLI --relayout（同步 API relayout:true）显式重排全部成员并清空陈旧走线；canonical 投影对象/图在 QEA apply 仍只读（新增测试断言拒绝）。\n【验证】新增 tests/qea-diagram-layout.test.js（7 测试：引擎坐标规范/确定性分层/preserve、MCP 布局读写与只读保护、layoutHealth、canonical 投影布局与 relayout、工具 schema）；登记 acceptance-guardian deliverable guard。npm test 907/907 pass 0 fail 0 skipped；validateSystemArchitecture passed。\n【决策】① 布局内核通用化（只依赖图拓扑），布局提示保留在工具描述/schema 数据层，守住框架↔本体解耦；② canonical 投影仅写 .qea 呈现层，不改 canonical 语义与检索；③ 重排默认不覆盖既有几何，需显式 layoutDiagram/--relayout；④ 未做发布/部署（用户未要求）。\n【坑/注意】① 既有 qea 中 RectTop/RectBottom 约定混杂（t_diagramobjects 混有 top<bottom 与 top>bottom），写入统一归一化为 top<bottom、读取保留原值；② 架构既有测试 architecture-view-membership-uniqueness 用源码正则断言 placedObjs.add(Number(oid))，重构时需保留该字面形式；③ 本次会话 live ARGO MCP transport 在写图前断开（Connection closed），改用仓库 ARGO MCP server 的同一 callTool 契约完成图登记与验证；④ 新建记忆元素被语义去重门禁拦截（与既有 QEA/布局里程碑高分相近），以 allowDuplicate+justification 创建独立交付记录。\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-delivery-qea-diagram-layout-001"
+    },
+    {
+      "id": "overseer-argo-0-30-6-release-001",
+      "name": "里程碑：发布 archgraph-argo@0.30.6（QEA 图布局能力：draft 写接口 + canonical 投影共享布局引擎）",
+      "type": "Business Object",
+      "description": "发布里程碑（2026-12-15，项目总管）：发布并部署 archgraph-argo@0.30.6（QEA 图布局能力：draft 写接口 + canonical 投影共享布局引擎）。\n【提交】main：功能 commit f42be45（新增 argo/scripts/ea-diagram-layout.js；qea-semantic-mcp.js 新增 setDiagramLayout/layoutDiagram 与关系走线/layoutHealth 读取；ea-qea-sync-lib.js/syncGraphToQea 用确定性分层布局替换 6 列固定网格并支持 relayout、CLI --relayout；canonical 投影对象/图对 QEA apply 保持只读；tests/qea-diagram-layout.test.js 7 测 + acceptance-guardian guard）；图谱登记 ebd9ec0；发布 commit c81ab8f（package.json 0.30.5→0.30.6）。\n【发布】npm publish --tag latest → archgraph-argo@0.30.6（shasum ed74e627001e5eb24c8504e0aaf22b16ef974752，115 files，1.4MB pack / 4.9MB unpacked，exit 0）；registry 第 30 次轮询（约 2.5 分钟）可见 0.30.6/latest。\n【安装部署】npm i -g archgraph-argo@latest（0.30.5→0.30.6，exit 0）；argo-deploy -SkipEnv exit 0（22/22，.env 保留）。产物核验：~/.argo/scripts 下 ea-diagram-layout.js、ea-qea-sync-lib.js、ea-qea-sync.js、qea-semantic-mcp.js、systemarchitecture-mcp-server.js 与仓库 SHA256 全部一致；ea-diagram-layout.js 已部署；setDiagramLayout/layoutDiagram/layoutHealth/--relayout 标记齐全；全局包 0.30.6。\n【验证】仓库 npm test 907/907 pass 0 fail 0 skipped；validateSystemArchitecture passed；测试覆盖引擎坐标规范/确定性分层/preserve、MCP 布局读写与只读保护、layoutHealth、canonical 投影布局与 relayout、工具 schema。\n【待办】等人类伙伴重启宿主（OpenCode/VS Code/Cursor/Codex/OpenClaw 等）后验证 live MCP qea_read_model/qea_apply_mutations 布局能力与投影；main 领先 origin/main 3 个提交（f42be45/ebd9ec0/c81ab8f）未 push；未运行 argo-init（避免全量重建 .qea 抹掉布局）。\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-argo-0-30-6-release-001",
+      "attributes": [
+        {
+          "name": "commit",
+          "value": "c81ab8f",
+          "description": "package.json; design/KG/SystemArchitecture.json; archgraph.qea"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -19696,26 +19713,6 @@
       "view_id": "overseer-release-001",
       "view_name": "项目总管发布记录",
       "included_elements": [
-        "overseer-milestone-schema-cross-project-001",
-        "overseer-argo-0-28-0-release-001",
-        "overseer-mem-issue12-functional-closedworld-001",
-        "overseer-argo-0-29-18-release-001",
-        "overseer-argo-0-29-24-release-001",
-        "overseer-argo-0-29-25-release-001",
-        "overseer-argo-0-29-26-release-001",
-        "overseer-argo-0-29-27-release-001",
-        "overseer-argo-0-29-28-release-001",
-        "overseer-argo-0-29-29-release-001",
-        "overseer-argo-0-29-31-release-001",
-        "overseer-argo-0-29-32-release-001",
-        "overseer-argo-0-29-33-release-001",
-        "overseer-argo-0-29-34-release-001",
-        "overseer-argo-0-29-35-release-001",
-        "overseer-argo-0-29-36-release-001",
-        "overseer-argo-0-29-37-release-001",
-        "overseer-argo-0-29-38-release-001",
-        "overseer-argo-0-29-39-release-001",
-        "archgraph-argo-beta-0-30-0-beta-11-session-board-mcp-windows",
         "archgraph-argo-beta-0-30-0-beta-12-qea-semantic-mcp-windows",
         "overseer-argo-0-30-0-release-001",
         "overseer-argo-0-30-0-postrestart-verification-001",
@@ -19725,7 +19722,8 @@
         "overseer-argo-0-30-3-release-001",
         "overseer-argo-0-30-3-postrestart-verification-001",
         "overseer-argo-0-30-4-release-001",
-        "overseer-argo-0-30-5-release-001"
+        "overseer-argo-0-30-5-release-001",
+        "overseer-argo-0-30-6-release-001"
       ],
       "included_relationships": []
     },
@@ -20574,6 +20572,36 @@
       "parent_element_id": "project-overseer-001",
       "view_id": "overseer-release-archive-021-024",
       "view_name": "项目总管发布记录·归档（0.21–0.24）",
+      "included_relationships": []
+    },
+    {
+      "view_id": "overseer-release-archive-025-029",
+      "view_name": "项目总管发布记录·归档（0.25–0.29）",
+      "parent_element_id": "project-overseer-001",
+      "parent_element_name": "项目总管",
+      "description": "项目总管发布记录的分层子视图：归档 0.25–0.29 版本线与早期 beta 里程碑，为活跃发布记录视图 overseer-release-001 腾出容量。",
+      "included_elements": [
+        "overseer-milestone-schema-cross-project-001",
+        "overseer-argo-0-28-0-release-001",
+        "overseer-mem-issue12-functional-closedworld-001",
+        "overseer-argo-0-29-18-release-001",
+        "overseer-argo-0-29-24-release-001",
+        "overseer-argo-0-29-25-release-001",
+        "overseer-argo-0-29-26-release-001",
+        "overseer-argo-0-29-27-release-001",
+        "overseer-argo-0-29-28-release-001",
+        "overseer-argo-0-29-29-release-001",
+        "overseer-argo-0-29-31-release-001",
+        "overseer-argo-0-29-32-release-001",
+        "overseer-argo-0-29-33-release-001",
+        "overseer-argo-0-29-34-release-001",
+        "overseer-argo-0-29-35-release-001",
+        "overseer-argo-0-29-36-release-001",
+        "overseer-argo-0-29-37-release-001",
+        "overseer-argo-0-29-38-release-001",
+        "overseer-argo-0-29-39-release-001",
+        "archgraph-argo-beta-0-30-0-beta-11-session-board-mcp-windows"
+      ],
       "included_relationships": []
     }
   ]
