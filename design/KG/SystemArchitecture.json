@@ -15482,6 +15482,12 @@
           "description": "package.json; design/KG/SystemArchitecture.json; archgraph.qea"
         }
       ]
+    },
+    {
+      "id": "overseer-verify-0-30-6-qea-layout-001",
+      "name": "验证记录：archgraph-argo@0.30.6 QEA 自动布局 live 验证（draft 应用架构图）",
+      "type": "Business Object",
+      "description": "验证记录（2026-12-15，项目总管，opencode 重启后 live MCP）：在 draft package {6C6C7A96-82B9-4a68-BA4E-8210537864F0}（archgraph.qea）验证 archgraph-argo@0.30.6 QEA diagram layout。\n【测试图】新建 diagram「ArchGraph 应用架构（布局验证）」（{46A02BAB-764A-4F7B-B483-271E28144BB6}），建模 ArchGraph 当前应用架构：16 个 working-model 元素（ArchGraph MCP Provider、ARGO MCP Interface、项目图谱上下文服务/图谱写入治理服务/QEA 草稿服务、默认语义检索/语义混合检索/语义二阶段重排、可配置语义嵌入提供者、图谱校验服务/写入去重门禁/无损写入门禁/本体校验扩展、通用 Coding Agent Harness、项目意图图谱、.qea 草稿模型）+ 16 条关系。\n【验证结果】① addElement 不带 geometry：逐个自动网格落位（首行 6 列 x=40/280/.../1240，y=40/210/380），无重叠、不再堆在原点；read layoutHealth overlapCount=0。② layoutDiagram relayout 将元素排成 6 层（y=40/210/380/550/720/890）：Provider+嵌入提供者 → ARGO MCP Interface → 三服务 → Harness/默认检索/图谱校验/.qea 模型 → 混合检索/意图图谱/去重门禁/本体校验扩展 → 二阶段重排/无损门禁；moved=15，overlapCount=0，missingGeometry=[]。③ 再 relayout moved=0（确定性/幂等）。④ 追加无 geometry 新元素（本体校验扩展）自动落位 left=40 top=1060（既有最低 bottom=980，无重叠）；加关系后 relayout 整合进第 4 层（y=720），最终 16 元素/16 关系 overlapCount=0。⑤ setDiagramLayout dryRun 校正 box（top/bottom 归一化为 720<820）与关系走线 points [{x:700,y:680},{x:760,y:680}]→path '700:680;760:680'、edge=2/geometry 'EDGE=2;' 正常。⑥ qea_read_model diagram 返回 relationship.layout{path,points,edge,geometry} 与 layoutHealth。\n【结论】live MCP 自动布局可用、按关系方向分层清晰、确定性好、无重叠；该 draft 图保留在 draft 包供人类在 EA 查看。未改 canonical 图/代码。\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-verify-0-30-6-qea-layout-001"
     }
   ],
   "relationships": [
@@ -19723,7 +19729,8 @@
         "overseer-argo-0-30-3-postrestart-verification-001",
         "overseer-argo-0-30-4-release-001",
         "overseer-argo-0-30-5-release-001",
-        "overseer-argo-0-30-6-release-001"
+        "overseer-argo-0-30-6-release-001",
+        "overseer-verify-0-30-6-qea-layout-001"
       ],
       "included_relationships": []
     },
