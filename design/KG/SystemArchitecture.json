@@ -15509,6 +15509,19 @@
       "name": "交付：修复 issue #25（qea_apply_mutations 纳入跨项目写入门禁 WRITE_TOOLS）",
       "type": "Business Object",
       "description": "交付与验证（2026-12-16，项目总管）：修复 GitHub issue #25——qea_apply_mutations 未纳入跨项目写入门禁 WRITE_TOOLS。\n【改动 commit 8500f17】argo/scripts/workspace-write-guard.js：WRITE_TOOLS 加入 qea_apply_mutations（dryRun:true 仍由 isWriteTool 判为非写入）；门禁仍位于 argo-mcp-server.js callTool 单一入口，非 dryRun 的 qea_apply_mutations 携带外部项目 workspaceRoot 时 fail-closed 返回 WORKSPACE_WRITE_DENIED（tool=qea_apply_mutations）且目标 .qea 零副作用；可信 broker 的 sessionWorkspaceRoot 通道不变。tests/workspace-write-guard.test.js 扩为 7 用例：分类断言 qea_apply_mutations 写入/dryRun 非写入；真实 MCP 进程 foreign workspace 的 qea_apply_mutations 被拒不写（.qea 字节不变）；dryRun:true 允许预览且不写。\n【验证】node --test tests/workspace-write-guard.test.js 7/7 pass；npm test 909/909 pass 0 fail 0 skipped；validateSystemArchitecture passed。图谱元素 doc-workspace-write-guard-001 描述/AT/commit 已登记。\n【决策】只纳入写门禁分类，不改 QEA 接口语义；dryRun 保持豁免以支持外部工作区只读预览。\n【待办】尚未发布/部署（未发新版本）；GitHub issue #25 待发布或人类伙伴确认后关闭。\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-fix-issue25-qea-write-guard-001"
+    },
+    {
+      "id": "overseer-argo-0-30-8-release-001",
+      "name": "里程碑：发布 archgraph-argo@0.30.8（修复 issue #25：qea_apply_mutations 纳入跨项目写入门禁）",
+      "type": "Business Object",
+      "description": "发布里程碑（2026-12-16，项目总管）：发布并部署 archgraph-argo@0.30.8（修复 GitHub issue #25：qea_apply_mutations 纳入跨项目写入门禁 WRITE_TOOLS）。\n【问题确认】修复前核对：commit 092d44e（0.30.7 代码基线）与已部署 ~/.argo/scripts/workspace-write-guard.js 的 WRITE_TOOLS 均不含 qea_apply_mutations；argo-mcp-server.js callTool 单一入口按 isWriteTool 判断 → 非 dryRun 的 qea_apply_mutations 携带外部 workspaceRoot 时确实绕过 authorizeWorkspaceWrite，issue #25 属实。\n【提交】main：fix commit 8500f17（argo/scripts/workspace-write-guard.js WRITE_TOOLS 加入 qea_apply_mutations，dryRun:true 仍由 isWriteTool 判为非写入）；tests/workspace-write-guard.test.js 扩为 7 用例（分类断言、真实 MCP 进程 foreign workspace 写入被 WORKSPACE_WRITE_DENIED 拒绝且 .qea 字节不变、dryRun:true 允许只读预览且不写入）；图谱登记 babd501（doc-workspace-write-guard-001 描述/AT/commit + 任务记忆 overseer-fix-issue25-qea-write-guard-001）；发布 commit 81f33c8（package.json 0.30.7→0.30.8）。\n【发布】npm publish --tag latest → archgraph-argo@0.30.8（shasum 1870e3a8953b9f128a284533b49e86f4a932b548，115 files，1.4MB pack / 4.9MB unpacked，exit 0）；registry 第 27 次轮询可见 0.30.8/latest。\n【安装部署】npm i -g archgraph-argo@latest（0.30.7→0.30.8，exit 0）；argo-deploy -SkipEnv exit 0（Argo deployment complete）。核验：~/.argo/scripts/workspace-write-guard.js 与仓库 SHA256 一致且含 qea_apply_mutations；全局包 0.30.8。\n【验证】tests/workspace-write-guard.test.js 7/7 pass；npm test 909/909 pass 0 fail 0 skipped；validateSystemArchitecture passed。\n【待办】宿主重启后加载 0.30.8 MCP 生效；main 领先 origin/main 未 push；GitHub issue #25 尚未关闭。\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-argo-0-30-8-release-001",
+      "attributes": [
+        {
+          "name": "commit",
+          "value": "81f33c8",
+          "description": "package.json; design/KG/SystemArchitecture.json; archgraph.qea"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -19751,7 +19764,8 @@
         "overseer-argo-0-30-4-release-001",
         "overseer-argo-0-30-5-release-001",
         "overseer-argo-0-30-6-release-001",
-        "overseer-verify-0-30-6-qea-layout-001"
+        "overseer-verify-0-30-6-qea-layout-001",
+        "overseer-argo-0-30-8-release-001"
       ],
       "included_relationships": []
     },
