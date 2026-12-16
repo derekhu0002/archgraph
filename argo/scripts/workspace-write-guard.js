@@ -31,11 +31,12 @@ const TRUSTED_SESSION_FIELD = 'sessionWorkspaceRoot';
 // Spawn-time flag the broker sets to assert it controls TRUSTED_SESSION_FIELD.
 const TRUSTED_ENV = 'ARGO_WORKSPACE_ROOT_TRUSTED';
 
-// Tools whose invocation mutates the target workspace. `preview*` and the read
-// tools are intentionally absent.
+// Tools whose invocation mutates the target workspace (canonical graph or the
+// QEA working model). `preview*` and the read tools are intentionally absent.
 const WRITE_TOOLS = Object.freeze(new Set([
   'runArchitectureTests',
   'applySystemArchitectureMutation',
+  'qea_apply_mutations',
   'addArchitectureElement',
   'updateArchitectureElement',
   'removeArchitectureElement',

@@ -75,12 +75,16 @@ test('AT workspace-write-guard: classifies write tools (dry-run is not a write)'
   assert.ok(WRITE_TOOLS.has('applySystemArchitectureMutation'));
   assert.ok(WRITE_TOOLS.has('addArchitectureElement'));
   assert.ok(WRITE_TOOLS.has('runArchitectureTests'));
+  assert.ok(WRITE_TOOLS.has('qea_apply_mutations'));
   // WHEN classified
   assert.equal(isWriteTool('addArchitectureElement', {}), true);
   assert.equal(isWriteTool('applySystemArchitectureMutation', {}), true);
+  assert.equal(isWriteTool('qea_apply_mutations', {}), true);
   // THEN a focused dry-run validates only and is not a write
   assert.equal(isWriteTool('addArchitectureElement', { dryRun: true }), false);
+  assert.equal(isWriteTool('qea_apply_mutations', { dryRun: true }), false);
   // AND read tools are never writes
+  assert.equal(isWriteTool('qea_read_model', {}), false);
   assert.equal(isWriteTool('getSystemArchitecture', {}), false);
   assert.equal(isWriteTool('getIntentElementContext', {}), false);
   assert.equal(isWriteTool('getArchitectureViewContext', {}), false);
@@ -179,6 +183,79 @@ test('AT workspace-write-guard: a trusted broker may write the session workspace
     // AND the session workspace's graph really receives the new element
     const after = fs.readFileSync(sessionGraph, 'utf8');
     assert.ok(after.includes('Trusted Host Write Sentinel'), 'session workspace graph must contain the written element');
+  } finally {
+    try { fs.rmSync(tempRoot, { recursive: true, force: true }); } catch { /* best-effort */ }
+  }
+});
+
+test('AT workspace-write-guard: qea_apply_mutations to a foreign workspace is denied and the foreign .qea is untouched', () => {
+  const tempRoot = makeDir('argo-write-guard-qea-');
+  try {
+    const home = path.join(tempRoot, 'home');
+    const foreign = path.join(tempRoot, 'foreign');
+    fs.mkdirSync(home, { recursive: true });
+    fs.mkdirSync(foreign, { recursive: true });
+    const foreignQea = path.join(foreign, 'isolated.qea');
+    fs.copyFileSync(path.join(ROOT, 'argo', 'defaults', 'EA-model-template.qea'), foreignQea);
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(foreignQea, { readOnly: true });
+    const pkg = db.prepare('SELECT ea_guid FROM t_package WHERE Parent_ID=0 ORDER BY Package_ID LIMIT 1').get();
+    db.close();
+    const before = fs.readFileSync(foreignQea);
+
+    // GIVEN an MCP server whose HOME workspace is `home`
+    // WHEN qea_apply_mutations (non-dryRun) targets a foreign workspace
+    const payload = callToolOnce(
+      'qea_apply_mutations',
+      {
+        workspaceRoot: foreign,
+        mutations: [{ type: 'addDiagram', packageGuid: pkg.ea_guid, diagram: { name: 'Rogue Cross-Project QEA Write' } }],
+      },
+      { ARGO_REPO_ROOT: home, ARGO_ENV_FILE: isolatedEnvFile(tempRoot) },
+    );
+
+    // THEN the write is refused with the guard category ...
+    assert.equal(payload.status, 'failed');
+    assert.equal(payload.error.category, 'WORKSPACE_WRITE_DENIED');
+    assert.equal(payload.error.tool, 'qea_apply_mutations');
+    // AND the foreign .qea file is byte-for-byte untouched
+    assert.ok(fs.readFileSync(foreignQea).equals(before), 'foreign .qea must be unchanged');
+  } finally {
+    try { fs.rmSync(tempRoot, { recursive: true, force: true }); } catch { /* best-effort */ }
+  }
+});
+
+test('AT workspace-write-guard: qea_apply_mutations dryRun may still read a foreign workspace without writing it', () => {
+  const tempRoot = makeDir('argo-write-guard-qea-dry-');
+  try {
+    const home = path.join(tempRoot, 'home');
+    const foreign = path.join(tempRoot, 'foreign');
+    fs.mkdirSync(home, { recursive: true });
+    fs.mkdirSync(foreign, { recursive: true });
+    const foreignQea = path.join(foreign, 'isolated.qea');
+    fs.copyFileSync(path.join(ROOT, 'argo', 'defaults', 'EA-model-template.qea'), foreignQea);
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(foreignQea, { readOnly: true });
+    const pkg = db.prepare('SELECT ea_guid FROM t_package WHERE Parent_ID=0 ORDER BY Package_ID LIMIT 1').get();
+    db.close();
+    const before = fs.readFileSync(foreignQea);
+
+    // WHEN a dryRun preview targets the foreign workspace
+    const payload = callToolOnce(
+      'qea_apply_mutations',
+      {
+        workspaceRoot: foreign,
+        dryRun: true,
+        mutations: [{ type: 'addDiagram', packageGuid: pkg.ea_guid, diagram: { name: 'Preview Only' } }],
+      },
+      { ARGO_REPO_ROOT: home, ARGO_ENV_FILE: isolatedEnvFile(tempRoot) },
+    );
+
+    // THEN the guard does not deny it, it writes nothing, and the .qea is unchanged
+    assert.notEqual(payload.error && payload.error.category, 'WORKSPACE_WRITE_DENIED');
+    assert.equal(payload.status, 'passed');
+    assert.equal(payload.written, false);
+    assert.ok(fs.readFileSync(foreignQea).equals(before), 'dryRun must not modify the foreign .qea');
   } finally {
     try { fs.rmSync(tempRoot, { recursive: true, force: true }); } catch { /* best-effort */ }
   }
