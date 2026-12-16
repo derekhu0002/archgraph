@@ -1262,6 +1262,11 @@
         {
           "name": "deliveryStatus",
           "value": "delivered"
+        },
+        {
+          "name": "commit",
+          "value": "2564ae7",
+          "description": "argo/scripts/cursor-argo-workspace-hook.js; argo/scripts/argo-mcp-server.js; argo/scripts/workspace-write-guard.js; argo/.env.example; install-argo.ps1; install-argo.sh; README.md; README.zh-CN.md; tests/cursor-workspace-hook.test.js; tests/acceptance-guardian.test.js; tests/argo-deploy.test.js; tests/argo-deploy-linux.test.js; tests/dsh-cross-project-access.test.js; design/KG/SystemArchitecture.json（Cursor 全局 MCP preToolUse 工作区钩子与可信会话写入通道）"
         }
       ],
       "testcases": [
@@ -12996,6 +13001,11 @@
           "name": "commit",
           "value": "8500f17",
           "description": "argo/scripts/workspace-write-guard.js; tests/workspace-write-guard.test.js; design/KG/SystemArchitecture.json; archgraph.qea"
+        },
+        {
+          "name": "commit",
+          "value": "2564ae7",
+          "description": "argo/scripts/cursor-argo-workspace-hook.js; argo/scripts/argo-mcp-server.js; argo/scripts/workspace-write-guard.js; argo/.env.example; install-argo.ps1; install-argo.sh; README.md; README.zh-CN.md; tests/cursor-workspace-hook.test.js; tests/acceptance-guardian.test.js; tests/argo-deploy.test.js; tests/argo-deploy-linux.test.js; tests/dsh-cross-project-access.test.js; design/KG/SystemArchitecture.json（Cursor 全局 MCP preToolUse 工作区钩子与可信会话写入通道）"
         }
       ]
     },
@@ -15543,6 +15553,11 @@
         {
           "name": "status",
           "value": "COMPLETED"
+        },
+        {
+          "name": "commit",
+          "value": "2564ae7",
+          "description": "argo/scripts/cursor-argo-workspace-hook.js; argo/scripts/argo-mcp-server.js; argo/scripts/workspace-write-guard.js; argo/.env.example; install-argo.ps1; install-argo.sh; README.md; README.zh-CN.md; tests/cursor-workspace-hook.test.js; tests/acceptance-guardian.test.js; tests/argo-deploy.test.js; tests/argo-deploy-linux.test.js; tests/dsh-cross-project-access.test.js; design/KG/SystemArchitecture.json（Cursor 全局 MCP preToolUse 工作区钩子与可信会话写入通道）"
         }
       ]
     }
