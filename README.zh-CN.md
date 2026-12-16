@@ -181,7 +181,7 @@ argo-deploy
 | Codex            | ✓ | blocked（`WORKSPACE_WRITE_DENIED`） | ✓ |
 | DeepSeek Harness | ✗ | ✗ | ✓ |
 | GitHub Copilot   | ✓ | blocked（`WORKSPACE_WRITE_DENIED`） | ✓ |
-| Cursor           | 待测 | 待测 | ✓ |
+| Cursor           | ✓ | blocked（`WORKSPACE_WRITE_DENIED`） | ✓ |
 | OpenClaw         | 不涉及 | 不涉及 | ✓ |
 
 DeepSeek Harness **无法**做本地跨项目访问：它的桥接固定了会话工作区，请求不会按原样到达服务端，只有联邦通道可用。

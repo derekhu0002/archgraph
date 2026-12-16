@@ -11,7 +11,8 @@
 // Two channels, deliberately distinct:
 //   - `workspaceRoot`      : the generic per-call override. A model may set it.
 //                            Reads honor it; a WRITE to a foreign path is denied.
-//   - `sessionWorkspaceRoot`: the host broker's (e.g. the DSH workspace bridge)
+//   - `sessionWorkspaceRoot`: the host broker's (e.g. the DSH workspace bridge
+//                            or Cursor's `preToolUse` workspace hook)
 //                            designation of the current session's workspace. It
 //                            is trusted for writes ONLY when the process was
 //                            launched with ARGO_WORKSPACE_ROOT_TRUSTED=1 (set by

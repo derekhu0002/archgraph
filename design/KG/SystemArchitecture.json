@@ -1137,7 +1137,7 @@
       "name": "ARGO 部署脚本",
       "parent": "1249",
       "type": "Work Package",
-      "description": "提供一个打包脚本 install-argo.ps1：将 argo/schema、argo/scripts、argo/package.json 部署到 ~/.argo；将 argo-init skill 部署到 Copilot（~/.copilot/skills）、Cursor（~/.cursor/skills）与 OpenCode（~/.config/opencode/skills）；将 archgraph.instructions.md 规则部署到 Copilot（%APPDATA%\\Code\\User\\prompts）与 OpenCode 全局规则（~/.config/opencode/AGENTS.md）；将 argo/agents 中的 .agent.md 部署到 Copilot（~/.copilot/agents，保持 VS Code 格式）、Cursor（~/.cursor/agents，转换为 .md，保留 name/description/model 并去除 tools 数组等 VS Code 专属字段）与 OpenCode（~/.config/opencode/agents，转换为 .md，保留 description/model、去除 tools 数组等 VS Code 专属字段并声明 mode: all）；将 argo/plugins 中的 opencode 插件部署到 ~/.argo/plugins，并在 OpenCode opencode.json 的 plugin 数组注册（file:// 绝对路径）；将 archgraph.instructions.md 规则转换为 Cursor 全局规则 ~/.cursor/rules/archgraph.mdc（description + alwaysApply: true），使启动闸门（WakeupGuideline STEP 0）对 Cursor 所有项目生效；部署后在 ~/.argo 运行 npm install 安装 neo4j-driver 依赖（-SkipDeps 跳过）；安装时交互式收集 env 参数并生成 ~/.argo/.env（可留空后补；若 .env 已存在且对应变量已有非空值则跳过输入并保留原值，仅对缺失或空值的变量提示输入）；自动在 VS Code（%APPDATA%\\Code\\User\\mcp.json）、Cursor（~/.cursor/mcp.json，mcpServers）与 OpenCode（~/.config/opencode/opencode.json，mcp）注册 argo MCP server（合并已有配置，不含 cwd/env；全局 server 通过 MCP roots/list 请求动态发现当前工作区，工作区相关工具调用等待 roots 解析后再执行，多工作区时优先选择含 design/KG/SystemArchitecture.json 的根；Cursor 支持 MCP roots，OpenCode 声明 roots 并响应且默认以项目目录为 cwd 启动，故均能正确解析当前项目目录）；temp 保留在仓库目录不部署。",
+      "description": "提供一个打包脚本 install-argo.ps1：将 argo/schema、argo/scripts、argo/package.json 部署到 ~/.argo；将 argo-init skill 部署到 Copilot（~/.copilot/skills）、Cursor（~/.cursor/skills）与 OpenCode（~/.config/opencode/skills）；将 archgraph.instructions.md 规则部署到 Copilot（%APPDATA%\\Code\\User\\prompts）与 OpenCode 全局规则（~/.config/opencode/AGENTS.md）；将 argo/agents 中的 .agent.md 部署到 Copilot（~/.copilot/agents，保持 VS Code 格式）、Cursor（~/.cursor/agents，转换为 .md，保留 name/description/model 并去除 tools 数组等 VS Code 专属字段）与 OpenCode（~/.config/opencode/agents，转换为 .md，保留 description/model、去除 tools 数组等 VS Code 专属字段并声明 mode: all）；将 argo/plugins 中的 opencode 插件部署到 ~/.argo/plugins，并在 OpenCode opencode.json 的 plugin 数组注册（file:// 绝对路径）；将 archgraph.instructions.md 规则转换为 Cursor 全局规则 ~/.cursor/rules/archgraph.mdc（description + alwaysApply: true），使启动闸门（WakeupGuideline STEP 0）对 Cursor 所有项目生效；部署后在 ~/.argo 运行 npm install 安装 neo4j-driver 依赖（-SkipDeps 跳过）；安装时交互式收集 env 参数并生成 ~/.argo/.env（可留空后补；若 .env 已存在且对应变量已有非空值则跳过输入并保留原值，仅对缺失或空值的变量提示输入）；自动在 VS Code（%APPDATA%\\Code\\User\\mcp.json）、Cursor（~/.cursor/mcp.json，mcpServers）与 OpenCode（~/.config/opencode/opencode.json，mcp）注册 argo MCP server（合并已有配置，VS Code 与 OpenCode 不含 cwd/env；全局 server 通过 MCP roots/list 请求动态发现当前工作区，工作区相关工具调用等待 roots 解析后再执行，多工作区时优先选择含 design/KG/SystemArchitecture.json 的根；Cursor 用户级 MCP 由共享 agent-host-daemon 在 daemon-cwd 启动且不支持 roots/list，故为 Cursor mcpServers.argo 设 env.ARGO_WORKSPACE_ROOT_TRUSTED=1 并在 ~/.cursor/hooks.json 无损合并注册 preToolUse 钩子 cursor-argo-workspace-hook.js，按当前会话 workspace_roots 自动补齐缺省 workspaceRoot 并钉死 sessionWorkspaceRoot；OpenCode 声明 roots 并响应且默认以项目目录为 cwd 启动，故均能正确解析当前项目目录）；temp 保留在仓库目录不部署。",
       "attributes": [
         {
           "name": "commit",
@@ -1285,6 +1285,13 @@
           "description": "GIVEN OpenCode 在 Linux/WSL 除用户级配置外还会合并系统级 managed 层 /etc/opencode，且会把全局 AGENTS.md 与 instructions 叠加；WHEN 安装器以 -OpenCodeSystemConfigPath 或 OPENCODE_SYSTEM_CONFIG_PATH 指定该 JSON（默认空=跳过）；THEN 仅在非 Windows 宿主生效，Windows 上即使显式设置也一律忽略（零写入、零输出差异），Linux/WSL 上除 mcp.argo + mcp.graph-mcp 外还把整套框架配置部署到同一目录：<dir>/AGENTS.md 作为规则唯一来源写入 instructions，同时从用户级 ~/.config/opencode/AGENTS.md 移除 ArchGraph 规则块（保留用户自有内容，避免重复注入）；<dir>/skills/{argo-init,ea-human-reconcile,agent-search-diagnosis} 合并进 skills.paths（同名 skill 按 name 去重）；plugin 复用 ~/.argo/plugins 的相同 file:// spec（按 spec 去重）；原有 instructions/skills/plugin/MCP 条目逐项保留；连续两次运行幂等；目标不可写或配置含注释不可解析时输出清晰 warning 且安装继续（exit 0）；install-argo.sh 透传 OPENCODE_SYSTEM_CONFIG_PATH 且默认空。",
           "name": "AT-1361-03",
           "type": "Acceptance Test"
+        },
+        {
+          "name": "AT-1361-04",
+          "type": "Acceptance Test",
+          "Input": "tests/cursor-workspace-hook.test.js",
+          "acceptanceCriteria": "tests/cursor-workspace-hook.test.js",
+          "description": "GIVEN Cursor 的 agent-host-daemon 在全局共享目录 daemon-cwd 启动用户级 ~/.cursor/mcp.json 且不支持 roots/list；WHEN install-argo.ps1 / install-argo.sh 部署并为 Cursor mcpServers.argo 配置 env.ARGO_WORKSPACE_ROOT_TRUSTED=1、同时无损幂等合并 ~/.cursor/hooks.json 的 preToolUse 钩子（node cursor-argo-workspace-hook.js, matcher=^MCP:, failClosed=true）；THEN 缺省 workspaceRoot 的读写调用均自动解析到当前 Cursor 会话工作区并成功读写，显式传入外部本地 workspaceRoot 时保留本地跨项目只读而外部写入（含 qea_apply_mutations）被 WORKSPACE_WRITE_DENIED 拦截，模型伪造的 sessionWorkspaceRoot 一律被覆盖失效，非 argo 的 MCP 调用原样放行。"
         }
       ]
     },
@@ -4643,7 +4650,7 @@
       "name": "项目总管工作记忆摘要",
       "type": "Business Object",
       "parent": "project-overseer-001",
-      "description": "项目总管工作记忆摘要（会话 · 2026-11-27 · 本体编辑可发现性）\\n\\n【本会话】人类伙伴问“装了 argo 的机器上跑新项目，Agent 会自己改本体吗？它怎么知道有这个功能？”。结论：框架只声明了概念、没给方法（docs/ontology-authoring.md 与 custom-schema/ 均未随包部署，argo-init 只报告 schema kind）。已落地 commit cf1fb46：① schema:true 全模式返回 ontologyAuthoring 自描述；② 随包 ontology-authoring skill 并部署到全部 harness；③ <Ontology> 第 5 条护栏（Tier 3、需人类伙伴批准、只改仓内 .argo/schema、绝不改 ~/.argo/schema）。npm test 869/0/0，validateSystemArchitecture passed。详见 overseer-task-ontology-authoring-skills-001。\\n\\n【上一会话（未展开）】2026-11-26 ARGO MCP 云化讨论，人类伙伴搁置；结论见 overseer-eval-mcp-cloud-hosting-001。",
+      "description": "项目总管工作记忆摘要（会话 · 2026-12-16 · Cursor 全局 MCP 工作区钩子交付）\n\n【本会话】1) 实测确认旧版下不传 workspaceRoot 时 20/20 个 user-argo 工具全部落入 Cursor 共享 daemon-cwd，显式传 workspaceRoot 时写接口触发 WORKSPACE_WRITE_DENIED；定位 daemon.cjs 根因（用户级 MCP 无 ${workspaceFolder}/cwd 注入且无 roots 能力，但 preToolUse 钩子按会话携带 workspace_roots 并支持 updated_input）。2) 先将工作区 fast-forward 到 origin/main 最新提交 8e0ebb7（0.30.8，含 issue #25 修复 8500f17），保护未跟踪 PPT 文件与 archgraph.qea 草稿包。3) 按路径1完成交付：argo/scripts/cursor-argo-workspace-hook.js + install-argo.ps1/sh（Cursor mcpServers.argo 设 ARGO_WORKSPACE_ROOT_TRUSTED=1 + 无损合并 ~/.cursor/hooks.json failClosed:true）+ argo-mcp-server.js 跳过受信 broker 的 8s roots/list 阻塞 + README 跨项目矩阵更新 + AT-1361-04（tests/cursor-workspace-hook.test.js）。详见 overseer-cursor-workspace-hook-001。\n\n【待办】若需在本机生效，按 AGENTS.md 发布新版 archgraph-argo -> npm i -g archgraph-argo@latest -> argo-deploy -SkipEnv -> 重启 Cursor。",
       "attributes": [
         {
           "name": "memoryTier",
@@ -4665,8 +4672,8 @@
         },
         {
           "name": "lastSummaryAt",
-          "value": "2026-11-27",
-          "description": "Recall-before-acting 交付/发布/部署完成，等待重启后按 actionTasks 复测"
+          "value": "2026-12-16",
+          "description": "Cursor 全局 MCP preToolUse 工作区钩子开发与验证完成，待发布部署与重启 Cursor"
         },
         {
           "name": "commit",
@@ -12956,7 +12963,7 @@
       "description": "联邦式意图图谱架构中的独立模型对象。"
     },
     {
-      "description": "跨项目工作区写入边界（Workspace Write Guard）：保留『按绝对路径 workspaceRoot 跨项目读取对方图谱』的能力，同时把写入限定在【home 工作区 + 宿主指定的可信会话工作区】。实现 argo/scripts/workspace-write-guard.js：WRITE_TOOLS 分类 + authorizeWorkspaceWrite；两条通道严格分离——① workspaceRoot（模型可设，仅用于读；写外部路径一律拒绝）② sessionWorkspaceRoot（宿主 broker 即 DSH workspace bridge 注入的会话工作区，仅当进程以 ARGO_WORKSPACE_ROOT_TRUSTED=1 启动时才被信任；模型无法设置进程环境变量，故不可伪造）。门禁在 argo/scripts/argo-mcp-server.js 的 callTool 单一入口：写工具（initializeWorkspace / runArchitectureTests / applySystemArchitectureMutation / add|update|removeArchitectureElement|Relationship|View）当目标既非 home 也非可信会话工作区时 fail-closed 返回 WORKSPACE_WRITE_DENIED 且无副作用，并在派发前剥离 sessionWorkspaceRoot 使其不进 schema 校验。读工具与 dryRun/preview 不受限。home = getWorkspaceRoot()；ARGO_WORKSPACE_WRITE_GUARD=0 可整体关闭。桥 dsh-argo-workspace 为注入工作区的 argo server 设 ARGO_WORKSPACE_ROOT_TRUSTED=1，并注入 sessionWorkspaceRoot=SessionHeader.cwd（在 {...args} 展开之后覆盖，模型值不能赢），会话 cwd 缺失时删除该字段。背景：commit a948515 为修复 DSH 多工作区切换移除了 resolveCallWorkspaceRoot 的 ARGO_WORKSPACE_ROOTS 白名单，使 per-call workspaceRoot 对读写无条件生效 → A 项目可改写 B 项目图谱；首次修复曾误用『严格 home-only』，经人类伙伴指正（DSH 单实例多工作区：一个 argo server 服务全部工作区、home 为运行时目录，严格规则会拒绝所有 DSH 写入）后改为本可信通道方案。验收 tests/workspace-write-guard.test.js（5 用例：写工具分类、home+可信会话授权矩阵、经 MCP 服务未授权外部写被拒且目标零改动、可信 broker 写会话工作区真实落盘、跨工作区读取仍解析）。\n2026-12-16 修复 GitHub issue #25（commit 8500f17）：WRITE_TOOLS 纳入 qea_apply_mutations（顶层 dryRun:true 仍视为非写入），使非 dryRun 的 qea_apply_mutations 携带外部项目 workspaceRoot 时在 argo-mcp-server callTool 单一入口被 authorizeWorkspaceWrite 以 WORKSPACE_WRITE_DENIED 拒绝且目标 .qea 零改动；可信 broker 的 sessionWorkspaceRoot 通道保持可用。tests/workspace-write-guard.test.js 扩为 7 用例（写工具分类含 qea_apply_mutations/dryRun、foreign 写入被拒且 .qea 字节不变、dryRun 允许只读预览不写入）。npm test 909/909 pass。",
+      "description": "跨项目工作区写入边界（Workspace Write Guard）：保留『按绝对路径 workspaceRoot 跨项目读取对方图谱』的能力，同时把写入限定在【home 工作区 + 宿主指定的可信会话工作区】。实现 argo/scripts/workspace-write-guard.js：WRITE_TOOLS 分类 + authorizeWorkspaceWrite；两条通道严格分离——① workspaceRoot（模型可设，仅用于读；写外部路径一律拒绝）② sessionWorkspaceRoot（宿主 broker 即 DSH workspace bridge 注入的会话工作区，仅当进程以 ARGO_WORKSPACE_ROOT_TRUSTED=1 启动时才被信任；模型无法设置进程环境变量，故不可伪造）。门禁在 argo/scripts/argo-mcp-server.js 的 callTool 单一入口：写工具（initializeWorkspace / runArchitectureTests / applySystemArchitectureMutation / add|update|removeArchitectureElement|Relationship|View）当目标既非 home 也非可信会话工作区时 fail-closed 返回 WORKSPACE_WRITE_DENIED 且无副作用，并在派发前剥离 sessionWorkspaceRoot 使其不进 schema 校验。读工具与 dryRun/preview 不受限。home = getWorkspaceRoot()；ARGO_WORKSPACE_WRITE_GUARD=0 可整体关闭。桥 dsh-argo-workspace 为注入工作区的 argo server 设 ARGO_WORKSPACE_ROOT_TRUSTED=1，并注入 sessionWorkspaceRoot=SessionHeader.cwd（在 {...args} 展开之后覆盖，模型值不能赢），会话 cwd 缺失时删除该字段。背景：commit a948515 为修复 DSH 多工作区切换移除了 resolveCallWorkspaceRoot 的 ARGO_WORKSPACE_ROOTS 白名单，使 per-call workspaceRoot 对读写无条件生效 → A 项目可改写 B 项目图谱；首次修复曾误用『严格 home-only』，经人类伙伴指正（DSH 单实例多工作区：一个 argo server 服务全部工作区、home 为运行时目录，严格规则会拒绝所有 DSH 写入）后改为本可信通道方案。验收 tests/workspace-write-guard.test.js（5 用例：写工具分类、home+可信会话授权矩阵、经 MCP 服务未授权外部写被拒且目标零改动、可信 broker 写会话工作区真实落盘、跨工作区读取仍解析）。\n2026-12-16 修复 GitHub issue #25（commit 8500f17）：WRITE_TOOLS 纳入 qea_apply_mutations（顶层 dryRun:true 仍视为非写入），使非 dryRun 的 qea_apply_mutations 携带外部项目 workspaceRoot 时在 argo-mcp-server callTool 单一入口被 authorizeWorkspaceWrite 以 WORKSPACE_WRITE_DENIED 拒绝且目标 .qea 零改动；可信 broker 的 sessionWorkspaceRoot 通道保持可用。tests/workspace-write-guard.test.js 扩为 7 用例（写工具分类含 qea_apply_mutations/dryRun、foreign 写入被拒且 .qea 字节不变、dryRun 允许只读预览不写入）。npm test 909/909 pass。\n2026-12-16 适配 Cursor 全局 MCP 会话工作区绑定：Cursor agent-host-daemon 单实例共享 ~/.cursor/mcp.json（home=daemon-cwd，不展开 ${workspaceFolder} 且不实现 roots/list），故由 install-argo.ps1 / install-argo.sh 为 Cursor mcpServers.argo 置 ARGO_WORKSPACE_ROOT_TRUSTED=1 并在 ~/.cursor/hooks.json 注册 preToolUse 钩子 argo/scripts/cursor-argo-workspace-hook.js（failClosed:true）：缺省 workspaceRoot 时将 workspaceRoot 与 sessionWorkspaceRoot 同设为当前会话根；显式传入外部 workspaceRoot 时保留 workspaceRoot（本地跨项目读保持可用）但仍将 sessionWorkspaceRoot 钉死在当前会话根（外部写与伪造 sessionWorkspaceRoot 均返回 WORKSPACE_WRITE_DENIED）；同时 argo-mcp-server.js 在 ARGO_WORKSPACE_ROOT_TRUSTED=1 时跳过 8s roots/list 超时等待。验收 tests/cursor-workspace-hook.test.js。",
       "id": "doc-workspace-write-guard-001",
       "name": "跨项目 workspaceRoot 写入边界（写钉住 home 工作区）",
       "parent": "1249",
@@ -15520,6 +15527,22 @@
           "name": "commit",
           "value": "81f33c8",
           "description": "package.json; design/KG/SystemArchitecture.json; archgraph.qea"
+        }
+      ]
+    },
+    {
+      "id": "overseer-cursor-workspace-hook-001",
+      "type": "Business Object",
+      "name": "交付：Cursor 全局 MCP 工作区自动识别与可信写入通道（preToolUse hook）",
+      "description": "交付与验证（2026-12-16，项目总管）：解决 Cursor 上不传 workspaceRoot 时 20/20 个 ARGO MCP 读写接口落入 daemon-cwd、显式传 workspaceRoot 写接口触发 WORKSPACE_WRITE_DENIED 的宿主专有问题。\n【根因（实证）】Cursor agent-host-daemon（daemon.cjs）以单实例 CatalogRootMcpLease 承载用户级 ~/.cursor/mcp.json，进程 cwd 固定为 daemon-cwd；仅 project 级 .cursor/mcp.json 才挂 WorkspaceVariablesMiddleware 注入 ${workspaceFolder}/cwd；McpSdkClient 不声明 roots 能力（roots/list 返回 -32601）。而 McpToolExecutorWithHooks 在每次 MCP 调用前执行 preToolUse 钩子，传入当前会话的 workspace_roots 并合并 updated_input。\n【方案（路径1）】① 新增 argo/scripts/cursor-argo-workspace-hook.js：仅拦截 argo/user-argo/project-*-argo 调用，从 workspace_roots（多根优先含 design/KG/SystemArchitecture.json 或 .argo/schema）解析会话工作区；未传 workspaceRoot 时同时注入 workspaceRoot 与 sessionWorkspaceRoot，显式传入 workspaceRoot 时保留该值（本地跨项目只读可用）并强制覆写 sessionWorkspaceRoot（无工作区时写空串置 null），彻底阻断跨项目写与字段伪造。② install-argo.ps1 / install-argo.sh：为 Cursor mcpServers.argo 设置 env.ARGO_WORKSPACE_ROOT_TRUSTED=1，新增 Write-CursorWorkspaceHook 无损幂等合并 ~/.cursor/hooks.json（version:1, matcher:^MCP:, failClosed:true，兼容 -SkipMcp 与 -CursorHooksPath）。③ argo/scripts/argo-mcp-server.js：当 ARGO_WORKSPACE_ROOT_TRUSTED=1 时跳过无意义的 8s roots/list 阻塞等待（同时消除 DSH/Cursor 冷启动首调延迟）。④ 同步 README.md / README.zh-CN.md 跨项目读写矩阵 Cursor 行（本地读 ✓、本地写 WORKSPACE_WRITE_DENIED）。\n【验证】tests/cursor-workspace-hook.test.js（4 用例，真实全局 .argo 布局 + daemon-cwd + 真实 MCP 进程）、tests/argo-deploy.test.js、tests/argo-deploy-linux.test.js、tests/workspace-write-guard.test.js、tests/dsh-cross-project-access.test.js、tests/acceptance-guardian.test.js 全部通过；validateSystemArchitecture passed。\n【待办】待人类伙伴确认后按 AGENTS.md 发布新版 npm 包 -> npm i -g archgraph-argo@latest -> argo-deploy -SkipEnv -> 重启 Cursor 使常驻进程与 hooks.json 生效。\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-cursor-workspace-hook-001",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "COMPLETED"
         }
       ]
     }
@@ -19975,7 +19998,8 @@
         "overseer-mdg-quicklinker-rules-fix-001",
         "overseer-composition-sourceisaggregate-fix-001",
         "overseer-delivery-qea-diagram-layout-001",
-        "overseer-fix-issue25-qea-write-guard-001"
+        "overseer-fix-issue25-qea-write-guard-001",
+        "overseer-cursor-workspace-hook-001"
       ],
       "included_relationships": []
     },

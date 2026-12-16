@@ -163,8 +163,24 @@ test('install-argo.ps1 deploys toolchain, skill, and rules without secrets or te
     assert.equal(cursorMcp.mcpServers.argo.type, 'stdio');
     assert.equal(cursorMcp.mcpServers.argo.command, 'node');
     assert.ok(cursorMcp.mcpServers.argo.args[0].endsWith('argo-mcp-server.js'));
-    assert.ok(!cursorMcp.mcpServers.argo.cwd, 'Cursor cwd must be omitted; roots resolve the workspace');
-    assert.ok(!cursorMcp.mcpServers.argo.env, 'Cursor env must be omitted; roots resolve the workspace');
+    assert.ok(!cursorMcp.mcpServers.argo.cwd, 'Cursor cwd must be omitted; per-session workspace is injected via preToolUse hook');
+    assert.deepEqual(
+      cursorMcp.mcpServers.argo.env,
+      { ARGO_WORKSPACE_ROOT_TRUSTED: '1' },
+      'Cursor argo MCP server must opt into the trusted sessionWorkspaceRoot channel driven by ~/.cursor/hooks.json',
+    );
+    const cursorHookScript = path.join(argoRoot, 'scripts', 'cursor-argo-workspace-hook.js');
+    assert.ok(fs.existsSync(cursorHookScript), 'Cursor preToolUse workspace hook script must be deployed under ~/.argo/scripts');
+    const cursorHooksPath = path.join(path.dirname(cursorMcpPath), 'hooks.json');
+    assert.ok(fs.existsSync(cursorHooksPath), 'Cursor user hooks.json must be written next to mcp.json');
+    const cursorHooks = JSON.parse(fs.readFileSync(cursorHooksPath, 'utf8'));
+    assert.equal(cursorHooks.version, 1, 'Cursor hooks.json must declare schema version 1');
+    assert.ok(cursorHooks.hooks && Array.isArray(cursorHooks.hooks.preToolUse), 'hooks.preToolUse must be a JSON array');
+    const argoHookEntry = cursorHooks.hooks.preToolUse.find(h => h && typeof h.command === 'string' && h.command.includes('cursor-argo-workspace-hook.js'));
+    assert.ok(argoHookEntry, 'hooks.preToolUse must register cursor-argo-workspace-hook.js');
+    assert.equal(argoHookEntry.command, `node "${cursorHookScript.replace(/\\/g, '/')}"`);
+    assert.equal(argoHookEntry.matcher, '^MCP:');
+    assert.equal(argoHookEntry.failClosed, true, 'Cursor workspace hook must fail closed so sessionWorkspaceRoot cannot bypass sanitization');
     // 7b) graph-mcp is registered for Cursor as a local stdio bridge: Cursor
     // dials remote url servers over SSE GET /mcp (404 on the Streamable HTTP
     // endpoint), so the bridge forwards stdio JSON-RPC to the remote over POST.
@@ -828,5 +844,77 @@ test('install-argo.ps1 deploys additive PATH-free CLI entry shims (idempotent, f
     );
   } finally {
     fs.rmSync(tmp2, { recursive: true, force: true });
+  }
+});
+
+test('install-argo.ps1 merges Cursor hooks.json losslessly, refreshes stale ARGO hook paths idempotently, and respects -SkipMcp', () => {
+  // GIVEN an existing ~/.cursor/hooks.json with unrelated user hooks across
+  //       beforeShellExecution + preToolUse, plus an outdated ARGO hook path
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'argo-cursor-hooks-merge-'));
+  const paths = hostPaths(tmp);
+  const cursorHooksPath = path.join(path.dirname(paths.cursorMcpPath), 'hooks.json');
+  fs.mkdirSync(path.dirname(cursorHooksPath), { recursive: true });
+  const seededHooks = {
+    version: 1,
+    hooks: {
+      beforeShellExecution: [
+        { command: '.cursor/hooks/audit-shell.sh', matcher: 'curl|wget', failClosed: true },
+      ],
+      preToolUse: [
+        { command: 'node "/old/argo/scripts/cursor-argo-workspace-hook.js"', matcher: '*', failClosed: false },
+        { command: '.cursor/hooks/custom-tool-guard.sh', matcher: 'Write' },
+      ],
+    },
+  };
+  fs.writeFileSync(cursorHooksPath, JSON.stringify(seededHooks, null, 2), 'utf8');
+
+  try {
+    // WHEN install-argo.ps1 runs twice
+    const first = runInstall({ ...paths, skipEnv: true });
+    assert.equal(first.status, 0, `first install exited with ${first.status}: ${first.stderr}`);
+    const second = runInstall({ ...paths, skipEnv: true });
+    assert.equal(second.status, 0, `second install exited with ${second.status}: ${second.stderr}`);
+
+    // THEN unrelated hooks are preserved, the stale ARGO entry is updated in place
+    //      without duplication, and the file stays schema-valid JSON (no BOM)
+    const raw = fs.readFileSync(cursorHooksPath, 'utf8');
+    assert.ok(!raw.startsWith('\uFEFF'), 'hooks.json must be written UTF-8 without BOM');
+    const parsed = JSON.parse(raw);
+    assert.equal(parsed.version, 1);
+    assert.deepEqual(
+      parsed.hooks.beforeShellExecution,
+      seededHooks.hooks.beforeShellExecution,
+      'unrelated hook events must be preserved verbatim',
+    );
+    assert.equal(parsed.hooks.preToolUse.length, 2, 're-deploying must not duplicate the ARGO preToolUse entry');
+    const expectedHookScript = path.join(paths.argoRoot, 'scripts', 'cursor-argo-workspace-hook.js').replace(/\\/g, '/');
+    assert.deepEqual(parsed.hooks.preToolUse[0], {
+      command: `node "${expectedHookScript}"`,
+      matcher: '^MCP:',
+      failClosed: true,
+    });
+    assert.deepEqual(parsed.hooks.preToolUse[1], {
+      command: '.cursor/hooks/custom-tool-guard.sh',
+      matcher: 'Write',
+    });
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+
+  // GIVEN -SkipMcp is passed
+  // WHEN install-argo.ps1 runs
+  // THEN neither mcp.json nor hooks.json is written
+  const tmpSkip = fs.mkdtempSync(path.join(os.tmpdir(), 'argo-cursor-hooks-skipmcp-'));
+  const pathsSkip = hostPaths(tmpSkip);
+  try {
+    const res = runInstall({ ...pathsSkip, skipEnv: true, extraArgs: ['-SkipMcp'] });
+    assert.equal(res.status, 0, `-SkipMcp install exited with ${res.status}: ${res.stderr}`);
+    assert.ok(!fs.existsSync(pathsSkip.cursorMcpPath), '-SkipMcp must skip Cursor mcp.json');
+    assert.ok(
+      !fs.existsSync(path.join(path.dirname(pathsSkip.cursorMcpPath), 'hooks.json')),
+      '-SkipMcp must skip Cursor hooks.json',
+    );
+  } finally {
+    fs.rmSync(tmpSkip, { recursive: true, force: true });
   }
 });

@@ -5,6 +5,7 @@ param(
     [string]$PromptsRoot = "$env:APPDATA\Code\User\prompts",
     [string]$CursorSkillsRoot = "$env:USERPROFILE\.cursor\skills",
     [string]$CursorMcpPath = "$env:USERPROFILE\.cursor\mcp.json",
+    [string]$CursorHooksPath = '',
     [string]$CursorMcpBridgesRoot = "$env:USERPROFILE\.cursor\mcp-bridges",
     [string]$OpenCodeSkillsRoot = "$env:USERPROFILE\.config\opencode\skills",
     [string]$OpenCodeAgentsPath = "$env:USERPROFILE\.config\opencode\AGENTS.md",
@@ -257,6 +258,76 @@ function Write-McpConfig {
     $root[$ServersKey] = $servers
 
     New-Item -ItemType Directory -Force -Path (Split-Path $Path) | Out-Null
+    $json = $root | ConvertTo-Json -Depth 10
+    [System.IO.File]::WriteAllText($Path, $json, (New-Object System.Text.UTF8Encoding $false))
+}
+
+function Write-CursorWorkspaceHook {
+    # Merge the ARGO Cursor `preToolUse` workspace broker hook into Cursor's user
+    # `hooks.json` without losing unrelated user hook events or entries.
+    param(
+        [string]$Path,
+        [string]$HookScriptPath
+    )
+
+    $root = [ordered]@{}
+    if (Test-Path -LiteralPath $Path) {
+        try {
+            $existing = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($null -ne $existing) {
+                foreach ($p in $existing.PSObject.Properties) {
+                    $root[$p.Name] = $p.Value
+                }
+            }
+        } catch {
+            Write-Warning "Could not update Cursor hooks config at ${Path}: existing file is not plain JSON ($($_.Exception.Message)). Leaving it untouched."
+            return
+        }
+    }
+
+    if (-not $root.Contains('version') -or -not ($root['version'] -is [int]) -or $root['version'] -lt 1) {
+        $root['version'] = 1
+    }
+
+    $hooks = [ordered]@{}
+    if ($root.Contains('hooks') -and $null -ne $root['hooks']) {
+        foreach ($hp in $root['hooks'].PSObject.Properties) {
+            if ($hp.Value -is [System.Array]) {
+                $hooks[$hp.Name] = [object[]]@($hp.Value)
+            } else {
+                $hooks[$hp.Name] = $hp.Value
+            }
+        }
+    }
+
+    $canonicalEntry = [ordered]@{
+        command    = "node `"$HookScriptPath`""
+        matcher    = '^MCP:'
+        failClosed = $true
+    }
+
+    $mergedPreToolUse = @()
+    $replaced = $false
+    if ($hooks.Contains('preToolUse') -and $null -ne $hooks['preToolUse']) {
+        foreach ($entry in @($hooks['preToolUse'])) {
+            $cmd = if ($null -ne $entry -and $entry.PSObject.Properties['command']) { [string]$entry.command } else { '' }
+            if ($cmd -match 'cursor-argo-workspace-hook\.js') {
+                if (-not $replaced) {
+                    $mergedPreToolUse += $canonicalEntry
+                    $replaced = $true
+                }
+            } else {
+                $mergedPreToolUse += $entry
+            }
+        }
+    }
+    if (-not $replaced) {
+        $mergedPreToolUse += $canonicalEntry
+    }
+    $hooks['preToolUse'] = [object[]]@($mergedPreToolUse)
+    $root['hooks'] = $hooks
+
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Path) | Out-Null
     $json = $root | ConvertTo-Json -Depth 10
     [System.IO.File]::WriteAllText($Path, $json, (New-Object System.Text.UTF8Encoding $false))
 }
@@ -1572,9 +1643,16 @@ if ($SkipMcp) {
         type    = 'stdio'
         command = 'node'
         args    = @($argoServer)
+        env     = [ordered]@{
+            ARGO_WORKSPACE_ROOT_TRUSTED = '1'
+        }
     }) -ExtraServers ([ordered]@{ 'graph-mcp' = $graphMcpCursor })
     Write-Host "argo MCP config written -> $CursorMcpPath"
     Write-Host "  graph-mcp registered as stdio bridge -> $graphMcpBridgePath"
+    $cursorHookScript = (Join-Path $ArgoRoot 'scripts\cursor-argo-workspace-hook.js').Replace('\', '/')
+    $effectiveCursorHooksPath = if ($CursorHooksPath) { $CursorHooksPath } else { Join-Path (Split-Path -Parent $CursorMcpPath) 'hooks.json' }
+    Write-CursorWorkspaceHook -Path $effectiveCursorHooksPath -HookScriptPath $cursorHookScript
+    Write-Host "  cursor preToolUse workspace hook -> $effectiveCursorHooksPath"
 
     Write-Host '==> Registering argo MCP server in OpenCode'
     Write-McpConfig -Path $OpenCodeConfigPath -ServersKey 'mcp' -ServerConfig ([ordered]@{

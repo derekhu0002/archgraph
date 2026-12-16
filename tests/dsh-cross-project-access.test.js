@@ -82,7 +82,11 @@ test('AT dsh-cross-project-access-02: the local cross-project boundary is docume
   for (const harness of HARNESSES) {
     assert.match(section, new RegExp(harness), `README must list ${harness} in the per-harness table`);
   }
-  assert.match(section, /待测|not yet tested/i, 'README must mark the not-yet-tested harnesses');
+  assert.match(
+    section,
+    /\|\s*Cursor\s*\|\s*✓\s*\|\s*blocked \(`WORKSPACE_WRITE_DENIED`\)\s*\|\s*✓\s*\|/,
+    'README must record Cursor local cross-project read support and WORKSPACE_WRITE_DENIED write boundary',
+  );
   assert.match(section, /不涉及|not applicable/i, 'README must mark harnesses the scenario does not apply to');
 
   // the dsh limitation must be stated in the reader's own words, not only in code identifiers

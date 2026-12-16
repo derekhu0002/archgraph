@@ -181,7 +181,7 @@ Whether the local channel works depends on the harness, because a harness may br
 | Codex            | ✓ | blocked (`WORKSPACE_WRITE_DENIED`) | ✓ |
 | DeepSeek Harness | ✗ | ✗ | ✓ |
 | GitHub Copilot   | ✓ | blocked (`WORKSPACE_WRITE_DENIED`) | ✓ |
-| Cursor           | 待测 | 待测 | ✓ |
+| Cursor           | ✓ | blocked (`WORKSPACE_WRITE_DENIED`) | ✓ |
 | OpenClaw         | 不涉及 | 不涉及 | ✓ |
 
 DeepSeek Harness **cannot** do local cross-project access: its bridge pins the session workspace, so the request never reaches the server as written and only the federated channel works.

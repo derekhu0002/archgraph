@@ -975,8 +975,12 @@ async function main() {
     }
 
     // Workspace-dependent tool calls must wait for roots so the global server
-    // targets the current workspace instead of the home directory.
-    if (request.method === 'tools/call' && !hasStaticWorkspace() && !rootsSettled) {
+    // targets the current workspace instead of the home directory. When the
+    // host runs a trusted per-call session broker (ARGO_WORKSPACE_ROOT_TRUSTED=1:
+    // DSH workspace bridge or Cursor preToolUse hook), workspace resolution is
+    // supplied per call and must not block on the 8s roots/list timeout.
+    const trustedSessionBroker = String(process.env.ARGO_WORKSPACE_ROOT_TRUSTED || '').trim() === '1';
+    if (request.method === 'tools/call' && !hasStaticWorkspace() && !trustedSessionBroker && !rootsSettled) {
       deferredToolCalls.push(request);
       continue;
     }
@@ -986,7 +990,8 @@ async function main() {
       send(response);
     }
     if ((request.method === 'initialize' || request.method === 'notifications/initialized')
-      && !hasStaticWorkspace()) {
+      && !hasStaticWorkspace()
+      && !trustedSessionBroker) {
       requestRoots();
     }
   }

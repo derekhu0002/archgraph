@@ -68,7 +68,7 @@ test('install-argo.sh is a POSIX deployer that resolves XDG/home and drives inst
   // Every destination the installer needs is supplied explicitly, forward-slash.
   for (const param of [
     '-ArgoRoot', '-SkillsRoot', '-PromptsRoot', '-McpPath',
-    '-CursorSkillsRoot', '-CursorMcpPath', '-CursorMcpBridgesRoot',
+    '-CursorSkillsRoot', '-CursorMcpPath', '-CursorHooksPath', '-CursorMcpBridgesRoot',
     '-CursorAgentsRoot', '-CursorRulesRoot',
     '-OpenCodeSkillsRoot', '-OpenCodeAgentsPath', '-OpenCodeAgentsRoot', '-OpenCodeConfigPath',
     '-OpenCodeSystemConfigPath',
@@ -180,6 +180,14 @@ if (HAVE_BASH && HAVE_PWSH) {
         'the rule must not be duplicated in the user-level AGENTS.md when the system layer is enabled',
       );
       assert.ok(fs.existsSync(path.join(tmp, '.cursor', 'mcp.json')), 'Cursor MCP config must be written under HOME');
+      assert.ok(fs.existsSync(path.join(tmp, '.cursor', 'hooks.json')), 'Cursor hooks.json must be written under HOME');
+      const cursorHooks = JSON.parse(fs.readFileSync(path.join(tmp, '.cursor', 'hooks.json'), 'utf8'));
+      assert.equal(cursorHooks.version, 1);
+      assert.ok(Array.isArray(cursorHooks.hooks && cursorHooks.hooks.preToolUse));
+      assert.ok(
+        cursorHooks.hooks.preToolUse.some((h) => h.command === `node "${path.join(tmp, '.argo', 'scripts', 'cursor-argo-workspace-hook.js')}"`),
+        'Cursor hooks.json must point to the deployed forward-slash hook script under HOME',
+      );
 
       // OPENCODE_SYSTEM_CONFIG_PATH opts in to the system-level managed config;
       // the wrapper forwards it so external control planes launched as root see

@@ -93,6 +93,7 @@ const DELIVERABLE_GUARDS = [
   ['FEATURE: cross-project graph query (projectId -> federation center)', 'tests/external-graph-query.test.js'],
   ['FEATURE: cross-project workspaceRoot is read-only (write pinned to home workspace)', 'tests/workspace-write-guard.test.js'],
   ['FEATURE: local cross-project access boundary per harness (dsh bridge pins the session workspace)', 'tests/dsh-cross-project-access.test.js'],
+  ['FEATURE: Cursor global MCP per-session workspace hook (preToolUse + trusted session write boundary)', 'tests/cursor-workspace-hook.test.js'],
   ['FEATURE: schema bundle (default + custom schema decoupling)', 'tests/schema-bundle.test.js'],
   ['FEATURE: schema-generated EA MDG types and QEA projection', 'tests/ea-mdg.test.js'],
   ['FEATURE: QEA diagram layout (readable draft layout + layered canonical QEA projection)', 'tests/qea-diagram-layout.test.js'],
