@@ -4655,7 +4655,7 @@
       "name": "项目总管工作记忆摘要",
       "type": "Business Object",
       "parent": "project-overseer-001",
-      "description": "项目总管工作记忆摘要（会话 · 2026-12-16 · Cursor 全局 MCP 工作区钩子交付）\n\n【本会话】1) 实测确认旧版下不传 workspaceRoot 时 20/20 个 user-argo 工具全部落入 Cursor 共享 daemon-cwd，显式传 workspaceRoot 时写接口触发 WORKSPACE_WRITE_DENIED；定位 daemon.cjs 根因（用户级 MCP 无 ${workspaceFolder}/cwd 注入且无 roots 能力，但 preToolUse 钩子按会话携带 workspace_roots 并支持 updated_input）。2) 先将工作区 fast-forward 到 origin/main 最新提交 8e0ebb7（0.30.8，含 issue #25 修复 8500f17），保护未跟踪 PPT 文件与 archgraph.qea 草稿包。3) 按路径1完成交付：argo/scripts/cursor-argo-workspace-hook.js + install-argo.ps1/sh（Cursor mcpServers.argo 设 ARGO_WORKSPACE_ROOT_TRUSTED=1 + 无损合并 ~/.cursor/hooks.json failClosed:true）+ argo-mcp-server.js 跳过受信 broker 的 8s roots/list 阻塞 + README 跨项目矩阵更新 + AT-1361-04（tests/cursor-workspace-hook.test.js）。详见 overseer-cursor-workspace-hook-001。\n\n【待办】若需在本机生效，按 AGENTS.md 发布新版 archgraph-argo -> npm i -g archgraph-argo@latest -> argo-deploy -SkipEnv -> 重启 Cursor。",
+      "description": "项目总管工作记忆摘要（会话 · 2026-12-16 · Cursor 全局 MCP 工作区钩子本机部署与实测通过）\n\n【本会话】1) 实测确认旧版下不传 workspaceRoot 时 20/20 个 user-argo 工具全部落入 Cursor 共享 daemon-cwd，显式传 workspaceRoot 时写接口触发 WORKSPACE_WRITE_DENIED；定位 daemon.cjs 根因（用户级 MCP 无 ${workspaceFolder}/cwd 注入且无 roots 能力，但 preToolUse 钩子按会话携带 workspace_roots 并支持 updated_input）。2) 将工作区 fast-forward 到 origin/main 最新提交 8e0ebb7（0.30.8），按路径1完成开发与提交（2564ae7 / f45df8d）。3) 经人类伙伴显式豁免本次本地打包限制后，执行 npm pack -> npm i -g -> argo-deploy -SkipEnv 部署到本机：Cursor 自动热重启 argo-mcp-server 并加载 ~/.cursor/hooks.json；当前会话 live 实测不传 workspaceRoot 时读接口（queryNeo4jGraph/getSystemArchitecture/memory_search/getIntentElementContext/getArchitectureViewContext/qea_read_model/validateSystemArchitecture）与写接口（updateArchitectureElement/qea_apply_mutations）全部命中 D:\\projects\\github\\archgraph 并成功执行；显式传外部 workspaceRoot 时本地跨项目只读放行、跨项目写返回 WORKSPACE_WRITE_DENIED（trustedSessionWorkspaceRoot=D:\\projects\\github\\archgraph）；user-graph-mcp 不受钩子干扰。详见 overseer-cursor-workspace-hook-001。\n\n【待办】待人类伙伴确认后递增版本（0.30.8 -> 0.30.9）执行正式 npm publish 并从注册表覆盖安装对齐 AGENTS.md 规范。",
       "attributes": [
         {
           "name": "memoryTier",
@@ -4678,7 +4678,7 @@
         {
           "name": "lastSummaryAt",
           "value": "2026-12-16",
-          "description": "Cursor 全局 MCP preToolUse 工作区钩子开发与验证完成，待发布部署与重启 Cursor"
+          "description": "本机 npm pack + argo-deploy -SkipEnv 部署与 live Cursor user-argo 无参读写及跨项目写门禁全部实测通过"
         },
         {
           "name": "commit",
