@@ -12956,7 +12956,7 @@
       "description": "联邦式意图图谱架构中的独立模型对象。"
     },
     {
-      "description": "跨项目工作区写入边界（Workspace Write Guard）：保留『按绝对路径 workspaceRoot 跨项目读取对方图谱』的能力，同时把写入限定在【home 工作区 + 宿主指定的可信会话工作区】。实现 argo/scripts/workspace-write-guard.js：WRITE_TOOLS 分类 + authorizeWorkspaceWrite；两条通道严格分离——① workspaceRoot（模型可设，仅用于读；写外部路径一律拒绝）② sessionWorkspaceRoot（宿主 broker 即 DSH workspace bridge 注入的会话工作区，仅当进程以 ARGO_WORKSPACE_ROOT_TRUSTED=1 启动时才被信任；模型无法设置进程环境变量，故不可伪造）。门禁在 argo/scripts/argo-mcp-server.js 的 callTool 单一入口：写工具（initializeWorkspace / runArchitectureTests / applySystemArchitectureMutation / add|update|removeArchitectureElement|Relationship|View）当目标既非 home 也非可信会话工作区时 fail-closed 返回 WORKSPACE_WRITE_DENIED 且无副作用，并在派发前剥离 sessionWorkspaceRoot 使其不进 schema 校验。读工具与 dryRun/preview 不受限。home = getWorkspaceRoot()；ARGO_WORKSPACE_WRITE_GUARD=0 可整体关闭。桥 dsh-argo-workspace 为注入工作区的 argo server 设 ARGO_WORKSPACE_ROOT_TRUSTED=1，并注入 sessionWorkspaceRoot=SessionHeader.cwd（在 {...args} 展开之后覆盖，模型值不能赢），会话 cwd 缺失时删除该字段。背景：commit a948515 为修复 DSH 多工作区切换移除了 resolveCallWorkspaceRoot 的 ARGO_WORKSPACE_ROOTS 白名单，使 per-call workspaceRoot 对读写无条件生效 → A 项目可改写 B 项目图谱；首次修复曾误用『严格 home-only』，经人类伙伴指正（DSH 单实例多工作区：一个 argo server 服务全部工作区、home 为运行时目录，严格规则会拒绝所有 DSH 写入）后改为本可信通道方案。验收 tests/workspace-write-guard.test.js（5 用例：写工具分类、home+可信会话授权矩阵、经 MCP 服务未授权外部写被拒且目标零改动、可信 broker 写会话工作区真实落盘、跨工作区读取仍解析）。",
+      "description": "跨项目工作区写入边界（Workspace Write Guard）：保留『按绝对路径 workspaceRoot 跨项目读取对方图谱』的能力，同时把写入限定在【home 工作区 + 宿主指定的可信会话工作区】。实现 argo/scripts/workspace-write-guard.js：WRITE_TOOLS 分类 + authorizeWorkspaceWrite；两条通道严格分离——① workspaceRoot（模型可设，仅用于读；写外部路径一律拒绝）② sessionWorkspaceRoot（宿主 broker 即 DSH workspace bridge 注入的会话工作区，仅当进程以 ARGO_WORKSPACE_ROOT_TRUSTED=1 启动时才被信任；模型无法设置进程环境变量，故不可伪造）。门禁在 argo/scripts/argo-mcp-server.js 的 callTool 单一入口：写工具（initializeWorkspace / runArchitectureTests / applySystemArchitectureMutation / add|update|removeArchitectureElement|Relationship|View）当目标既非 home 也非可信会话工作区时 fail-closed 返回 WORKSPACE_WRITE_DENIED 且无副作用，并在派发前剥离 sessionWorkspaceRoot 使其不进 schema 校验。读工具与 dryRun/preview 不受限。home = getWorkspaceRoot()；ARGO_WORKSPACE_WRITE_GUARD=0 可整体关闭。桥 dsh-argo-workspace 为注入工作区的 argo server 设 ARGO_WORKSPACE_ROOT_TRUSTED=1，并注入 sessionWorkspaceRoot=SessionHeader.cwd（在 {...args} 展开之后覆盖，模型值不能赢），会话 cwd 缺失时删除该字段。背景：commit a948515 为修复 DSH 多工作区切换移除了 resolveCallWorkspaceRoot 的 ARGO_WORKSPACE_ROOTS 白名单，使 per-call workspaceRoot 对读写无条件生效 → A 项目可改写 B 项目图谱；首次修复曾误用『严格 home-only』，经人类伙伴指正（DSH 单实例多工作区：一个 argo server 服务全部工作区、home 为运行时目录，严格规则会拒绝所有 DSH 写入）后改为本可信通道方案。验收 tests/workspace-write-guard.test.js（5 用例：写工具分类、home+可信会话授权矩阵、经 MCP 服务未授权外部写被拒且目标零改动、可信 broker 写会话工作区真实落盘、跨工作区读取仍解析）。\n2026-12-16 修复 GitHub issue #25（commit 8500f17）：WRITE_TOOLS 纳入 qea_apply_mutations（顶层 dryRun:true 仍视为非写入），使非 dryRun 的 qea_apply_mutations 携带外部项目 workspaceRoot 时在 argo-mcp-server callTool 单一入口被 authorizeWorkspaceWrite 以 WORKSPACE_WRITE_DENIED 拒绝且目标 .qea 零改动；可信 broker 的 sessionWorkspaceRoot 通道保持可用。tests/workspace-write-guard.test.js 扩为 7 用例（写工具分类含 qea_apply_mutations/dryRun、foreign 写入被拒且 .qea 字节不变、dryRun 允许只读预览不写入）。npm test 909/909 pass。",
       "id": "doc-workspace-write-guard-001",
       "name": "跨项目 workspaceRoot 写入边界（写钉住 home 工作区）",
       "parent": "1249",
@@ -12964,7 +12964,7 @@
         {
           "name": "AT-workspace-write-guard-01",
           "type": "Acceptance Test",
-          "description": "GIVEN the ARGO MCP server and the per-call workspaceRoot/sessionWorkspaceRoot channels; WHEN an untrusted write tool targets a foreign workspace; THEN it fails closed with WORKSPACE_WRITE_DENIED and the foreign graph is byte-for-byte untouched; AND when the process is launched by a trusted broker (ARGO_WORKSPACE_ROOT_TRUSTED=1) a write to the broker-designated sessionWorkspaceRoot really lands; AND a READ tool targeting the foreign workspace still resolves it; AND a focused dryRun:true mutation is not treated as a write.",
+          "description": "GIVEN the ARGO MCP server and the per-call workspaceRoot/sessionWorkspaceRoot channels; WHEN an untrusted write tool targets a foreign workspace; THEN it fails closed with WORKSPACE_WRITE_DENIED and the foreign graph is byte-for-byte untouched; AND when the process is launched by a trusted broker (ARGO_WORKSPACE_ROOT_TRUSTED=1) a write to the broker-designated sessionWorkspaceRoot really lands; AND a READ tool targeting the foreign workspace still resolves it; AND a focused dryRun:true mutation is not treated as a write. This includes qea_apply_mutations: a non-dryRun foreign workspace write is denied with WORKSPACE_WRITE_DENIED and the foreign .qea is byte-for-byte untouched, while dryRun:true is not treated as a write and writes nothing.",
           "Input": "tests/workspace-write-guard.test.js",
           "acceptanceCriteria": "tests/workspace-write-guard.test.js"
         }
@@ -12984,6 +12984,11 @@
         {
           "name": "deliveryStatus",
           "value": "delivered"
+        },
+        {
+          "name": "commit",
+          "value": "8500f17",
+          "description": "argo/scripts/workspace-write-guard.js; tests/workspace-write-guard.test.js; design/KG/SystemArchitecture.json; archgraph.qea"
         }
       ]
     },
@@ -15498,6 +15503,12 @@
       "name": "验证记录：archgraph-argo@0.30.6 QEA 自动布局 live 验证（draft 应用架构图）",
       "type": "Business Object",
       "description": "验证记录（2026-12-15，项目总管，opencode 重启后 live MCP）：在 draft package {6C6C7A96-82B9-4a68-BA4E-8210537864F0}（archgraph.qea）验证 archgraph-argo@0.30.6 QEA diagram layout。\n【测试图】新建 diagram「ArchGraph 应用架构（布局验证）」（{46A02BAB-764A-4F7B-B483-271E28144BB6}），建模 ArchGraph 当前应用架构：16 个 working-model 元素（ArchGraph MCP Provider、ARGO MCP Interface、项目图谱上下文服务/图谱写入治理服务/QEA 草稿服务、默认语义检索/语义混合检索/语义二阶段重排、可配置语义嵌入提供者、图谱校验服务/写入去重门禁/无损写入门禁/本体校验扩展、通用 Coding Agent Harness、项目意图图谱、.qea 草稿模型）+ 16 条关系。\n【验证结果】① addElement 不带 geometry：逐个自动网格落位（首行 6 列 x=40/280/.../1240，y=40/210/380），无重叠、不再堆在原点；read layoutHealth overlapCount=0。② layoutDiagram relayout 将元素排成 6 层（y=40/210/380/550/720/890）：Provider+嵌入提供者 → ARGO MCP Interface → 三服务 → Harness/默认检索/图谱校验/.qea 模型 → 混合检索/意图图谱/去重门禁/本体校验扩展 → 二阶段重排/无损门禁；moved=15，overlapCount=0，missingGeometry=[]。③ 再 relayout moved=0（确定性/幂等）。④ 追加无 geometry 新元素（本体校验扩展）自动落位 left=40 top=1060（既有最低 bottom=980，无重叠）；加关系后 relayout 整合进第 4 层（y=720），最终 16 元素/16 关系 overlapCount=0。⑤ setDiagramLayout dryRun 校正 box（top/bottom 归一化为 720<820）与关系走线 points [{x:700,y:680},{x:760,y:680}]→path '700:680;760:680'、edge=2/geometry 'EDGE=2;' 正常。⑥ qea_read_model diagram 返回 relationship.layout{path,points,edge,geometry} 与 layoutHealth。\n【结论】live MCP 自动布局可用、按关系方向分层清晰、确定性好、无重叠；该 draft 图保留在 draft 包供人类在 EA 查看。未改 canonical 图/代码。\n\n【2026-12-15 修正（commit 1cc2638，发布 archgraph-argo@0.30.7，shasum a7f8f70b7a0b62d4d55a2427329f3b189c5426b3）】人类伙伴反馈 EA 中该图仍显示为一团。根因：EA .qea 坐标是 y 向上（RectTop > RectBottom；图原点附近 top=-40/bottom=-120，下方为负 y），而初版布局引擎/归一化写成 top<bottom（屏幕坐标）→ EA 按负高度渲染，盒子塌缩/重叠成一团。修复：argo/scripts/ea-diagram-layout.js 统一 EA 约定（x 向右 left<right；y 向上 top>bottom；分层自 top=-40 逐行向下递减；重叠判定 a.top>b.bottom && b.top>a.bottom），tests/qea-diagram-layout.test.js 同步更新；用修正后引擎对 draft 图 relayout（moved=16，层 top=-40/-210/-380/-550/-720/-890、bottom=top-90，overlapCount=0）。0.30.7 已发布、全局安装并 argo-deploy 部署（~/.argo/scripts/ea-diagram-layout.js SHA256 与仓库一致）；npm test 907/907 pass；validateSystemArchitecture passed。此前 0.30.6 记录的坐标列为旧约定，已作废；其余自动化与布局拓扑结论仍成立。待重启宿主后验证 live MCP；EA 需关闭重开项目以读取修复后的几何。\n\n【2026-12-16 0.30.7 live 复验 + 事故记录】重启 opencode(0.30.7) 后 live MCP 复验：qea_read_model 返回 EA 原生坐标（top=-40/-210/-380/-550/-720/-890，bottom=top-90，负 y 向下，top>bottom）；qea_apply_mutations layoutDiagram relayout 返回 moved=0（修复后引擎与已存几何一致）、overlapCount=0、warnings=[]，证明 0.30.7 部署代码 live 生效。事故：重启后首次 memory_search 触发 semantic auto-alignment preheat → spawn ensureArgoHarnessEnvironment.js → initializeWorkspace → runQeaFullProjection 全量重写 archgraph.qea，抹掉了 working-model draft 包与测试图（diagram 96→95）；已从 .argo/temp/qea-backups/archgraph_before_sync_2026-12-16T00-06-28-678Z.qea（blob 与 commit 85fc6f1 的 archgraph.qea 相同）恢复，readiness=Aligned。框架缺陷待修：后台语义自动对齐不应执行破坏性 .qea 全量投影（或应保护 working-model draft）；修复前每次 semantic preheat/argo-init 都可能清空 draft 包。\n\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-verify-0-30-6-qea-layout-001"
+    },
+    {
+      "id": "overseer-fix-issue25-qea-write-guard-001",
+      "name": "交付：修复 issue #25（qea_apply_mutations 纳入跨项目写入门禁 WRITE_TOOLS）",
+      "type": "Business Object",
+      "description": "交付与验证（2026-12-16，项目总管）：修复 GitHub issue #25——qea_apply_mutations 未纳入跨项目写入门禁 WRITE_TOOLS。\n【改动 commit 8500f17】argo/scripts/workspace-write-guard.js：WRITE_TOOLS 加入 qea_apply_mutations（dryRun:true 仍由 isWriteTool 判为非写入）；门禁仍位于 argo-mcp-server.js callTool 单一入口，非 dryRun 的 qea_apply_mutations 携带外部项目 workspaceRoot 时 fail-closed 返回 WORKSPACE_WRITE_DENIED（tool=qea_apply_mutations）且目标 .qea 零副作用；可信 broker 的 sessionWorkspaceRoot 通道不变。tests/workspace-write-guard.test.js 扩为 7 用例：分类断言 qea_apply_mutations 写入/dryRun 非写入；真实 MCP 进程 foreign workspace 的 qea_apply_mutations 被拒不写（.qea 字节不变）；dryRun:true 允许预览且不写。\n【验证】node --test tests/workspace-write-guard.test.js 7/7 pass；npm test 909/909 pass 0 fail 0 skipped；validateSystemArchitecture passed。图谱元素 doc-workspace-write-guard-001 描述/AT/commit 已登记。\n【决策】只纳入写门禁分类，不改 QEA 接口语义；dryRun 保持豁免以支持外部工作区只读预览。\n【待办】尚未发布/部署（未发新版本）；GitHub issue #25 待发布或人类伙伴确认后关闭。\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-fix-issue25-qea-write-guard-001"
     }
   ],
   "relationships": [
@@ -19949,7 +19960,8 @@
         "overseer-impl-qea-draft-target-reuse-001",
         "overseer-mdg-quicklinker-rules-fix-001",
         "overseer-composition-sourceisaggregate-fix-001",
-        "overseer-delivery-qea-diagram-layout-001"
+        "overseer-delivery-qea-diagram-layout-001",
+        "overseer-fix-issue25-qea-write-guard-001"
       ],
       "included_relationships": []
     },
