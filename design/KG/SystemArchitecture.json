@@ -6566,6 +6566,11 @@
           "name": "commit",
           "value": "f42be45",
           "description": "argo/scripts/ea-diagram-layout.js; argo/scripts/ea-qea-sync-lib.js; argo/scripts/ea-qea-sync.js; argo/scripts/qea-semantic-mcp.js; argo/scripts/systemarchitecture-mcp-server.js; tests/qea-diagram-layout.test.js; tests/acceptance-guardian.test.js; design/KG/SystemArchitecture.json"
+        },
+        {
+          "name": "commit",
+          "value": "1cc2638",
+          "description": "argo/scripts/ea-diagram-layout.js; tests/qea-diagram-layout.test.js; design/KG/SystemArchitecture.json; archgraph.qea"
         }
       ],
       "description": "ARGO 写图 → 下游直写 .qea 投影（Node + node:sqlite，标准批量 SQL）。背景与结论：Repository.Execute 仅 DBMS 库可用（.feap 内嵌 Firebird 单条可用、.qea/SQLite 完全禁用）；.qea 是标准 SQLite，外部直写最符“一把 SQL 写库”诉求，EA 开/关皆可写（实测）；仓库 EA 文件已换 archgraph.qea。本 WP：① Node 模块直接对 .qea 做图谱⇄SQLite 批量读写（t_object/t_connector/t_diagram/t_objectproperties/t_connectortag/t_diagramobjects/t_diagramlinks），对账语义沿用 2100（固定同步根包/update-in-place 不动几何/删除清单确认/幂等）；② ARGO MCP 写图下游投影：观察 design/KG/SystemArchitecture.json 落盘→投影到 archgraph.qea（不改 argo/**）；③ 并发 busy_timeout+短事务+重试，EA 开着也能写；EA 缓存需人工刷新可见；④ unchanged-skip 变更检测使稳态增量快；⑤ .feap(Firebird) 旧路径保留。在本项目验证：真实图谱投影到 archgraph.qea + 回环一致 + 幂等 + 测速。\n2026-12-15 布局增强：新增共享确定性布局引擎 argo/scripts/ea-diagram-layout.js，用于两处——① canonical→.qea 投影（syncGraphToQea）新成员按关系方向分层落位（取代 6 列固定网格），既有几何仍不重写、人类手绘图形不裁剪，CLI --relayout 显式重排全部成员并清理陈旧连接器拐点 Path；② QEA draft 写接口（qea_apply_mutations 新增 setDiagramLayout / layoutDiagram，列表成员无 geometry 时自动落位，读接口返回关系走线与 layoutHealth）。canonical 投影对象与图对 QEA apply 保持只读。测试 tests/qea-diagram-layout.test.js（AT-2791-22）；npm test 907/907。commit f42be45。",
@@ -15439,6 +15444,11 @@
           "name": "commit",
           "value": "f42be45",
           "description": "argo/scripts/ea-diagram-layout.js; argo/scripts/ea-qea-sync-lib.js; argo/scripts/ea-qea-sync.js; argo/scripts/qea-semantic-mcp.js; argo/scripts/systemarchitecture-mcp-server.js; tests/qea-diagram-layout.test.js; tests/acceptance-guardian.test.js; design/KG/SystemArchitecture.json"
+        },
+        {
+          "name": "commit",
+          "value": "1cc2638",
+          "description": "argo/scripts/ea-diagram-layout.js; tests/qea-diagram-layout.test.js; design/KG/SystemArchitecture.json; archgraph.qea"
         }
       ],
       "testcases": [
@@ -15487,7 +15497,7 @@
       "id": "overseer-verify-0-30-6-qea-layout-001",
       "name": "验证记录：archgraph-argo@0.30.6 QEA 自动布局 live 验证（draft 应用架构图）",
       "type": "Business Object",
-      "description": "验证记录（2026-12-15，项目总管，opencode 重启后 live MCP）：在 draft package {6C6C7A96-82B9-4a68-BA4E-8210537864F0}（archgraph.qea）验证 archgraph-argo@0.30.6 QEA diagram layout。\n【测试图】新建 diagram「ArchGraph 应用架构（布局验证）」（{46A02BAB-764A-4F7B-B483-271E28144BB6}），建模 ArchGraph 当前应用架构：16 个 working-model 元素（ArchGraph MCP Provider、ARGO MCP Interface、项目图谱上下文服务/图谱写入治理服务/QEA 草稿服务、默认语义检索/语义混合检索/语义二阶段重排、可配置语义嵌入提供者、图谱校验服务/写入去重门禁/无损写入门禁/本体校验扩展、通用 Coding Agent Harness、项目意图图谱、.qea 草稿模型）+ 16 条关系。\n【验证结果】① addElement 不带 geometry：逐个自动网格落位（首行 6 列 x=40/280/.../1240，y=40/210/380），无重叠、不再堆在原点；read layoutHealth overlapCount=0。② layoutDiagram relayout 将元素排成 6 层（y=40/210/380/550/720/890）：Provider+嵌入提供者 → ARGO MCP Interface → 三服务 → Harness/默认检索/图谱校验/.qea 模型 → 混合检索/意图图谱/去重门禁/本体校验扩展 → 二阶段重排/无损门禁；moved=15，overlapCount=0，missingGeometry=[]。③ 再 relayout moved=0（确定性/幂等）。④ 追加无 geometry 新元素（本体校验扩展）自动落位 left=40 top=1060（既有最低 bottom=980，无重叠）；加关系后 relayout 整合进第 4 层（y=720），最终 16 元素/16 关系 overlapCount=0。⑤ setDiagramLayout dryRun 校正 box（top/bottom 归一化为 720<820）与关系走线 points [{x:700,y:680},{x:760,y:680}]→path '700:680;760:680'、edge=2/geometry 'EDGE=2;' 正常。⑥ qea_read_model diagram 返回 relationship.layout{path,points,edge,geometry} 与 layoutHealth。\n【结论】live MCP 自动布局可用、按关系方向分层清晰、确定性好、无重叠；该 draft 图保留在 draft 包供人类在 EA 查看。未改 canonical 图/代码。\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-verify-0-30-6-qea-layout-001"
+      "description": "验证记录（2026-12-15，项目总管，opencode 重启后 live MCP）：在 draft package {6C6C7A96-82B9-4a68-BA4E-8210537864F0}（archgraph.qea）验证 archgraph-argo@0.30.6 QEA diagram layout。\n【测试图】新建 diagram「ArchGraph 应用架构（布局验证）」（{46A02BAB-764A-4F7B-B483-271E28144BB6}），建模 ArchGraph 当前应用架构：16 个 working-model 元素（ArchGraph MCP Provider、ARGO MCP Interface、项目图谱上下文服务/图谱写入治理服务/QEA 草稿服务、默认语义检索/语义混合检索/语义二阶段重排、可配置语义嵌入提供者、图谱校验服务/写入去重门禁/无损写入门禁/本体校验扩展、通用 Coding Agent Harness、项目意图图谱、.qea 草稿模型）+ 16 条关系。\n【验证结果】① addElement 不带 geometry：逐个自动网格落位（首行 6 列 x=40/280/.../1240，y=40/210/380），无重叠、不再堆在原点；read layoutHealth overlapCount=0。② layoutDiagram relayout 将元素排成 6 层（y=40/210/380/550/720/890）：Provider+嵌入提供者 → ARGO MCP Interface → 三服务 → Harness/默认检索/图谱校验/.qea 模型 → 混合检索/意图图谱/去重门禁/本体校验扩展 → 二阶段重排/无损门禁；moved=15，overlapCount=0，missingGeometry=[]。③ 再 relayout moved=0（确定性/幂等）。④ 追加无 geometry 新元素（本体校验扩展）自动落位 left=40 top=1060（既有最低 bottom=980，无重叠）；加关系后 relayout 整合进第 4 层（y=720），最终 16 元素/16 关系 overlapCount=0。⑤ setDiagramLayout dryRun 校正 box（top/bottom 归一化为 720<820）与关系走线 points [{x:700,y:680},{x:760,y:680}]→path '700:680;760:680'、edge=2/geometry 'EDGE=2;' 正常。⑥ qea_read_model diagram 返回 relationship.layout{path,points,edge,geometry} 与 layoutHealth。\n【结论】live MCP 自动布局可用、按关系方向分层清晰、确定性好、无重叠；该 draft 图保留在 draft 包供人类在 EA 查看。未改 canonical 图/代码。\n\n【2026-12-15 修正（commit 1cc2638，发布 archgraph-argo@0.30.7，shasum a7f8f70b7a0b62d4d55a2427329f3b189c5426b3）】人类伙伴反馈 EA 中该图仍显示为一团。根因：EA .qea 坐标是 y 向上（RectTop > RectBottom；图原点附近 top=-40/bottom=-120，下方为负 y），而初版布局引擎/归一化写成 top<bottom（屏幕坐标）→ EA 按负高度渲染，盒子塌缩/重叠成一团。修复：argo/scripts/ea-diagram-layout.js 统一 EA 约定（x 向右 left<right；y 向上 top>bottom；分层自 top=-40 逐行向下递减；重叠判定 a.top>b.bottom && b.top>a.bottom），tests/qea-diagram-layout.test.js 同步更新；用修正后引擎对 draft 图 relayout（moved=16，层 top=-40/-210/-380/-550/-720/-890、bottom=top-90，overlapCount=0）。0.30.7 已发布、全局安装并 argo-deploy 部署（~/.argo/scripts/ea-diagram-layout.js SHA256 与仓库一致）；npm test 907/907 pass；validateSystemArchitecture passed。此前 0.30.6 记录的坐标列为旧约定，已作废；其余自动化与布局拓扑结论仍成立。待重启宿主后验证 live MCP；EA 需关闭重开项目以读取修复后的几何。\n\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-verify-0-30-6-qea-layout-001"
     }
   ],
   "relationships": [
