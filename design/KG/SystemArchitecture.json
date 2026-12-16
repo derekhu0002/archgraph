@@ -15560,6 +15560,19 @@
           "description": "argo/scripts/cursor-argo-workspace-hook.js; argo/scripts/argo-mcp-server.js; argo/scripts/workspace-write-guard.js; argo/.env.example; install-argo.ps1; install-argo.sh; README.md; README.zh-CN.md; tests/cursor-workspace-hook.test.js; tests/acceptance-guardian.test.js; tests/argo-deploy.test.js; tests/argo-deploy-linux.test.js; tests/dsh-cross-project-access.test.js; design/KG/SystemArchitecture.json（Cursor 全局 MCP preToolUse 工作区钩子与可信会话写入通道）"
         }
       ]
+    },
+    {
+      "id": "overseer-argo-0-30-9-release-001",
+      "name": "里程碑：发布 archgraph-argo@0.30.9（Cursor workspace hook 主干合并 + 0.30.8 写入门禁修复线）",
+      "type": "Business Object",
+      "description": "发布里程碑（2026-12-16，项目总管）：发布并部署 archgraph-argo@0.30.9（包含远端主干更新：Cursor preToolUse workspace hook + 0.30.8 issue #25 写入门禁修复线）。\n【提交】拉取 origin/main 3 个提交（2564ae7 feat(cursor): bind global MCP calls to active workspace via preToolUse hook；f45df8d 图谱登记；c616237 记录 Cursor host 部署与 MCP 验证）；发布 commit 5ba9dad（package.json 0.30.8→0.30.9）。发布前 npm test 914/914 pass 0 fail 0 skipped。\n【发布】npm publish --tag latest → archgraph-argo@0.30.9（shasum a6c8dbe5c95be312bcd9c714c9eac3e816bd4806，116 files，1.4MB pack / 4.9MB unpacked，exit 0）；registry 第 35 次轮询可见 0.30.9/latest。\n【安装部署】npm i -g archgraph-argo@latest（0.30.8→0.30.9，exit 0）；argo-deploy -SkipEnv exit 0（Argo deployment complete）。核验：全局包 0.30.9；~/.cursor/hooks.json 已注册 preToolUse cursor-argo-workspace-hook.js；~/.argo/scripts 下 cursor-argo-workspace-hook.js/argo-mcp-server.js/workspace-write-guard.js/ea-diagram-layout.js/qea-semantic-mcp.js/systemarchitecture-mcp-server.js 与仓库 SHA256 全部一致；~/.argo/.env 保留。\n【发布前环境】main 快进到 c616237 后已执行 argo-init（OK：schema workspace/ArchiMate+UML2、neo4j db=archgraph match、qea repo match、semanticLifecycle Aligned、subdiagramViews drift 0；报告 .argo/temp/argo-harness-init-report.json）；init 全量重建的 qea 快照备份 archgraph_before_sync_2026-12-16T03-28-42-237Z.qea（与拉取后 HEAD qea 相同）。发布前恢复了 HEAD 的 archgraph.qea（含 draft 包）以免把 working-model 草稿提交丢失。\n【待办】宿主重启后加载 0.30.9 MCP 并验证 Cursor hook / 既有 QEA 布局接口；main 已与 origin/main 同步（发布 commit 5ba9dad 未 push）。\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-argo-0-30-9-release-001",
+      "attributes": [
+        {
+          "name": "commit",
+          "value": "5ba9dad",
+          "description": "package.json; design/KG/SystemArchitecture.json; archgraph.qea"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -19803,7 +19816,8 @@
         "overseer-argo-0-30-5-release-001",
         "overseer-argo-0-30-6-release-001",
         "overseer-verify-0-30-6-qea-layout-001",
-        "overseer-argo-0-30-8-release-001"
+        "overseer-argo-0-30-8-release-001",
+        "overseer-argo-0-30-9-release-001"
       ],
       "included_relationships": []
     },
