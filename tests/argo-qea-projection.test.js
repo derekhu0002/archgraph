@@ -191,6 +191,40 @@ test('argo-qea-projection (AT-2791-06): initializeWorkspace runs whole-file .qea
   }
 });
 
+test('argo-qea-projection: initializeWorkspace honors ARGO_EA_QEA pointing outside the workspace and reports source=ARGO_EA_QEA', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'argo-init-qea-env-'));
+  const externalDir = fs.mkdtempSync(path.join(os.tmpdir(), 'argo-qea-external-'));
+  const customQea = path.join(externalDir, 'nested', 'custom.qea');
+  fs.mkdirSync(path.dirname(customQea), { recursive: true });
+  fs.copyFileSync(QEA_TEMPLATE, customQea);
+  const previousEnv = process.env.ARGO_EA_QEA;
+  try {
+    const graphPath = path.join(dir, 'design', 'KG', 'SystemArchitecture.json');
+    fs.mkdirSync(path.dirname(graphPath), { recursive: true });
+    const g = {
+      name: 'external-target', description: 'x',
+      elements: [{ id: 'a1', name: 'Actor One', type: 'Business Actor', description: 'd' }],
+      relationships: [], views: [],
+    };
+    fs.writeFileSync(graphPath, JSON.stringify(g), 'utf8');
+    process.env.ARGO_EA_QEA = customQea;
+    const argoMcp = require(path.join(ROOT, 'argo', 'scripts', 'argo-mcp-server.js'));
+    const init = await argoMcp.initializeWorkspace(dir);
+    assert.equal(init.status, 'ok');
+    assert.equal(init.qeaFullProjection && init.qeaFullProjection.status, 'ok', JSON.stringify(init.qeaFullProjection));
+    assert.equal(path.resolve(init.qeaFullProjection.qea), path.resolve(customQea), 'ARGO_EA_QEA target is honored even outside the repo');
+    assert.equal(init.qeaFullProjection.source, 'ARGO_EA_QEA', 'report states the target resolution source');
+    const db = new DatabaseSync(customQea);
+    assert.equal(!!db.prepare("SELECT 1 FROM t_object WHERE Alias='a1'").get(), true, 'canonical element projected to the external target');
+    db.close();
+  } finally {
+    if (previousEnv === undefined) delete process.env.ARGO_EA_QEA;
+    else process.env.ARGO_EA_QEA = previousEnv;
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(externalDir, { recursive: true, force: true });
+  }
+});
+
 test('argo-qea-projection (no qea): initializeWorkspace with only a legacy .feap -> no .qea target -> noop qea step', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'argo-init-noqea-'));
   try {

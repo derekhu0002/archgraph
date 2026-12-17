@@ -33,17 +33,6 @@ function sectionStatus(section) {
   return section && section.status ? String(section.status) : 'n/a';
 }
 
-function insideWorkspace(target, workspaceRoot) {
-  if (typeof target !== 'string' || target.trim() === '') return false;
-  const resolved = path.resolve(target).replace(/[\\/]+$/, '');
-  const root = path.resolve(workspaceRoot).replace(/[\\/]+$/, '');
-  const normalizedResolved = resolved.toLowerCase();
-  const normalizedRoot = root.toLowerCase();
-  return normalizedResolved === normalizedRoot
-    || normalizedResolved.startsWith(`${normalizedRoot}${path.sep.toLowerCase()}`)
-    || normalizedResolved.startsWith(`${normalizedRoot}/`);
-}
-
 function yesNo(flag) {
   return flag ? 'yes' : 'no';
 }
@@ -119,8 +108,10 @@ function renderInitSummary(report) {
 
   const qea = report.qeaFullProjection;
   if (qea) {
-    const qeaMatch = qea.qea ? yesNo(insideWorkspace(qea.qea, workspaceRoot)) : 'n/a';
-    lines.push(`qea: ${sectionStatus(qea)}   target=${qea.qea || qea.reason || 'n/a'} (repo match: ${qeaMatch})${present(qea.ms) ? `   ${qea.ms} ms` : ''}`);
+    // Target validity follows the resolver rule (ARGO_EA_QEA existing path, inside
+    // or outside the repo; otherwise the sole root *.qea) — never a repo-match judgment.
+    const source = qea.source ? `   source=${qea.source}` : '';
+    lines.push(`qea: ${sectionStatus(qea)}   target=${qea.qea || qea.reason || 'n/a'}${source}${present(qea.ms) ? `   ${qea.ms} ms` : ''}`);
   } else {
     lines.push('qea: n/a');
   }

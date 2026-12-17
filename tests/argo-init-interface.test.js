@@ -37,7 +37,7 @@ function okReport() {
     },
     ontologyValidation: { status: 'passed', errors: [] },
     neo4j: { status: 'ok', database: 'archgraph', initialSync: { counts: {} }, verification: { matches: true } },
-    qeaFullProjection: { status: 'ok', qea: path.join(root, 'archgraph.qea'), ms: 286 },
+    qeaFullProjection: { status: 'ok', qea: path.join(root, 'archgraph.qea'), source: 'workspace-root', ms: 286 },
     subdiagramViews: { status: 'ok', driftCount: 0, fixedCount: 0 },
     semanticLifecycle: { status: 'ok', state: 'Aligned', alignment: 'aligned' },
   };
@@ -80,7 +80,7 @@ test('AT argo-init: default output is a CONCISE summary (no full report dump)', 
   assert.match(out, /schema: workspace \/ Acme \+ UML 2 State Machine/, 'schema line');
   assert.match(out, /ontologyValidation: passed/, 'ontology validation status (must be visible)');
   assert.match(out, /neo4j: ok[\s\S]*repo match: yes/, 'neo4j db == repo check');
-  assert.match(out, /qea: ok[\s\S]*repo match: yes/, 'qea target == repo check');
+  assert.match(out, /qea: ok[\s\S]*source=workspace-root/, 'qea target resolves from the sole root .qea');
   assert.match(out, /semanticLifecycle: ok[\s\S]*state=Aligned/, 'semantic lifecycle state');
   assert.match(out, /report: \.argo\/temp\/argo-harness-init-report\.json/, 'full-report pointer');
   // ... and does NOT dump the huge detail
@@ -89,6 +89,27 @@ test('AT argo-init: default output is a CONCISE summary (no full report dump)', 
   // AND a report object without `mode` (the CLI return shape) still reads cleanly
   const cliShaped = renderInitSummary({ ...report, mode: undefined });
   assert.match(cliShaped, /mode: prepare-and-check/, 'absent mode must not render as n/a');
+});
+
+test('AT argo-init: an out-of-repo ARGO_EA_QEA target is valid (no repo-match failure) and reported with its source', () => {
+  // GIVEN a successful init whose .qea target was selected by ARGO_EA_QEA outside the workspace
+  const { renderInitSummary } = require(SUMMARY);
+  const report = okReport();
+  const external = path.join(os.tmpdir(), 'external-models', 'project.qea');
+  report.qeaFullProjection = { status: 'ok', qea: external, source: 'ARGO_EA_QEA', ms: 123 };
+  // WHEN the summary is rendered
+  const out = renderInitSummary(report);
+  // THEN the target is reported as valid with its source, not judged as "repo match: no"
+  assert.match(out, /qea: ok/);
+  assert.ok(out.includes(external), 'target path must be reported verbatim');
+  assert.match(out, /source=ARGO_EA_QEA/);
+  assert.doesNotMatch(out, /qea:[^\n]*repo match:\s*no/i, 'out-of-repo target must not be flagged as a match failure');
+  // AND the skill aligns with the resolver logic (out-of-repo env target is valid; do not move it back)
+  const skill = fs.readFileSync(SKILL, 'utf8');
+  assert.match(skill, /ARGO_EA_QEA/);
+  assert.match(skill, /仓库外/);
+  assert.doesNotMatch(skill, /必须确认投影目标是本仓库自己的/);
+  assert.doesNotMatch(skill, /目标不是本仓库文件或投影失败 → 报告为告警\/失败/);
 });
 
 test('AT argo-init: summary surfaces failures (blocking sections)', () => {

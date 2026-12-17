@@ -498,10 +498,10 @@ function resolveQeaProjectionTarget(workspaceRoot) {
     if (!workspaceRoot || !fs.existsSync(workspaceRoot)) { return null; }
     const pick = (p) => (p && fs.existsSync(p) ? path.resolve(p) : null);
     const qeaPath = pick(process.env.ARGO_EA_QEA);
-    if (qeaPath) { return { qeaPath, workspaceRoot }; }
+    if (qeaPath) { return { qeaPath, workspaceRoot, source: 'ARGO_EA_QEA' }; }
     let qeas = [];
     try { qeas = fs.readdirSync(workspaceRoot).filter((n) => n.toLowerCase().endsWith('.qea')); } catch { /* ignore */ }
-    if (qeas.length === 1) { return { qeaPath: path.resolve(workspaceRoot, qeas[0]), workspaceRoot }; }
+    if (qeas.length === 1) { return { qeaPath: path.resolve(workspaceRoot, qeas[0]), workspaceRoot, source: 'workspace-root' }; }
     console.log('[ea-qea] init projection target: none' + (qeas.length > 1 ? ' (' + qeas.length + ' *.qea found; expected exactly one or ARGO_EA_QEA)' : '') + ' in ' + workspaceRoot);
     return null;
   } catch (error) {
@@ -527,11 +527,12 @@ function runQeaFullProjection(workspaceRoot, graphTargetPath) {
     return {
       status: ok ? 'ok' : 'failed',
       qea: target.qeaPath,
+      source: target.source,
       ms: Date.now() - started,
       ...(ok ? {} : { error: String((res.stderr || '').slice(0, 600) || ('exit ' + res.status)) }),
     };
   } catch (error) {
-    return { status: 'failed', qea: target.qeaPath, ms: Date.now() - started, error: String(error && error.message ? error.message : error) };
+    return { status: 'failed', qea: target.qeaPath, source: target.source, ms: Date.now() - started, error: String(error && error.message ? error.message : error) };
   }
 }
 
