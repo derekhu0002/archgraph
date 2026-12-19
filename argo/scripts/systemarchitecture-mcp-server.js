@@ -437,11 +437,12 @@ const TOOLS = [
   },
   {
     name: 'qea_read_model',
-    description: 'When the human discusses, or asks you to inspect, review, or analyze, a design draft, sketch, or work-in-progress model in the workspace EA model (the saved .qea working model - e.g. human-drawn or unanchored content, or a co-edited draft not yet in the canonical architecture graph), call this tool to read it through semantic objects. Resolve a package, element, relationship, or diagram by its EA GUID; package reads include contained packages, elements, relationships, and diagrams. Set context:true for an element or diagram to reuse the standard architecture context traversal/resolution on the live .qea draft snapshot: locate by guid/id/alias/name, follow semantic dependencies/dependents plus descendantDepth (parent hierarchy) and includeSubviews/includeChildViews, returning the same bounded subgraph/view-context shape as the canonical readers. Each object reports whether it is a canonical projection (read-only here) or QEA working-model content. Diagram reads also return each element box geometry, each connector route layout (path/points/edge/geometry), and a layoutHealth report (overlaps, missing geometry, view-size warnings) so you can check human readability. Layout requirement: a diagram must be readable for humans - keep element counts modest (split into layered sub-views using composition/aggregation hierarchy instead of cramming many elements into one view), and fix overlaps with layoutDiagram or setDiagramLayout before sharing the view. For canonical architecture questions use getSystemArchitecture / getIntentElementContext / queryNeo4jGraph instead. The caller never supplies SQL.',
+    description: 'When the human discusses, or asks you to inspect, review, or analyze, a design draft, sketch, or work-in-progress model in the workspace EA model (the saved .qea working model - e.g. human-drawn or unanchored content, or a co-edited draft not yet in the canonical architecture graph), call this tool to read its SEMANTICS. Resolve a package, element, relationship, or diagram by its EA GUID (or element/diagram name locator with context:true). Element/relationship reads return full semantics (description, status, attributes, taggedValues, endpoints). Package reads return a COMPACT INDEX by default (packages, element identity, relationship endpoints, diagram summaries - no embedded diagram contents; pass detail:"full" only when the whole package is truly needed). Diagram reads return semantic membership + relationships only (NO geometry/routes/layoutHealth - read those with qea_read_layout). Locate names first with qea_find; use qea_read_changes with the returned draftRevision to get only what changed. Set context:true for an element or diagram to reuse the standard architecture context traversal/resolution on the live .qea draft snapshot (locate by guid/id/alias/name; descendantDepth/includeSubviews/includeChildViews; bounded subgraph/view-context shape). Each object reports whether it is a canonical projection (read-only here) or QEA working-model content. Every response carries draftRevision. For canonical architecture questions use getSystemArchitecture / getIntentElementContext / queryNeo4jGraph instead. The caller never supplies SQL.',
     inputSchema: {
       type: 'object', required: ['kind'],
       properties: {
         kind: { type: 'string', enum: ['package','element','relationship','diagram'] },
+        detail: { type: 'string', enum: ['index','full'], description: 'Optional detail level: package/diagram default index (compact semantic/index view); full returns the complete legacy shape including geometry/routes where applicable.' },
         guid: { type: 'string', description: 'EA GUID of a package, element, relationship, or diagram (object read; also an element/view locator in context mode).' },
         id: { type: 'string', description: 'Optional element id or view_id locator for context mode.' },
         alias: { type: 'string', description: 'Optional element alias locator for context mode.' },
@@ -489,6 +490,59 @@ const TOOLS = [
           relationship: { type: 'object', properties: { name:{type:'string'},type:{type:'string'},description:{type:'string'},sourceGuid:{type:'string'},targetGuid:{type:'string'} }, additionalProperties:false },
           diagram: { type: 'object', properties: { name:{type:'string'},type:{type:'string'},description:{type:'string'} }, additionalProperties:false },
         }, additionalProperties:false } },
+      }, additionalProperties: false,
+    },
+  },
+  {
+    name: 'qea_read_layout',
+    description: 'Read-only LAYOUT/GEOMETRY of a workspace .qea draft diagram: element boxes (left/top/right/bottom), relationship routes (path/points/edge, raw EA geometry only with raw:true), canonical-projection readOnly flag, and layoutHealth (overlaps, missing geometry, view-size warnings). Use this whenever the human moves an element/relationship or asks about layout/readability; use qea_read_model for semantic content. Locate the diagram by diagramGuid/guid or exact name (use qea_find to find diagrams). healthOnly:true returns only layoutHealth (tiny). Every response carries draftRevision.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        diagramGuid: { type: 'string', description: 'EA GUID of the diagram.' },
+        guid: { type: 'string', description: 'Alias for diagramGuid.' },
+        name: { type: 'string', description: 'Exact diagram name (when GUID is unknown).' },
+        view_name: { type: 'string', description: 'Alias for name.' },
+        healthOnly: { type: 'boolean', description: 'When true return only diagram identity + layoutHealth (no element boxes or routes).' },
+        raw: { type: 'boolean', description: 'When true include the raw EA layout geometry string on each relationship route.' },
+      }, additionalProperties: false,
+    },
+  },
+  {
+    name: 'qea_apply_layout',
+    description: 'Write LAYOUT for a workspace .qea draft diagram without touching semantics: either layoutDiagram (mode: relayout recomputes a deterministic layered layout from relationship direction; placeMissing only places members without geometry; relayout clears stale connector bend paths) or setDiagramLayout (explicit element boxes and connector routes via layout.elements / layout.relationships). Returns a lean ack (diagram, operation, moved/elements/relationships) plus resulting layoutHealth. dryRun previews and rolls back. Canonical-projection diagrams are read-only. Use qea_apply_mutations for semantic changes. The caller never supplies SQL.',
+    inputSchema: {
+      type: 'object', required: ['diagramGuid'],
+      properties: {
+        diagramGuid: { type: 'string', description: 'EA GUID of the draft diagram to adjust.' },
+        dryRun: { type: 'boolean', description: 'When true validates and returns the result without writing. Default: false.' },
+        mode: { type: 'string', enum: ['relayout','placeMissing'], description: 'Run layoutDiagram with this mode (relayout default layout; placeMissing only places members without geometry).' },
+        layout: { type: 'object', description: 'setDiagramLayout payload: explicit element boxes and connector routes (mutually exclusive with mode).', properties: {
+          elements: { type: 'array', items: { type: 'object', required: ['guid','geometry'], properties: { guid:{type:'string'}, geometry:{type:'object',properties:{left:{type:'number'},top:{type:'number'},right:{type:'number'},bottom:{type:'number'}},additionalProperties:false} }, additionalProperties:false } },
+          relationships: { type: 'array', items: { type: 'object', required: ['guid'], properties: { guid:{type:'string'}, path:{type:'string'}, points:{type:'array',items:{type:'object',properties:{x:{type:'number'},y:{type:'number'}},additionalProperties:false}}, geometry:{type:'string'} }, additionalProperties:false } },
+        }, additionalProperties:false },
+      }, additionalProperties: false,
+    },
+  },
+  {
+    name: 'qea_find',
+    description: 'Fast locator over the workspace .qea draft: case-insensitive substring match on name/alias (or exact EA GUID) across elements, relationships, diagrams, and packages. Returns minimal identity only (GUID/name/type, endpoints for relationships, provenance) so you can resolve what the human means in one call, then call qea_read_model (semantics), qea_read_layout (geometry), or qea_read_changes (what changed). Every response carries draftRevision.',
+    inputSchema: {
+      type: 'object', required: ['query'],
+      properties: {
+        query: { type: 'string', description: 'Substring of a name/alias (case-insensitive) or an exact EA GUID.' },
+        kind: { type: 'string', enum: ['all','package','element','relationship','diagram'], description: 'Optional object kind filter; default all.' },
+        limit: { type: 'integer', description: 'Maximum matches to return (default 20); exact matches sort first.' },
+      }, additionalProperties: false,
+    },
+  },
+  {
+    name: 'qea_read_changes',
+    description: 'Incremental draft change feed: pass since=<draftRevision from an earlier QEA tool response> to receive only added/updated/removed working-model elements, relationships, diagrams, packages, element placements (moved boxes) and relationship routes changed since that revision, with minimal field-level differences (e.g. description from/to, geometry from/to). If the baseline is unknown/evicted returns baselineKnown:false with reset guidance instead of a full dump (fall back to qea_find / qea_read_model / qea_read_layout). Working-model only (canonical-projection objects are excluded from the delta).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        since: { type: 'string', description: 'draftRevision returned by a previous QEA tool call.' },
       }, additionalProperties: false,
     },
   },
@@ -3285,6 +3339,21 @@ function toolResult(payload, structuredContent = undefined) {
   };
 }
 
+// Compact JSON serialization for QEA draft reads/writes: the MCP text payload is
+// parsed by agents, not humans, so indentation only inflates tokens (~30-45%).
+function qeaToolResult(payload) {
+  return {
+    ...payload,
+    content: [
+      {
+        type: 'text',
+        text: JSON.stringify(payload),
+      },
+    ],
+    isError: payload.status === 'failed',
+  };
+}
+
 function mutationToolResult(payload, write) {
   if (write !== true || isMutationResponseDebugEnabled()) {
     return toolResult(payload);
@@ -3442,8 +3511,17 @@ async function runMutationCall(args, write, dependencies, buildMutations, lossAc
   }
 }
 
+const QEA_TOOL_NAMES = new Set([
+  'qea_read_model',
+  'qea_apply_mutations',
+  'qea_read_layout',
+  'qea_apply_layout',
+  'qea_find',
+  'qea_read_changes',
+]);
+
 async function callTool(name, args = {}, dependencies = undefined) {
-  if (name === 'qea_read_model' || name === 'qea_apply_mutations') {
+  if (QEA_TOOL_NAMES.has(name)) {
     const root = resolveWorkspaceRoot(args);
     const envPath = process.env.ARGO_EA_QEA;
     const candidates = [];
@@ -3459,7 +3537,7 @@ async function callTool(name, args = {}, dependencies = undefined) {
     const eaTypeMapping = mdgTools.writeMdgTechnology(root, { writeTechnology: false }).mapping;
     if (name === 'qea_read_model' && args.context === true) {
       if (args.kind !== 'element' && args.kind !== 'diagram') {
-        return toolResult({
+        return qeaToolResult({
           status: 'failed',
           error: { category: 'UNSUPPORTED_CONTEXT_KIND', message: 'context:true supports kind element or diagram' },
         });
@@ -3479,7 +3557,7 @@ async function callTool(name, args = {}, dependencies = undefined) {
       if (args.kind === 'element') {
         const located = draftTarget.resolveDraftElement(snapshot, args);
         if (located.status !== 'passed') {
-          return toolResult({
+          return qeaToolResult({
             status: 'failed',
             error: { category: located.status === 'ambiguous' ? 'ELEMENT_AMBIGUOUS' : 'ELEMENT_NOT_FOUND', message: located.error },
             candidates: located.candidates || [],
@@ -3490,7 +3568,7 @@ async function callTool(name, args = {}, dependencies = undefined) {
           response = draftTarget.expandDraftElementContext(snapshot, response, args);
           response = applyContextBudget(response, resolveContextMaxBytes(args));
         }
-        return toolResult({
+        return qeaToolResult({
           ...response,
           qea: path.basename(existing[0]),
           savedModelOnly: true,
@@ -3500,14 +3578,14 @@ async function callTool(name, args = {}, dependencies = undefined) {
       }
       const located = draftTarget.resolveDraftView(snapshot, args);
       if (located.status !== 'passed') {
-        return toolResult({
+        return qeaToolResult({
           status: 'failed',
           error: { category: located.status === 'ambiguous' ? 'VIEW_AMBIGUOUS' : 'VIEW_NOT_FOUND', message: located.error },
           candidates: located.candidates || [],
         });
       }
       const response = buildViewContext(draftContext, { ...args, view_id: located.view.view_id });
-      return toolResult({
+      return qeaToolResult({
         ...response,
         qea: path.basename(existing[0]),
         savedModelOnly: true,
@@ -3538,7 +3616,7 @@ async function callTool(name, args = {}, dependencies = undefined) {
           : draftTarget.resolveDraftView(snapshot, args);
         if (located.status !== 'passed') {
           const kindPrefix = args.kind === 'element' ? 'ELEMENT' : 'VIEW';
-          return toolResult({
+          return qeaToolResult({
             status: 'failed',
             error: { category: located.status === 'ambiguous' ? kindPrefix + '_AMBIGUOUS' : kindPrefix + '_NOT_FOUND', message: located.error },
             candidates: located.candidates || [],
@@ -3547,10 +3625,15 @@ async function callTool(name, args = {}, dependencies = undefined) {
         readArgs = { ...args, guid: args.kind === 'element' ? located.element.ea_guid : located.view.ea_guid };
       }
     }
-    const response = name === 'qea_read_model'
-      ? semanticQea.readModel(existing[0], readArgs,{typeMapping:eaTypeMapping, ontology:resolved.ontology})
-      : semanticQea.applyMutations(existing[0], args.mutations, { dryRun: args.dryRun, typeMapping:eaTypeMapping, ontology:resolved.ontology });
-    return toolResult({ ...response, qea: path.basename(existing[0]), savedModelOnly: true });
+    const qeaOptions = { typeMapping: eaTypeMapping, ontology: resolved.ontology };
+    let response;
+    if (name === 'qea_read_model') response = semanticQea.readModel(existing[0], readArgs, qeaOptions);
+    else if (name === 'qea_apply_mutations') response = semanticQea.applyMutations(existing[0], args.mutations, { dryRun: args.dryRun, ...qeaOptions });
+    else if (name === 'qea_read_layout') response = semanticQea.readLayout(existing[0], args, qeaOptions);
+    else if (name === 'qea_apply_layout') response = semanticQea.applyLayout(existing[0], args, { dryRun: args.dryRun, ...qeaOptions });
+    else if (name === 'qea_find') response = semanticQea.findModel(existing[0], args, qeaOptions);
+    else if (name === 'qea_read_changes') response = semanticQea.readChanges(existing[0], args, qeaOptions);
+    return qeaToolResult({ ...response, qea: path.basename(existing[0]), savedModelOnly: true });
   }
 
   if (name === 'getSystemArchitecture') {

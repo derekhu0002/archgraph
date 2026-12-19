@@ -54,6 +54,10 @@ const ARGO_MCP_TOOLS = new Set([
   'memory_search',
   'qea_read_model',
   'qea_apply_mutations',
+  'qea_read_layout',
+  'qea_apply_layout',
+  'qea_find',
+  'qea_read_changes',
   'validateSystemArchitecture',
 ]);
 

@@ -4,6 +4,7 @@
 // identities and model concepts (package, element, relationship, diagram).
 const { DatabaseSync } = require('node:sqlite');
 const crypto = require('node:crypto');
+const path = require('node:path');
 const { elementObjectType, canonicalArchimateType, relationshipMap, deterministicGuid, parseRoutePoints, parseEdgeToken } = require('./ea-qea-sync-lib.js');
 const losslessWriteGate = require('./lossless-write-gate.js');
 const layout = require('./ea-diagram-layout.js');
@@ -87,7 +88,54 @@ function relationshipSemantic(db, row, mapping) {
     provenance: isCanonicalRelationship(db, row.Connector_ID) ? 'canonical-projection' : 'qea-working-model',
     attributes: connectorTags(db, row.Connector_ID).filter(t => t.name !== 'schema_id') };
 }
+function objectIndex(db, row, mapping) {
+  return {
+    ea_guid: row.ea_guid,
+    name: row.Name,
+    type: canonicalType(mapping, 'elements', row.Stereotype, row.Object_Type),
+    status: row.Status || '',
+  };
+}
+function relationshipIndex(db, row, mapping) {
+  const source = db.prepare('SELECT ea_guid,Name FROM t_object WHERE Object_ID=?').get(row.Start_Object_ID);
+  const target = db.prepare('SELECT ea_guid,Name FROM t_object WHERE Object_ID=?').get(row.End_Object_ID);
+  return {
+    ea_guid: row.ea_guid,
+    name: row.Name,
+    type: canonicalType(mapping, 'relationships', row.Stereotype, row.Connector_Type),
+    source: source ? { ea_guid: source.ea_guid, name: source.Name } : null,
+    target: target ? { ea_guid: target.ea_guid, name: target.Name } : null,
+  };
+}
+function diagramSummary(db, row, mapping) {
+  const pkg = db.prepare('SELECT ea_guid FROM t_package WHERE Package_ID=?').get(row.Package_ID);
+  const elementCount = Number(db.prepare('SELECT COUNT(*) AS count FROM t_diagramobjects WHERE Diagram_ID=?').get(row.Diagram_ID).count);
+  const relationshipCount = Number(db.prepare('SELECT COUNT(*) AS count FROM t_diagramlinks WHERE DiagramID=?').get(row.Diagram_ID).count);
+  return {
+    ea_guid: row.ea_guid,
+    name: row.Name,
+    type: row.Diagram_Type,
+    description: row.Notes || '',
+    packageGuid: pkg?.ea_guid || null,
+    provenance: isCanonicalDiagram(db, row) ? 'canonical-projection' : 'qea-working-model',
+    elementCount,
+    relationshipCount,
+  };
+}
+// Semantic diagram read: membership and relationship semantics only (no geometry/routes/layoutHealth).
 function diagramSemantic(db, row, mapping, options = {}) {
+  const pkg = db.prepare('SELECT ea_guid FROM t_package WHERE Package_ID=?').get(row.Package_ID);
+  const objects = db.prepare('SELECT o.* FROM t_diagramobjects d JOIN t_object o ON o.Object_ID=d.Object_ID WHERE d.Diagram_ID=? ORDER BY d.Sequence').all(row.Diagram_ID)
+    .map(r => objectSemantic(db, r, mapping));
+  const relationships = db.prepare(
+    'SELECT c.* FROM t_diagramlinks dl JOIN t_connector c ON c.Connector_ID=dl.ConnectorID WHERE dl.DiagramID=? ORDER BY c.Name'
+  ).all(row.Diagram_ID).map(r => relationshipSemantic(db, r, mapping));
+  return { ea_guid: row.ea_guid, name: row.Name, type: row.Diagram_Type, description: row.Notes || '',
+    packageGuid: pkg?.ea_guid || null, provenance: isCanonicalDiagram(db,row) ? 'canonical-projection' : 'qea-working-model', elements: objects, relationships };
+}
+
+// Full diagram read (legacy detail:'full'): geometry + routes + layoutHealth included.
+function diagramSemanticFull(db, row, mapping, options = {}) {
   const pkg = db.prepare('SELECT ea_guid FROM t_package WHERE Package_ID=?').get(row.Package_ID);
   const objects = db.prepare('SELECT d.RectLeft AS left,d.RectTop AS top,d.RectRight AS right,d.RectBottom AS bottom,o.* FROM t_diagramobjects d JOIN t_object o ON o.Object_ID=d.Object_ID WHERE d.Diagram_ID=? ORDER BY d.Sequence').all(row.Diagram_ID)
     .map(r => ({ ...objectSemantic(db, r,mapping), geometry: { left:r.left,top:r.top,right:r.right,bottom:r.bottom } }));
@@ -116,10 +164,18 @@ function readModel(file, request = {}, options = {}) {
   const kind = text(request.kind);
   const id = text(request.guid);
   if (!['package','element','relationship','diagram'].includes(kind) || !id) throw new Error('kind (package|element|relationship|diagram) and EA guid are required');
+  const detail = text(request.detail).trim() || 'index';
   return withDb(file, db => {
-    if (kind === 'element') return json('passed', { element: objectSemantic(db, objectByGuid(db,id),options.typeMapping) });
-    if (kind === 'relationship') return json('passed', { relationship: relationshipSemantic(db, relationshipByGuid(db,id),options.typeMapping) });
-    if (kind === 'diagram') return json('passed', { diagram: diagramSemantic(db, diagramByGuid(db,id),options.typeMapping,options) });
+    const revision = snapshotForDb(db, file, options).revision;
+    if (kind === 'element') return json('passed', { draftRevision: revision, element: objectSemantic(db, objectByGuid(db,id),options.typeMapping) });
+    if (kind === 'relationship') return json('passed', { draftRevision: revision, relationship: relationshipSemantic(db, relationshipByGuid(db,id),options.typeMapping) });
+    if (kind === 'diagram') {
+      const row = diagramByGuid(db, id);
+      const diagram = detail === 'full'
+        ? diagramSemanticFull(db, row, options.typeMapping, options)
+        : diagramSemantic(db, row, options.typeMapping, options);
+      return json('passed', { draftRevision: revision, diagram });
+    }
     const root = packageByGuid(db,id);
     const packageIds = [Number(root.Package_ID)];
     for (let i=0;i<packageIds.length;i++) {
@@ -128,10 +184,444 @@ function readModel(file, request = {}, options = {}) {
     const marks=packageIds.map(()=>'?').join(',');
     const packageRows=db.prepare(`SELECT Package_ID,Parent_ID,Name,Notes,ea_guid FROM t_package WHERE Package_ID IN (${marks}) ORDER BY Parent_ID,Name`).all(...packageIds);
     const packages=packageRows.map(p=>({ea_guid:p.ea_guid,name:p.Name,description:p.Notes||'',parentGuid:packageRows.find(parent=>Number(parent.Package_ID)===Number(p.Parent_ID))?.ea_guid||null}));
-    const elements=db.prepare(`SELECT * FROM t_object WHERE Package_ID IN (${marks}) ORDER BY Name`).all(...packageIds).map(r=>objectSemantic(db,r,options.typeMapping));
-    const connectors=db.prepare(`SELECT * FROM t_connector WHERE Start_Object_ID IN (SELECT Object_ID FROM t_object WHERE Package_ID IN (${marks})) OR End_Object_ID IN (SELECT Object_ID FROM t_object WHERE Package_ID IN (${marks})) ORDER BY Name`).all(...packageIds,...packageIds).map(r=>relationshipSemantic(db,r,options.typeMapping));
-    const diagrams=db.prepare(`SELECT * FROM t_diagram WHERE Package_ID IN (${marks}) ORDER BY Name`).all(...packageIds).map(r=>diagramSemantic(db,r,options.typeMapping,options));
-    return json('passed',{ package:{ea_guid:root.ea_guid,name:root.Name,description:root.Notes||'',provenance:'qea-package'},packages,elements,relationships:connectors,diagrams });
+    const scopedObjects=db.prepare(`SELECT * FROM t_object WHERE Package_ID IN (${marks}) ORDER BY Name`).all(...packageIds);
+    const scopedConnectors=db.prepare(`SELECT * FROM t_connector WHERE Start_Object_ID IN (SELECT Object_ID FROM t_object WHERE Package_ID IN (${marks})) OR End_Object_ID IN (SELECT Object_ID FROM t_object WHERE Package_ID IN (${marks})) ORDER BY Name`).all(...packageIds,...packageIds);
+    const scopedDiagrams=db.prepare(`SELECT * FROM t_diagram WHERE Package_ID IN (${marks}) ORDER BY Name`).all(...packageIds);
+    const full = detail === 'full';
+    const elements = scopedObjects.map(r => full ? objectSemantic(db,r,options.typeMapping) : objectIndex(db,r,options.typeMapping));
+    const connectors = scopedConnectors.map(r => full ? relationshipSemantic(db,r,options.typeMapping) : relationshipIndex(db,r,options.typeMapping));
+    const diagrams = scopedDiagrams.map(r => full ? diagramSemanticFull(db,r,options.typeMapping,options) : diagramSummary(db,r,options.typeMapping));
+    return json('passed',{ draftRevision: revision, package:{ea_guid:root.ea_guid,name:root.Name,description:root.Notes||'',provenance:'qea-package'},packages,elements,relationships:connectors,diagrams,detail: full ? 'full' : 'index' });
+  });
+}
+
+// ---- QEA layout read (geometry/routes/layoutHealth only, separate from semantics) ----
+function resolveLayoutDiagram(db, request = {}) {
+  const id = text(request.diagramGuid || request.guid).trim();
+  if (id) return diagramByGuid(db, id);
+  const name = text(request.name || request.diagramName || request.view_name).trim();
+  if (name) {
+    const rows = db.prepare('SELECT * FROM t_diagram WHERE Name=?').all(name);
+    if (rows.length === 1) return rows[0];
+    if (rows.length > 1) throw new Error('multiple diagrams match name: ' + name + '; pass diagramGuid');
+    throw new Error('diagram not found for name: ' + name);
+  }
+  throw new Error('diagramGuid or name is required');
+}
+function layoutElements(db, diagramRow, mapping) {
+  return db.prepare(
+    'SELECT o.ea_guid AS ea_guid, o.Name AS name, o.Stereotype AS stereotype, o.Object_Type AS object_type, ' +
+    'd.RectLeft AS left, d.RectTop AS top, d.RectRight AS right, d.RectBottom AS bottom ' +
+    'FROM t_diagramobjects d JOIN t_object o ON o.Object_ID=d.Object_ID WHERE d.Diagram_ID=? ORDER BY d.Sequence'
+  ).all(diagramRow.Diagram_ID).map((r) => ({
+    ea_guid: text(r.ea_guid),
+    name: text(r.name),
+    type: canonicalType(mapping, 'elements', r.stereotype, r.object_type),
+    geometry: { left: Number(r.left), top: Number(r.top), right: Number(r.right), bottom: Number(r.bottom) },
+  }));
+}
+function layoutRelationships(db, diagramRow, mapping, raw = false) {
+  return db.prepare(
+    'SELECT c.ea_guid AS ea_guid, c.Name AS name, c.Stereotype AS stereotype, c.Connector_Type AS connector_type, ' +
+    'dl.Path AS dl_path, dl.Geometry AS dl_geometry, ' +
+    's.ea_guid AS src_guid, s.Name AS src_name, t.ea_guid AS tgt_guid, t.Name AS tgt_name ' +
+    'FROM t_diagramlinks dl JOIN t_connector c ON c.Connector_ID=dl.ConnectorID ' +
+    'LEFT JOIN t_object s ON s.Object_ID=c.Start_Object_ID LEFT JOIN t_object t ON t.Object_ID=c.End_Object_ID ' +
+    'WHERE dl.DiagramID=? ORDER BY c.Name, c.ea_guid'
+  ).all(diagramRow.Diagram_ID).map((r) => {
+    const pathText = text(r.dl_path);
+    const geometryText = text(r.dl_geometry);
+    return {
+      ea_guid: r.ea_guid,
+      name: r.name,
+      type: canonicalType(mapping, 'relationships', r.stereotype, r.connector_type),
+      source: r.src_guid ? { ea_guid: r.src_guid, name: r.src_name } : null,
+      target: r.tgt_guid ? { ea_guid: r.tgt_guid, name: r.tgt_name } : null,
+      route: {
+        path: pathText,
+        points: parseRoutePoints(pathText),
+        edge: parseEdgeToken(geometryText),
+        ...(raw ? { geometry: geometryText } : {}),
+      },
+    };
+  });
+}
+function diagramLayoutHealth(db, diagramRow, options = {}, providedElements = null) {
+  const elements = providedElements || db.prepare(
+    'SELECT o.ea_guid AS ea_guid, d.RectLeft AS left, d.RectTop AS top, d.RectRight AS right, d.RectBottom AS bottom ' +
+    'FROM t_diagramobjects d JOIN t_object o ON o.Object_ID=d.Object_ID WHERE d.Diagram_ID=? ORDER BY d.Sequence'
+  ).all(diagramRow.Diagram_ID).map((r) => ({
+    ea_guid: text(r.ea_guid),
+    geometry: { left: Number(r.left), top: Number(r.top), right: Number(r.right), bottom: Number(r.bottom) },
+  }));
+  const relationshipCount = Number(db.prepare('SELECT COUNT(*) AS count FROM t_diagramlinks WHERE DiagramID=?').get(diagramRow.Diagram_ID).count);
+  const maxElementsPerView = options.ontology && options.ontology.invariants
+    ? options.ontology.invariants.maxElementsPerView
+    : undefined;
+  return layout.layoutHealth({
+    elements: elements.map((element) => ({ id: element.ea_guid, geometry: element.geometry })),
+    relationshipCount,
+    maxElementsPerView,
+  });
+}
+function readLayout(file, request = {}, options = {}) {
+  return withDb(file, db => {
+    const row = resolveLayoutDiagram(db, request);
+    const revision = snapshotForDb(db, file, options).revision;
+    const provenance = isCanonicalDiagram(db, row) ? 'canonical-projection' : 'qea-working-model';
+    const diagram = { ea_guid: row.ea_guid, name: row.Name, provenance, readOnly: provenance === 'canonical-projection' };
+    if (request.healthOnly === true) {
+      return json('passed', { draftRevision: revision, diagram, layoutHealth: diagramLayoutHealth(db, row, options) });
+    }
+    const elements = layoutElements(db, row, options.typeMapping);
+    const relationships = layoutRelationships(db, row, options.typeMapping, request.raw === true);
+    return json('passed', {
+      draftRevision: revision,
+      diagram,
+      elements,
+      relationships,
+      layoutHealth: diagramLayoutHealth(db, row, options, elements),
+    });
+  });
+}
+
+// ---- QEA layout write (lean layout-only apply, symmetric with qea_read_layout) ----
+function applyLayout(file, request = {}, options = {}) {
+  const diagramGuid = text(request.diagramGuid || request.guid).trim();
+  if (!diagramGuid) throw new Error('diagramGuid is required');
+  const mode = text(request.mode).trim();
+  if (mode && mode !== 'relayout' && mode !== 'placeMissing') throw new Error('mode must be relayout or placeMissing');
+  const layoutSpec = request.layout && typeof request.layout === 'object' && !Array.isArray(request.layout)
+    ? request.layout
+    : ((Array.isArray(request.elements) || Array.isArray(request.relationships)) ? { elements: request.elements, relationships: request.relationships } : null);
+  if (!mode && !layoutSpec) throw new Error('qea_apply_layout requires mode (layoutDiagram) or layout.elements/layout.relationships (setDiagramLayout)');
+  const dryRun = options.dryRun === true || request.dryRun === true;
+  const result = withDb(file, db => {
+    const ctx = { typeMapping: options.typeMapping, ontology: options.ontology };
+    if (mode) {
+      const res = layoutDiagram(db, { type: 'layoutDiagram', diagramGuid, mode, ...ctx });
+      return { diagram: res.diagram, operation: 'layoutDiagram', mode: res.mode, moved: res.moved, layoutHealth: res.layoutHealth };
+    }
+    const res = setDiagramLayout(db, { type: 'setDiagramLayout', diagramGuid, layout: layoutSpec, ...ctx });
+    const row = diagramByGuid(db, diagramGuid);
+    return {
+      diagram: res.diagram,
+      operation: 'setDiagramLayout',
+      elements: res.elements,
+      relationships: res.relationships,
+      layoutHealth: diagramLayoutHealth(db, row, options),
+    };
+  }, true, dryRun);
+  const revision = withDb(file, db => snapshotForDb(db, file, options).revision);
+  return json('passed', { written: !dryRun, dryRun, ...result, draftRevision: revision });
+}
+
+// ---- QEA fast locator (substring/exact GUID lookup, minimal identity) ----
+function findModel(file, request = {}, options = {}) {
+  const query = text(request.query).trim();
+  if (!query) throw new Error('query is required');
+  const kind = text(request.kind).trim() || 'all';
+  if (!['all','package','element','relationship','diagram'].includes(kind)) throw new Error('kind must be all, package, element, relationship, or diagram');
+  const limit = Number.isFinite(Number(request.limit)) && Number(request.limit) > 0 ? Math.floor(Number(request.limit)) : 20;
+  const needle = query.toLowerCase();
+  const scoreOf = (...values) => {
+    let best = Infinity;
+    for (const value of values) {
+      const lower = text(value).toLowerCase();
+      if (!lower) continue;
+      if (lower === needle) best = Math.min(best, 0);
+      else if (lower.startsWith(needle)) best = Math.min(best, 1);
+      else if (lower.includes(needle)) best = Math.min(best, 2);
+    }
+    return best;
+  };
+  return withDb(file, db => {
+    const revision = snapshotForDb(db, file, options).revision;
+    const candidates = [];
+    const push = (kindOrder, score, name, build) => {
+      if (Number.isFinite(score)) candidates.push({ kindOrder, score, name: text(name).toLowerCase(), build });
+    };
+    if (kind === 'all' || kind === 'package') {
+      for (const row of db.prepare('SELECT ea_guid,Name,Notes FROM t_package ORDER BY Name,ea_guid').all()) {
+        const score = text(row.ea_guid).toLowerCase() === needle ? 0 : scoreOf(row.Name);
+        push(3, score, row.Name, () => ({ kind: 'package', ea_guid: row.ea_guid, name: row.Name, description: row.Notes || '' }));
+      }
+    }
+    if (kind === 'all' || kind === 'element') {
+      for (const row of db.prepare('SELECT * FROM t_object ORDER BY Name,ea_guid').all()) {
+        const score = text(row.ea_guid).toLowerCase() === needle ? 0 : scoreOf(row.Name, row.Alias);
+        push(0, score, row.Name, () => {
+          const item = objectIndex(db, row, options.typeMapping);
+          item.kind = 'element';
+          item.provenance = isCanonicalElement(db, row.Object_ID) ? 'canonical-projection' : 'qea-working-model';
+          if (row.Alias) item.alias = row.Alias;
+          return item;
+        });
+      }
+    }
+    if (kind === 'all' || kind === 'relationship') {
+      for (const row of db.prepare('SELECT * FROM t_connector ORDER BY Name,ea_guid').all()) {
+        const score = text(row.ea_guid).toLowerCase() === needle ? 0 : scoreOf(row.Name);
+        push(1, score, row.Name, () => {
+          const item = relationshipIndex(db, row, options.typeMapping);
+          item.kind = 'relationship';
+          item.provenance = isCanonicalRelationship(db, row.Connector_ID) ? 'canonical-projection' : 'qea-working-model';
+          return item;
+        });
+      }
+    }
+    if (kind === 'all' || kind === 'diagram') {
+      for (const row of db.prepare('SELECT * FROM t_diagram ORDER BY Name,ea_guid').all()) {
+        const score = text(row.ea_guid).toLowerCase() === needle ? 0 : scoreOf(row.Name);
+        push(2, score, row.Name, () => {
+          const item = diagramSummary(db, row, options.typeMapping);
+          item.kind = 'diagram';
+          return item;
+        });
+      }
+    }
+    candidates.sort((a, b) => a.score - b.score || a.kindOrder - b.kindOrder || a.name.localeCompare(b.name));
+    const matches = candidates.slice(0, limit).map((candidate) => candidate.build());
+    return json('passed', {
+      draftRevision: revision,
+      query,
+      kind,
+      total: candidates.length,
+      matches,
+      truncated: candidates.length > limit,
+    });
+  });
+}
+
+// ---- Draft revision + incremental change feed (working-model only) ----
+const snapshotCache = new Map();
+const MAX_CACHED_SNAPSHOTS = 24;
+function rememberSnapshot(file, revision, snapshot) {
+  const cacheKey = path.resolve(file) + '|' + revision;
+  snapshotCache.set(cacheKey, snapshot);
+  while (snapshotCache.size > MAX_CACHED_SNAPSHOTS) {
+    const oldest = snapshotCache.keys().next().value;
+    snapshotCache.delete(oldest);
+  }
+}
+function snapshotForDb(db, file, options = {}) {
+  const mapping = options.typeMapping;
+  const pkgRows = db.prepare('SELECT Package_ID,Parent_ID,Name,Notes,ea_guid FROM t_package ORDER BY Package_ID').all();
+  const pkgGuidById = new Map(pkgRows.map((r) => [Number(r.Package_ID), r.ea_guid]));
+  const packages = {};
+  for (const r of pkgRows) {
+    packages[r.ea_guid] = {
+      ea_guid: r.ea_guid,
+      name: r.Name || '',
+      description: r.Notes || '',
+      parentGuid: r.Parent_ID ? (pkgGuidById.get(Number(r.Parent_ID)) || null) : null,
+    };
+  }
+  const objRows = db.prepare('SELECT Object_ID,ea_guid,Name FROM t_object').all();
+  const objGuidById = new Map(objRows.map((r) => [Number(r.Object_ID), r]));
+  const canonicalElementIds = new Set(db.prepare("SELECT DISTINCT Object_ID FROM t_objectproperties WHERE Property='schema_id'").all().map((r) => Number(r.Object_ID)));
+  const canonicalRelationshipIds = new Set(db.prepare("SELECT DISTINCT ElementID FROM t_connectortag WHERE Property='schema_id'").all().map((r) => Number(r.ElementID)));
+  const elements = {};
+  for (const row of db.prepare('SELECT * FROM t_object ORDER BY Name,ea_guid').all()) {
+    if (canonicalElementIds.has(Number(row.Object_ID))) continue;
+    const parent = row.ParentID ? objGuidById.get(Number(row.ParentID)) : null;
+    elements[row.ea_guid] = {
+      ea_guid: row.ea_guid,
+      name: row.Name || '',
+      type: canonicalType(mapping, 'elements', row.Stereotype, row.Object_Type),
+      description: row.Note || '',
+      status: row.Status || '',
+      alias: row.Alias || '',
+      packageGuid: row.Package_ID ? (pkgGuidById.get(Number(row.Package_ID)) || null) : null,
+      parentGuid: parent ? parent.ea_guid : null,
+      attributes: modelAttributes(db, row.Object_ID),
+      taggedValues: objectTags(db, row.Object_ID),
+    };
+  }
+  const relationships = {};
+  for (const row of db.prepare('SELECT * FROM t_connector ORDER BY Name,ea_guid').all()) {
+    if (canonicalRelationshipIds.has(Number(row.Connector_ID))) continue;
+    const source = objGuidById.get(Number(row.Start_Object_ID));
+    const target = objGuidById.get(Number(row.End_Object_ID));
+    relationships[row.ea_guid] = {
+      ea_guid: row.ea_guid,
+      name: row.Name || '',
+      type: canonicalType(mapping, 'relationships', row.Stereotype, row.Connector_Type),
+      description: row.Notes || '',
+      direction: row.Direction || '',
+      sourceGuid: source ? source.ea_guid : null,
+      targetGuid: target ? target.ea_guid : null,
+      attributes: connectorTags(db, row.Connector_ID),
+    };
+  }
+  const diagrams = {};
+  const placements = {};
+  const routes = {};
+  for (const row of db.prepare('SELECT * FROM t_diagram ORDER BY Name,ea_guid').all()) {
+    if (isCanonicalDiagram(db, row)) continue;
+    const memberRows = db.prepare('SELECT o.ea_guid AS guid FROM t_diagramobjects d JOIN t_object o ON o.Object_ID=d.Object_ID WHERE d.Diagram_ID=? ORDER BY d.Sequence').all(row.Diagram_ID);
+    const linkRows = db.prepare('SELECT c.ea_guid AS guid FROM t_diagramlinks dl JOIN t_connector c ON c.Connector_ID=dl.ConnectorID WHERE dl.DiagramID=? ORDER BY c.Name,c.ea_guid').all(row.Diagram_ID);
+    diagrams[row.ea_guid] = {
+      ea_guid: row.ea_guid,
+      name: row.Name || '',
+      type: row.Diagram_Type || '',
+      description: row.Notes || '',
+      packageGuid: row.Package_ID ? (pkgGuidById.get(Number(row.Package_ID)) || null) : null,
+      members: [...new Set(memberRows.map((r) => r.guid))],
+      links: [...new Set(linkRows.map((r) => r.guid))],
+    };
+    for (const p of db.prepare(
+      'SELECT o.ea_guid AS object_guid, d.RectLeft AS left, d.RectTop AS top, d.RectRight AS right, d.RectBottom AS bottom ' +
+      'FROM t_diagramobjects d JOIN t_object o ON o.Object_ID=d.Object_ID WHERE d.Diagram_ID=?'
+    ).all(row.Diagram_ID)) {
+      placements[row.ea_guid + '|' + p.object_guid] = {
+        diagramGuid: row.ea_guid,
+        elementGuid: p.object_guid,
+        geometry: { left: Number(p.left), top: Number(p.top), right: Number(p.right), bottom: Number(p.bottom) },
+      };
+    }
+    for (const l of db.prepare(
+      'SELECT c.ea_guid AS connector_guid, dl.Path AS path, dl.Geometry AS geometry ' +
+      'FROM t_diagramlinks dl JOIN t_connector c ON c.Connector_ID=dl.ConnectorID WHERE dl.DiagramID=?'
+    ).all(row.Diagram_ID)) {
+      routes[row.ea_guid + '|' + l.connector_guid] = {
+        diagramGuid: row.ea_guid,
+        relationshipGuid: l.connector_guid,
+        path: text(l.path),
+        geometry: text(l.geometry),
+      };
+    }
+  }
+  const snapshot = { packages, elements, relationships, diagrams, placements, routes };
+  const revision = crypto.createHash('sha1').update(JSON.stringify(snapshot)).digest('hex').slice(0, 16);
+  rememberSnapshot(file, revision, snapshot);
+  return { revision, snapshot };
+}
+function diffChangedFields(previous, next) {
+  const changes = {};
+  const keys = new Set([...Object.keys(previous || {}), ...Object.keys(next || {})]);
+  for (const key of keys) {
+    if (key === 'ea_guid') continue;
+    const before = previous ? previous[key] : undefined;
+    const after = next ? next[key] : undefined;
+    if (JSON.stringify(before) !== JSON.stringify(after)) {
+      changes[key] = {
+        from: before === undefined ? null : before,
+        to: after === undefined ? null : after,
+      };
+    }
+  }
+  return changes;
+}
+function snapshotChanges(previous, current) {
+  const added = [];
+  const updated = [];
+  const removed = [];
+  const sections = [
+    ['packages', 'package'],
+    ['elements', 'element'],
+    ['relationships', 'relationship'],
+    ['diagrams', 'diagram'],
+    ['placements', 'layout-element'],
+    ['routes', 'layout-relationship'],
+  ];
+  const identityOf = (section, item) => {
+    if (section === 'placements') return { diagramGuid: item.diagramGuid, elementGuid: item.elementGuid };
+    if (section === 'routes') return { diagramGuid: item.diagramGuid, relationshipGuid: item.relationshipGuid };
+    return { ea_guid: item.ea_guid };
+  };
+  const nameOf = (section, item, snapshot) => {
+    if (section === 'placements') return snapshot?.elements?.[item.elementGuid]?.name || null;
+    if (section === 'routes') return snapshot?.relationships?.[item.relationshipGuid]?.name || null;
+    return item.name || null;
+  };
+  for (const [section, kind] of sections) {
+    const before = previous?.[section] || {};
+    const after = current?.[section] || {};
+    for (const [key, item] of Object.entries(after)) {
+      if (!Object.prototype.hasOwnProperty.call(before, key)) {
+        const entry = { kind, ...identityOf(section, item), name: nameOf(section, item, current) };
+        if (section === 'elements') {
+          entry.type = item.type;
+          if (item.description) entry.description = item.description;
+          if (item.status) entry.status = item.status;
+        } else if (section === 'relationships') {
+          entry.type = item.type;
+          entry.sourceGuid = item.sourceGuid;
+          entry.targetGuid = item.targetGuid;
+          if (item.description) entry.description = item.description;
+        } else if (section === 'diagrams') {
+          entry.type = item.type;
+          entry.packageGuid = item.packageGuid;
+        } else if (section === 'placements') {
+          entry.geometry = item.geometry;
+        } else if (section === 'routes') {
+          entry.path = item.path;
+          entry.geometry = item.geometry;
+        } else if (section === 'packages') {
+          if (item.description) entry.description = item.description;
+        }
+        added.push(entry);
+      } else if (JSON.stringify(before[key]) !== JSON.stringify(item)) {
+        updated.push({
+          kind,
+          ...identityOf(section, item),
+          name: nameOf(section, item, current) || nameOf(section, before[key], previous),
+          changes: diffChangedFields(before[key], item),
+        });
+      }
+    }
+    for (const [key, item] of Object.entries(before)) {
+      if (!Object.prototype.hasOwnProperty.call(after, key)) {
+        removed.push({ kind, ...identityOf(section, item), name: nameOf(section, item, previous) });
+      }
+    }
+  }
+  return { added, updated, removed };
+}
+function readChanges(file, request = {}, options = {}) {
+  const since = text(request.since).trim();
+  return withDb(file, db => {
+    const { revision, snapshot } = snapshotForDb(db, file, options);
+    const baseline = since ? snapshotCache.get(path.resolve(file) + '|' + since) : null;
+    const summary = {
+      packages: Object.keys(snapshot.packages).length,
+      elements: Object.keys(snapshot.elements).length,
+      relationships: Object.keys(snapshot.relationships).length,
+      diagrams: Object.keys(snapshot.diagrams).length,
+    };
+    if (!baseline) {
+      return json('passed', {
+        draftRevision: revision,
+        since: since || null,
+        baselineKnown: false,
+        reset: Boolean(since),
+        unchanged: false,
+        summary,
+        changes: null,
+        hint: 'no cached baseline for since; call qea_read_model / qea_read_layout / qea_find to obtain a draftRevision, or read the target directly',
+      });
+    }
+    if (since === revision) {
+      return json('passed', {
+        draftRevision: revision,
+        since,
+        baselineKnown: true,
+        reset: false,
+        unchanged: true,
+        summary,
+        changes: { added: [], updated: [], removed: [] },
+      });
+    }
+    return json('passed', {
+      draftRevision: revision,
+      since,
+      baselineKnown: true,
+      reset: false,
+      unchanged: false,
+      summary,
+      changes: snapshotChanges(baseline, snapshot),
+    });
   });
 }
 
@@ -499,7 +989,7 @@ function layoutDiagram(db, mutation) {
 
 function applyMutations(file, mutations, options = {}) {
   if(!Array.isArray(mutations)||!mutations.length) throw new Error('mutations must be a non-empty array');
-  return withDb(file,db=>{
+  const payload = withDb(file,db=>{
     const results=[];
     for(const input of mutations){
       const mutation={...input,typeMapping:options.typeMapping,ontology:options.ontology};
@@ -526,6 +1016,8 @@ function applyMutations(file, mutations, options = {}) {
     }
     return json('passed',{written:!options.dryRun,dryRun:!!options.dryRun,results});
   },true,!!options.dryRun);
+  const revision = withDb(file, db => snapshotForDb(db, file, options).revision);
+  return { ...payload, draftRevision: revision };
 }
 
-module.exports={readModel,applyMutations,canonicalType};
+module.exports={readModel,applyMutations,readLayout,applyLayout,findModel,readChanges,canonicalType};

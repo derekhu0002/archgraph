@@ -76,6 +76,10 @@ test('AT argo-mcp-tools: kept validators and architecture tools are still advert
     'memory_search',
     'qea_read_model',
     'qea_apply_mutations',
+    'qea_read_layout',
+    'qea_apply_layout',
+    'qea_find',
+    'qea_read_changes',
     'previewSystemArchitectureMutation',
     'applySystemArchitectureMutation',
     'addArchitectureElement',
@@ -177,11 +181,18 @@ test('AT argo-mcp-tools: qea_read_model and qea_apply_mutations are routed throu
       workspaceRoot: dir, dryRun: true,
       mutations: [{ type: 'addElement', packageGuid: pkg.ea_guid, element: { name: 'Aggregator route probe', type: 'Business Object' } }],
     });
+    const found = callToolInWorkspace(dir, 'qea_find', { workspaceRoot: dir, query: 'route probe' });
+    const changes = callToolInWorkspace(dir, 'qea_read_changes', { workspaceRoot: dir, since: read.draftRevision });
     // THEN the aggregator routes both tools to their implementation instead of rejecting them as unknown tools
     assert.equal(read.status, 'passed');
     assert.equal(read.package && read.package.ea_guid, pkg.ea_guid);
     assert.equal(preview.status, 'passed');
     assert.equal(preview.written, false);
+    assert.equal(found.status, 'passed');
+    assert.equal(found.matches.length, 0, 'dryRun element is not persisted');
+    assert.equal(changes.status, 'passed');
+    assert.equal(changes.baselineKnown, true);
+    assert.equal(changes.unchanged, true);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

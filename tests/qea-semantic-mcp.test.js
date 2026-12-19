@@ -54,9 +54,11 @@ test('AT-2791-21: semantic QEA MCP reads and writes by EA GUID without exposing 
     dbAttrs.close();
     await callTool('qea_apply_mutations',{workspaceRoot:dir,mutations:[{type:'addRelationship',diagramGuid,relationship:{name:'uses',type:'Serving',sourceGuid:secondGuid,targetGuid:guid}}]});
     const diagram=(await callTool('qea_read_model',{workspaceRoot:dir,kind:'diagram',guid:diagramGuid})).diagram;
-    assert.equal(diagram.elements.find(e=>e.ea_guid===secondGuid).geometry.left,120);
     assert.deepEqual(diagram.elements.find(e=>e.ea_guid===secondGuid).attributes[0],{ea_guid:'{TEST-ATTRIBUTE-GUID}',name:'owner',type:'String',value:'operations',description:'responsible team',scope:'Public',lowerBound:'',upperBound:'',static:false,collection:false,ordered:false});
     assert.equal(diagram.relationships.length,1);
+    assert.equal(diagram.elements.find(e=>e.ea_guid===secondGuid).geometry, undefined, 'semantic diagram read carries no geometry');
+    const layoutView=await callTool('qea_read_layout',{workspaceRoot:dir,diagramGuid});
+    assert.equal(layoutView.elements.find(e=>e.ea_guid===secondGuid).geometry.left,120);
     const relationshipGuid=diagram.relationships[0].ea_guid;
     await assert.rejects(()=>callTool('qea_apply_mutations',{workspaceRoot:dir,mutations:[{type:'removeElement',guid:secondGuid,acknowledgeLoss:true}]}),/still has relationships/);
     await assert.rejects(()=>callTool('qea_apply_mutations',{workspaceRoot:dir,mutations:[{type:'removeRelationship',guid:relationshipGuid}]}),/acknowledgeLoss/);
@@ -211,7 +213,8 @@ test('AT-2791-21: diagram membership mutations place/remove existing elements an
     assert.deepEqual(placed.diagram.elements.map((element) => element.ea_guid).sort(), [guidA, guidB].sort());
     assert.equal(placed.diagram.relationships.length, 1);
     assert.equal(placed.diagram.relationships[0].ea_guid, relGuid);
-    assert.equal(placed.diagram.elements.find((element) => element.ea_guid === guidA).geometry.left, 10);
+    const placedLayout = await callTool('qea_read_layout', { workspaceRoot: dir, diagramGuid });
+    assert.equal(placedLayout.elements.find((element) => element.ea_guid === guidA).geometry.left, 10);
 
     await assert.rejects(() => callTool('qea_apply_mutations', { workspaceRoot: dir, mutations: [{ type: 'removeExistingRelationshipFromDiagram', diagramGuid, guid: relGuid }] }), /acknowledgeLoss/);
     await callTool('qea_apply_mutations', { workspaceRoot: dir, mutations: [{ type: 'removeExistingRelationshipFromDiagram', diagramGuid, guid: relGuid, acknowledgeLoss: true }] });

@@ -109,10 +109,10 @@ test('QEA diagram layout: setDiagramLayout/layoutDiagram give readable geometry,
       rels.push(rel.results[0].relationship.ea_guid);
     }
 
-    const before = (await callTool('qea_read_model', { workspaceRoot: dir, kind: 'diagram', guid: diagramGuid })).diagram;
+    const before = await callTool('qea_read_layout', { workspaceRoot: dir, diagramGuid });
     assert.ok(before.layoutHealth.overlapCount >= 1, 'colliding geometry is diagnosed');
     assert.ok(before.layoutHealth.warnings.some((warning) => /overlap/i.test(warning)));
-    assert.ok(before.relationships.every((relationship) => relationship.layout && Array.isArray(relationship.layout.points)), 'connector layout is readable');
+    assert.ok(before.relationships.every((relationship) => relationship.route && Array.isArray(relationship.route.points)), 'connector layout is readable');
 
     const laid = await callTool('qea_apply_mutations', {
       workspaceRoot: dir,
@@ -120,7 +120,7 @@ test('QEA diagram layout: setDiagramLayout/layoutDiagram give readable geometry,
     });
     assert.equal(laid.results[0].mode, 'relayout');
     assert.equal(laid.results[0].layoutHealth.overlapCount, 0);
-    const after = (await callTool('qea_read_model', { workspaceRoot: dir, kind: 'diagram', guid: diagramGuid })).diagram;
+    const after = await callTool('qea_read_layout', { workspaceRoot: dir, diagramGuid });
     const boxOf = (guid) => after.elements.find((element) => element.ea_guid === guid).geometry;
     assert.ok(boxOf(guids[0]).top > boxOf(guids[1]).top);
     assert.ok(boxOf(guids[1]).top > boxOf(guids[2]).top);
@@ -147,7 +147,7 @@ test('QEA diagram layout: setDiagramLayout/layoutDiagram give readable geometry,
     assert.equal(preview.written, false);
     assert.equal(preview.results[0].elements[0].geometry.top, 500, 'geometry normalized in preview');
     assert.notEqual(
-      (await callTool('qea_read_model', { workspaceRoot: dir, kind: 'diagram', guid: diagramGuid })).diagram.elements.find((element) => element.ea_guid === guids[0]).geometry.left,
+      (await callTool('qea_read_layout', { workspaceRoot: dir, diagramGuid })).elements.find((element) => element.ea_guid === guids[0]).geometry.left,
       500,
       'dryRun does not write',
     );
@@ -162,17 +162,19 @@ test('QEA diagram layout: setDiagramLayout/layoutDiagram give readable geometry,
         },
       }],
     });
-    const explicit = (await callTool('qea_read_model', { workspaceRoot: dir, kind: 'diagram', guid: diagramGuid })).diagram;
+    const explicit = await callTool('qea_read_layout', { workspaceRoot: dir, diagramGuid, raw: true });
     assert.deepEqual(
       explicit.elements.find((element) => element.ea_guid === guids[0]).geometry,
       { left: 500, top: 500, right: 700, bottom: 400 },
       'explicit box stored with the EA convention (top>bottom)',
     );
     const routed = explicit.relationships.find((relationship) => relationship.ea_guid === rels[0]);
-    assert.equal(routed.layout.path, '10:20;30:40');
-    assert.deepEqual(routed.layout.points, [{ x: 10, y: 20 }, { x: 30, y: 40 }]);
-    assert.equal(routed.layout.edge, 2);
-    assert.equal(routed.layout.geometry, 'EDGE=2;');
+    assert.equal(routed.route.path, '10:20;30:40');
+    assert.deepEqual(routed.route.points, [{ x: 10, y: 20 }, { x: 30, y: 40 }]);
+    assert.equal(routed.route.edge, 2);
+    assert.equal(routed.route.geometry, 'EDGE=2;');
+    const explicitNoRaw = await callTool('qea_read_layout', { workspaceRoot: dir, diagramGuid });
+    assert.equal(explicitNoRaw.relationships.find((relationship) => relationship.ea_guid === rels[0]).route.geometry, undefined, 'raw EA geometry is opt-in');
 
     const placeMissing = await callTool('qea_apply_mutations', {
       workspaceRoot: dir,
@@ -224,14 +226,14 @@ test('QEA layout health: auto-placed members avoid overlaps and advise splitting
       { type: 'addElement', packageGuid: pkg, diagramGuid: diagram.ea_guid, element: { name: 'A', type: 'Business Object' } },
       { type: 'addElement', packageGuid: pkg, diagramGuid: diagram.ea_guid, element: { name: 'B', type: 'Business Object' } },
     ]);
-    const read = qea.readModel(
+    const read = qea.readLayout(
       file,
-      { kind: 'diagram', guid: diagram.ea_guid },
+      { guid: diagram.ea_guid },
       { ontology: { invariants: { maxElementsPerView: 1 } } },
     );
-    assert.equal(read.diagram.layoutHealth.overlapCount, 0, 'new members without geometry do not stack at the origin');
+    assert.equal(read.layoutHealth.overlapCount, 0, 'new members without geometry do not stack at the origin');
     assert.ok(
-      read.diagram.layoutHealth.warnings.some((warning) => /split into layered sub-views/i.test(warning)),
+      read.layoutHealth.warnings.some((warning) => /split into layered sub-views/i.test(warning)),
       'oversized view gets a readability advisory',
     );
   } finally {
@@ -324,11 +326,20 @@ test('canonical QEA projection: new members get deterministic layered layout, ex
 test('QEA layout tools: schema advertises explicit layout mutations and readability guidance', () => {
   const applyTool = TOOLS.find((tool) => tool.name === 'qea_apply_mutations');
   const readTool = TOOLS.find((tool) => tool.name === 'qea_read_model');
+  const layoutReadTool = TOOLS.find((tool) => tool.name === 'qea_read_layout');
+  const layoutApplyTool = TOOLS.find((tool) => tool.name === 'qea_apply_layout');
   const enumValues = applyTool.inputSchema.properties.mutations.items.properties.type.enum;
   assert.ok(enumValues.includes('setDiagramLayout'));
   assert.ok(enumValues.includes('layoutDiagram'));
   assert.match(applyTool.description, /setDiagramLayout/);
   assert.match(applyTool.description, /layoutDiagram/);
   assert.match(applyTool.description, /readable/i);
-  assert.match(readTool.description, /layoutHealth/);
+  assert.ok(readTool);
+  assert.ok(layoutReadTool, 'dedicated layout read tool must be advertised');
+  assert.match(layoutReadTool.description, /layoutHealth/);
+  assert.ok(layoutReadTool.inputSchema.properties.healthOnly);
+  assert.ok(layoutReadTool.inputSchema.properties.raw);
+  assert.ok(layoutApplyTool, 'dedicated layout apply tool must be advertised');
+  assert.ok(layoutApplyTool.inputSchema.properties.layout);
+  assert.ok(layoutApplyTool.inputSchema.properties.mode);
 });

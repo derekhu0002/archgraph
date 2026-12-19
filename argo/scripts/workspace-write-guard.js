@@ -38,6 +38,7 @@ const WRITE_TOOLS = Object.freeze(new Set([
   'runArchitectureTests',
   'applySystemArchitectureMutation',
   'qea_apply_mutations',
+  'qea_apply_layout',
   'addArchitectureElement',
   'updateArchitectureElement',
   'removeArchitectureElement',

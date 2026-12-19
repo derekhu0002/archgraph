@@ -36,7 +36,7 @@ const ALL_TOOLS = [
   'addArchitectureRelationship', 'updateArchitectureRelationship', 'removeArchitectureRelationship',
   'addArchitectureView', 'updateArchitectureView', 'removeArchitectureView',
   'getArchitectureViewContext', 'queryNeo4jGraph', 'memory_search', 'validateSystemArchitecture',
-  'qea_read_model', 'qea_apply_mutations',
+  'qea_read_model', 'qea_apply_mutations', 'qea_read_layout', 'qea_apply_layout', 'qea_find', 'qea_read_changes',
 ];
 
 const ENV_SUPPORTED_KEYS = [
@@ -309,6 +309,22 @@ function assertSweep(results, cfg, toolsSeen) {
   if (!Array.isArray(hits) || hits.length < 1) throw new Error(`memory_search hits=${hits.length}`);
   detail.memory_search = `${hits.length} hits`;
 
+  if (results.qeaReadModel) {
+    const qeaRead = assertNotFailed(results.qeaReadModel, 'qea_read_model');
+    if (!qeaRead.draftRevision) throw new Error('qea_read_model missing draftRevision');
+    const qeaMutations = assertNotFailed(results.qeaApplyMutations, 'qea_apply_mutations');
+    if (qeaMutations.written !== false) throw new Error('qea_apply_mutations dryRun wrote');
+    const qeaFind = assertNotFailed(results.qeaFind, 'qea_find');
+    if (!Array.isArray(qeaFind.matches)) throw new Error('qea_find missing matches');
+    const qeaLayout = assertNotFailed(results.qeaReadLayout, 'qea_read_layout');
+    if (!qeaLayout.layoutHealth) throw new Error('qea_read_layout missing layoutHealth');
+    const qeaApplyLayout = assertNotFailed(results.qeaApplyLayout, 'qea_apply_layout');
+    if (qeaApplyLayout.written !== false) throw new Error('qea_apply_layout dryRun wrote');
+    const qeaChanges = assertNotFailed(results.qeaReadChanges, 'qea_read_changes');
+    if (typeof qeaChanges.baselineKnown !== 'boolean') throw new Error('qea_read_changes missing baselineKnown');
+    detail.QEA = { readModel: 'passed', find: qeaFind.total, layout: qeaLayout.layoutHealth.elementCount, applyLayout: 'dryRun', changes: qeaChanges.baselineKnown };
+  }
+
   assertNotFailed(results.validate, 'validateSystemArchitecture');
   detail.validate = 'passed';
 
@@ -383,20 +399,37 @@ async function main() {
       return { status: report && report.status, qeaProjection: qea.status, neo4j: report && report.neo4j && report.neo4j.status, semantic: report && report.semanticLifecycle && report.semanticLifecycle.state, schema: { kind: schemaInfo.kind, language: schemaInfo.language, dialect: schemaInfo.dialect, actorElementType: schemaInfo.actorElementType } };
     });
 
-    await record(`all 20 MCP interfaces 鈥?${cfg.label}`, async () => {
+    await record(`all ${ALL_TOOLS.length} MCP interfaces 鈥?${cfg.label}`, async () => {
       useDatabase(cfg.ws, cfg.db);
       const calls = [...cfg.reads, ...cfg.writes];
       if (cfg.label.startsWith('custom schema')) {
         const qeaPath = path.join(cfg.ws, 'team-graph.qea');
         const db = new DatabaseSync(qeaPath, { readOnly: true });
         let packageGuid;
+        let diagramGuid;
         try {
           packageGuid = db.prepare('SELECT ea_guid FROM t_package WHERE Parent_ID=0 ORDER BY Package_ID LIMIT 1').get()?.ea_guid;
+          diagramGuid = db.prepare('SELECT ea_guid FROM t_diagram ORDER BY Diagram_ID LIMIT 1').get()?.ea_guid;
         } finally { db.close(); }
         if (!packageGuid) throw new Error(`no root package GUID found in ${qeaPath}`);
+        if (!diagramGuid) throw new Error(`no diagram GUID found in ${qeaPath}`);
+        // Working-model diagram for the lean layout write dryRun (canonical projection diagrams stay read-only).
+        const draftDiagramGuid = '{AAAA0000-0000-0000-0000-000000000001}';
+        const dbWrite = new DatabaseSync(qeaPath);
+        try {
+          const rootPkg = dbWrite.prepare('SELECT Package_ID FROM t_package WHERE ea_guid=?').get(packageGuid);
+          if (rootPkg && !dbWrite.prepare('SELECT 1 FROM t_diagram WHERE ea_guid=?').get(draftDiagramGuid)) {
+            dbWrite.prepare('INSERT INTO t_diagram (Package_ID,Diagram_Type,Name,Notes,ea_guid) VALUES (?,?,?,?,?)')
+              .run(rootPkg.Package_ID, 'Logical', 'Docker QEA Layout Verification', 'working-model layout verification', draftDiagramGuid);
+          }
+        } finally { dbWrite.close(); }
         calls.push(
           { key: 'qeaReadModel', name: 'qea_read_model', arguments: { workspaceRoot: cfg.ws, kind: 'package', guid: packageGuid } },
           { key: 'qeaApplyMutations', name: 'qea_apply_mutations', arguments: { workspaceRoot: cfg.ws, dryRun: true, mutations: [{ type: 'addElement', packageGuid, element: { name: 'Docker QEA MCP verification', type: 'Service Node', description: 'Dry-run only.' } }] } },
+          { key: 'qeaFind', name: 'qea_find', arguments: { workspaceRoot: cfg.ws, query: 'Team' } },
+          { key: 'qeaReadLayout', name: 'qea_read_layout', arguments: { workspaceRoot: cfg.ws, diagramGuid } },
+          { key: 'qeaApplyLayout', name: 'qea_apply_layout', arguments: { workspaceRoot: cfg.ws, diagramGuid: draftDiagramGuid, dryRun: true, mode: 'relayout' } },
+          { key: 'qeaReadChanges', name: 'qea_read_changes', arguments: { workspaceRoot: cfg.ws, since: 'docker-verification-seed' } },
         );
       }
       for (const c of calls) toolsSeen.add(c.name);

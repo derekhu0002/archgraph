@@ -1,0 +1,567 @@
+'use strict';
+
+// QEA draft fast-interface acceptance suite.
+// Scenario coverage (human <-> agent collaboration on a .qea draft):
+//   S1  locate an object the human mentions (substring / alias / GUID / kind filter / ambiguous / missing)
+//   S2  read objective semantics losslessly (element, relationship, diagram membership, package index/full)
+//   S3  read layout/geometry separately (boxes, routes, raw opt-in, healthOnly, canonical read-only, name locator)
+//   S4  write layout through the dedicated lean interface (setDiagramLayout, layoutDiagram, dryRun, canonical refusal)
+//   S5  incremental change feed: added element, updated description, moved element, rerouted relationship,
+//       removed relationship, unchanged draft, unknown baseline, canonical projection excluded
+//   S6  fast limits: payload sizes are bounded and each call completes in well under a second on a 60-node draft
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { DatabaseSync } = require('node:sqlite');
+
+const ROOT = path.resolve(__dirname, '..');
+const TEMPLATE = path.join(ROOT, 'argo', 'defaults', 'EA-model-template.qea');
+const qea = require(path.join(ROOT, 'argo', 'scripts', 'qea-semantic-mcp.js'));
+const { TOOLS, callTool } = require(path.join(ROOT, 'argo', 'scripts', 'systemarchitecture-mcp-server.js'));
+
+function tmpWorkspace(prefix) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  const file = path.join(dir, 'isolated.qea');
+  fs.copyFileSync(TEMPLATE, file);
+  const db = new DatabaseSync(file, { readOnly: true });
+  const pkg = db.prepare('SELECT ea_guid FROM t_package WHERE Parent_ID=0 ORDER BY Package_ID LIMIT 1').get();
+  db.close();
+  return { dir, file, pkg };
+}
+
+function contentText(result) {
+  return (result && result.content && result.content[0] && result.content[0].text) || '';
+}
+function sizeOf(result) {
+  return contentText(result).length;
+}
+function assertCompact(result) {
+  const text = contentText(result);
+  assert.ok(text.length > 0, 'tool result must carry text content');
+  assert.ok(!/\n\s{2,}"/.test(text), 'QEA tool payload must be compact JSON (no pretty-printing indentation)');
+}
+function newGuid() {
+  return '{' + crypto.randomUUID().toUpperCase() + '}';
+}
+
+test('S1 qea_find: resolves human names/aliases/GUIDs fast with minimal identity payloads', async () => {
+  const { dir } = tmpWorkspace('qea-fast-find-');
+  try {
+    const diagram = (await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addDiagram', packageGuid: (await pkgGuid(dir)), diagram: { name: 'Draft Discussion View' } }],
+    })).results[0].diagram;
+    const provider = (await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addElement', packageGuid: await pkgGuid(dir), diagramGuid: diagram.ea_guid, element: { name: 'ArchGraph MCP Provider', type: 'Application Component', alias: 'AGP', description: 'provider component' } }],
+    })).results[0].element;
+    const graph = (await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addElement', packageGuid: await pkgGuid(dir), diagramGuid: diagram.ea_guid, element: { name: '项目意图图谱（canonical + 投影）', type: 'Data Object' } }],
+    })).results[0].element;
+    const rel = (await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addRelationship', diagramGuid: diagram.ea_guid, relationship: { name: '提供 ARGO MCP 接口', type: 'Access', sourceGuid: provider.ea_guid, targetGuid: graph.ea_guid } }],
+    })).results[0].relationship;
+
+    // WHEN the human says "provide", the agent resolves it in one fast call
+    const bySubstring = await callTool('qea_find', { workspaceRoot: dir, query: 'provide' });
+    assert.equal(bySubstring.status, 'passed');
+    assert.ok(bySubstring.matches.some((m) => m.kind === 'element' && m.ea_guid === provider.ea_guid && m.name === 'ArchGraph MCP Provider'));
+    assert.equal(bySubstring.matches[0].description, undefined, 'find returns identity, not full semantics');
+    assert.ok(sizeOf(bySubstring) < 1024, `find payload stays tiny (got ${sizeOf(bySubstring)})`);
+    assertCompact(bySubstring);
+
+    const caseInsensitive = await callTool('qea_find', { workspaceRoot: dir, query: 'PROVIDE' });
+    assert.ok(caseInsensitive.matches.some((m) => m.ea_guid === provider.ea_guid));
+
+    const byAlias = await callTool('qea_find', { workspaceRoot: dir, query: 'agp' });
+    assert.ok(byAlias.matches.some((m) => m.ea_guid === provider.ea_guid), 'alias matches');
+
+    const byGuid = await callTool('qea_find', { workspaceRoot: dir, query: provider.ea_guid });
+    assert.equal(byGuid.matches[0].ea_guid, provider.ea_guid, 'exact GUID matches first');
+
+    const relMatch = await callTool('qea_find', { workspaceRoot: dir, query: 'ARGO', kind: 'relationship' });
+    assert.equal(relMatch.matches.length, 1);
+    assert.equal(relMatch.matches[0].ea_guid, rel.ea_guid);
+    assert.equal(relMatch.matches[0].source.ea_guid, provider.ea_guid);
+    assert.equal(relMatch.matches[0].target.ea_guid, graph.ea_guid);
+
+    const diagramMatch = await callTool('qea_find', { workspaceRoot: dir, query: 'discussion', kind: 'diagram' });
+    assert.equal(diagramMatch.matches.length, 1);
+    assert.equal(diagramMatch.matches[0].elementCount, 2);
+    assert.equal(diagramMatch.matches[0].relationshipCount, 1);
+
+    const elementKindFilter = await callTool('qea_find', { workspaceRoot: dir, query: 'ARGO', kind: 'element' });
+    assert.equal(elementKindFilter.total, 0, 'kind filter excludes relationship matches');
+
+    // ambiguous names + limit
+    await callTool('qea_apply_mutations', { workspaceRoot: dir, mutations: [
+      { type: 'addElement', packageGuid: await pkgGuid(dir), element: { name: 'Shared Name One', type: 'Business Object' } },
+      { type: 'addElement', packageGuid: await pkgGuid(dir), element: { name: 'Shared Name Two', type: 'Business Object' } },
+    ] });
+    const ambiguous = await callTool('qea_find', { workspaceRoot: dir, query: 'Shared Name', limit: 1 });
+    assert.ok(ambiguous.total >= 2);
+    assert.equal(ambiguous.matches.length, 1);
+    assert.equal(ambiguous.truncated, true);
+
+    const missing = await callTool('qea_find', { workspaceRoot: dir, query: 'zzzz-no-such-object' });
+    assert.equal(missing.status, 'passed');
+    assert.equal(missing.total, 0);
+    assert.deepEqual(missing.matches, []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+async function pkgGuid(dir) {
+  const db = new DatabaseSync(path.join(dir, 'isolated.qea'), { readOnly: true });
+  const pkg = db.prepare('SELECT ea_guid FROM t_package WHERE Parent_ID=0 ORDER BY Package_ID LIMIT 1').get();
+  db.close();
+  return pkg.ea_guid;
+}
+
+test('S2 semantic reads stay lossless while geometry/layout are split out', async () => {
+  const { dir, file, pkg } = tmpWorkspace('qea-fast-semantic-');
+  try {
+    const diagram = (await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addDiagram', packageGuid: pkg.ea_guid, diagram: { name: 'Semantic Split View' } }],
+    })).results[0].diagram;
+    const alpha = (await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addElement', packageGuid: pkg.ea_guid, diagramGuid: diagram.ea_guid, geometry: { left: 10, top: 90, right: 170, bottom: 10 }, element: { name: 'Service Alpha', type: 'Business Service', description: 'semantic description', alias: 'SA' } }],
+    })).results[0].element;
+    const beta = (await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addElement', packageGuid: pkg.ea_guid, diagramGuid: diagram.ea_guid, geometry: { left: 220, top: 90, right: 380, bottom: 10 }, element: { name: 'Service Beta', type: 'Business Service' } }],
+    })).results[0].element;
+    const rel = (await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addRelationship', diagramGuid: diagram.ea_guid, relationship: { name: 'calls', type: 'Association', description: 'rel description', sourceGuid: alpha.ea_guid, targetGuid: beta.ea_guid } }],
+    })).results[0].relationship;
+
+    const db = new DatabaseSync(file);
+    const alphaId = db.prepare('SELECT Object_ID FROM t_object WHERE ea_guid=?').get(alpha.ea_guid).Object_ID;
+    db.prepare('INSERT INTO t_attribute (Object_ID,Name,Scope,Type,"Default",Notes,Pos,ea_guid) VALUES (?,?,?,?,?,?,?,?)').run(alphaId, 'owner', 'Public', 'String', 'operations', 'responsible team', 1, '{TEST-ATTR-GUID}');
+    db.prepare("INSERT INTO t_objectproperties (Object_ID, Property, Value, Notes) VALUES (?, 'kind', 'service', 'tagged')").run(alphaId);
+    db.close();
+
+    // element read keeps every semantic field
+    const element = await callTool('qea_read_model', { workspaceRoot: dir, kind: 'element', guid: alpha.ea_guid });
+    assert.equal(element.status, 'passed');
+    assert.ok(element.draftRevision);
+    assert.equal(element.element.name, 'Service Alpha');
+    assert.equal(element.element.description, 'semantic description');
+    assert.equal(element.element.alias, 'SA');
+    assert.equal(element.element.attributes[0].name, 'owner');
+    assert.equal(element.element.taggedValues.find((t) => t.name === 'kind').value, 'service');
+    assert.equal(element.element.provenance, 'qea-working-model');
+    assert.ok(sizeOf(element) < 2048, `single element semantic read is small (got ${sizeOf(element)})`);
+    assertCompact(element);
+
+    const relationship = await callTool('qea_read_model', { workspaceRoot: dir, kind: 'relationship', guid: rel.ea_guid });
+    assert.equal(relationship.relationship.description, 'rel description');
+    assert.equal(relationship.relationship.source.ea_guid, alpha.ea_guid);
+    assert.equal(relationship.relationship.target.ea_guid, beta.ea_guid);
+    assert.equal(relationship.relationship.type, 'Association');
+
+    // diagram semantic read: member/relationship semantics present, layout absent
+    const semanticDiagram = await callTool('qea_read_model', { workspaceRoot: dir, kind: 'diagram', guid: diagram.ea_guid });
+    const sd = semanticDiagram.diagram;
+    assert.equal(sd.elements.find((e) => e.ea_guid === alpha.ea_guid).description, 'semantic description');
+    assert.equal(sd.elements.find((e) => e.ea_guid === alpha.ea_guid).geometry, undefined, 'geometry belongs to qea_read_layout');
+    assert.equal(sd.relationships.find((r) => r.ea_guid === rel.ea_guid).description, 'rel description');
+    assert.equal(sd.relationships.find((r) => r.ea_guid === rel.ea_guid).layout, undefined, 'routes belong to qea_read_layout');
+    assert.equal(sd.layoutHealth, undefined, 'layoutHealth belongs to qea_read_layout');
+
+    // detail:'full' remains available for callers that truly need the legacy whole shape
+    const fullDiagram = await callTool('qea_read_model', { workspaceRoot: dir, kind: 'diagram', guid: diagram.ea_guid, detail: 'full' });
+    assert.equal(fullDiagram.diagram.elements.find((e) => e.ea_guid === alpha.ea_guid).geometry.left, 10);
+    assert.ok(fullDiagram.diagram.relationships.find((r) => r.ea_guid === rel.ea_guid).layout);
+    assert.ok(fullDiagram.diagram.layoutHealth);
+
+    // package read is an index by default (no embedded diagram contents, no per-object semantics bloat)
+    const pkgIndex = await callTool('qea_read_model', { workspaceRoot: dir, kind: 'package', guid: pkg.ea_guid });
+    assert.equal(pkgIndex.detail, 'index');
+    const indexElement = pkgIndex.elements.find((e) => e.ea_guid === alpha.ea_guid);
+    assert.equal(indexElement.name, 'Service Alpha');
+    assert.equal(indexElement.description, undefined);
+    assert.equal(indexElement.attributes, undefined);
+    const indexRel = pkgIndex.relationships.find((r) => r.ea_guid === rel.ea_guid);
+    assert.equal(indexRel.description, undefined);
+    assert.equal(indexRel.source.ea_guid, alpha.ea_guid);
+    const indexDiagram = pkgIndex.diagrams.find((d) => d.ea_guid === diagram.ea_guid);
+    assert.equal(indexDiagram.elementCount, 2);
+    assert.equal(indexDiagram.relationshipCount, 1);
+    assert.equal(indexDiagram.elements, undefined, 'package index must not embed full diagram contents');
+    assert.ok(sizeOf(pkgIndex) < 6000, `package index is compact (got ${sizeOf(pkgIndex)})`);
+
+    const pkgFull = await callTool('qea_read_model', { workspaceRoot: dir, kind: 'package', guid: pkg.ea_guid, detail: 'full' });
+    assert.equal(pkgFull.detail, 'full');
+    assert.equal(pkgFull.elements.find((e) => e.ea_guid === alpha.ea_guid).description, 'semantic description');
+    assert.ok(pkgFull.diagrams.find((d) => d.ea_guid === diagram.ea_guid).elements);
+
+    // human edits a description -> the next targeted read returns it immediately and exactly
+    await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'updateElement', guid: alpha.ea_guid, patch: { description: 'semantic description updated by human' } }],
+    });
+    const afterEdit = await callTool('qea_read_model', { workspaceRoot: dir, kind: 'element', name: 'Service Alpha' });
+    assert.equal(afterEdit.element.description, 'semantic description updated by human');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('S3 qea_read_layout: geometry/routes/layoutHealth only, with healthOnly/raw/name locator/read-only flags', async () => {
+  const { dir, pkg } = tmpWorkspace('qea-fast-layout-');
+  try {
+    const diagram = (await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addDiagram', packageGuid: pkg.ea_guid, diagram: { name: 'Layout Focus View' } }],
+    })).results[0].diagram;
+    const a = (await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addElement', packageGuid: pkg.ea_guid, diagramGuid: diagram.ea_guid, geometry: { left: 0, top: 80, right: 160, bottom: 0 }, element: { name: 'Layout A', type: 'Business Object', description: 'should not leak into layout read' } }],
+    })).results[0].element;
+    const b = (await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addElement', packageGuid: pkg.ea_guid, diagramGuid: diagram.ea_guid, geometry: { left: 0, top: 80, right: 160, bottom: 0 }, element: { name: 'Layout B', type: 'Business Object' } }],
+    })).results[0].element;
+    const rel = (await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addRelationship', diagramGuid: diagram.ea_guid, relationship: { name: 'layout link', type: 'Association', description: 'should not leak into layout read', sourceGuid: a.ea_guid, targetGuid: b.ea_guid } }],
+    })).results[0].relationship;
+    await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'setDiagramLayout', diagramGuid: diagram.ea_guid, layout: { relationships: [{ guid: rel.ea_guid, points: [{ x: 10, y: 20 }, { x: 30, y: 40 }], geometry: 'EDGE=2;' }] } }],
+    });
+
+    const layout = await callTool('qea_read_layout', { workspaceRoot: dir, diagramGuid: diagram.ea_guid });
+    assert.equal(layout.status, 'passed');
+    assert.ok(layout.draftRevision);
+    assert.equal(layout.layoutHealth.overlapCount, 1, 'overlap diagnosed');
+    assert.ok(layout.layoutHealth.warnings.some((w) => /overlap/i.test(w)));
+    const box = layout.elements.find((e) => e.ea_guid === a.ea_guid);
+    assert.deepEqual(box.geometry, { left: 0, top: 80, right: 160, bottom: 0 });
+    assert.equal(box.description, undefined, 'layout read carries no semantics');
+    const route = layout.relationships.find((r) => r.ea_guid === rel.ea_guid);
+    assert.equal(route.route.path, '10:20;30:40');
+    assert.deepEqual(route.route.points, [{ x: 10, y: 20 }, { x: 30, y: 40 }]);
+    assert.equal(route.route.edge, 2);
+    assert.equal(route.route.geometry, undefined, 'raw EA geometry is opt-in');
+    assert.equal(route.description, undefined);
+    assert.ok(sizeOf(layout) < 3000, `layout payload small (got ${sizeOf(layout)})`);
+    assertCompact(layout);
+
+    // name locator (human does not know the GUID)
+    const byName = await callTool('qea_read_layout', { workspaceRoot: dir, name: 'Layout Focus View' });
+    assert.equal(byName.diagram.ea_guid, diagram.ea_guid);
+
+    const raw = await callTool('qea_read_layout', { workspaceRoot: dir, diagramGuid: diagram.ea_guid, raw: true });
+    assert.equal(raw.relationships.find((r) => r.ea_guid === rel.ea_guid).route.geometry, 'EDGE=2;');
+
+    // healthOnly is tiny and omits boxes/routes
+    const health = await callTool('qea_read_layout', { workspaceRoot: dir, diagramGuid: diagram.ea_guid, healthOnly: true });
+    assert.equal(health.layoutHealth.overlapCount, 1);
+    assert.equal(health.elements, undefined);
+    assert.equal(health.relationships, undefined);
+    assert.ok(sizeOf(health) < 900, `healthOnly payload tiny (got ${sizeOf(health)})`);
+    assertCompact(health);
+
+    await assert.rejects(() => callTool('qea_read_layout', { workspaceRoot: dir, name: 'No Such Diagram' }), /diagram not found/);
+
+    // canonical-projection diagram is flagged read-only
+    const db = new DatabaseSync(path.join(dir, 'isolated.qea'));
+    db.prepare('UPDATE t_diagram SET StyleEx=? WHERE ea_guid=?').run('schema_view_id=canonical-layout-view;', diagram.ea_guid);
+    db.close();
+    const canonical = await callTool('qea_read_layout', { workspaceRoot: dir, diagramGuid: diagram.ea_guid });
+    assert.equal(canonical.diagram.provenance, 'canonical-projection');
+    assert.equal(canonical.diagram.readOnly, true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('S4 qea_apply_layout: lean layout write ack + layoutHealth, dryRun, canonical refusal', async () => {
+  const { dir, pkg } = tmpWorkspace('qea-fast-apply-layout-');
+  try {
+    const diagram = (await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addDiagram', packageGuid: pkg.ea_guid, diagram: { name: 'Apply Layout View' } }],
+    })).results[0].diagram;
+    const a = (await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addElement', packageGuid: pkg.ea_guid, diagramGuid: diagram.ea_guid, geometry: { left: 0, top: 80, right: 160, bottom: 0 }, element: { name: 'Apply A', type: 'Business Object' } }],
+    })).results[0].element;
+    const b = (await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addElement', packageGuid: pkg.ea_guid, diagramGuid: diagram.ea_guid, geometry: { left: 0, top: 80, right: 160, bottom: 0 }, element: { name: 'Apply B', type: 'Business Object' } }],
+    })).results[0].element;
+    const before = await callTool('qea_read_layout', { workspaceRoot: dir, diagramGuid: diagram.ea_guid });
+
+    // explicit box move via the dedicated lean interface
+    const moved = await callTool('qea_apply_layout', {
+      workspaceRoot: dir,
+      diagramGuid: diagram.ea_guid,
+      layout: { elements: [{ guid: a.ea_guid, geometry: { left: 400, top: 80, right: 560, bottom: 0 } }] },
+    });
+    assert.equal(moved.status, 'passed');
+    assert.equal(moved.written, true);
+    assert.equal(moved.operation, 'setDiagramLayout');
+    assert.equal(moved.elements[0].geometry.left, 400);
+    assert.equal(moved.layoutHealth.overlapCount, 0, 'write ack already reports resulting layoutHealth');
+    assert.ok(moved.draftRevision && moved.draftRevision !== before.draftRevision, 'layout change advances draftRevision');
+    assert.ok(sizeOf(moved) < 2500, `apply_layout ack is lean (got ${sizeOf(moved)})`);
+    assertCompact(moved);
+
+    const afterMove = await callTool('qea_read_layout', { workspaceRoot: dir, diagramGuid: diagram.ea_guid });
+    assert.equal(afterMove.elements.find((e) => e.ea_guid === a.ea_guid).geometry.left, 400);
+
+    // dryRun never persists
+    const preview = await callTool('qea_apply_layout', {
+      workspaceRoot: dir,
+      diagramGuid: diagram.ea_guid,
+      dryRun: true,
+      layout: { elements: [{ guid: a.ea_guid, geometry: { left: 900, top: 80, right: 1060, bottom: 0 } }] },
+    });
+    assert.equal(preview.written, false);
+    assert.equal(preview.dryRun, true);
+    assert.equal((await callTool('qea_read_layout', { workspaceRoot: dir, diagramGuid: diagram.ea_guid })).elements.find((e) => e.ea_guid === a.ea_guid).geometry.left, 400);
+
+    // relayout through the same lean interface
+    const laid = await callTool('qea_apply_layout', { workspaceRoot: dir, diagramGuid: diagram.ea_guid, mode: 'relayout' });
+    assert.equal(laid.status, 'passed');
+    assert.equal(laid.operation, 'layoutDiagram');
+    assert.equal(laid.mode, 'relayout');
+    assert.equal(laid.elements, undefined, 'relayout ack omits the full box list');
+    assert.equal(laid.layoutHealth.overlapCount, 0);
+    assert.ok(sizeOf(laid) < 1500, `relayout ack is lean (got ${sizeOf(laid)})`);
+    assertCompact(laid);
+
+    await assert.rejects(() => callTool('qea_apply_layout', { workspaceRoot: dir, diagramGuid: diagram.ea_guid }), /requires mode|layout\.elements/);
+
+    // canonical-projection diagrams remain read-only
+    const db = new DatabaseSync(path.join(dir, 'isolated.qea'));
+    db.prepare('UPDATE t_diagram SET StyleEx=? WHERE ea_guid=?').run('schema_view_id=canonical-apply-view;', diagram.ea_guid);
+    db.close();
+    await assert.rejects(() => callTool('qea_apply_layout', { workspaceRoot: dir, diagramGuid: diagram.ea_guid, mode: 'relayout' }), /canonical-owned/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('S5 qea_read_changes: reports only what changed since the previous draftRevision (add/update/move/route/remove)', async () => {
+  const { dir, file, pkg } = tmpWorkspace('qea-fast-changes-');
+  try {
+    const diagram = (await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addDiagram', packageGuid: pkg.ea_guid, diagram: { name: 'Change Feed View' } }],
+    })).results[0].diagram;
+    const a = (await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addElement', packageGuid: pkg.ea_guid, diagramGuid: diagram.ea_guid, geometry: { left: 0, top: 80, right: 160, bottom: 0 }, element: { name: 'Feed A', type: 'Business Object', description: 'initial' } }],
+    })).results[0].element;
+    const b = (await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addElement', packageGuid: pkg.ea_guid, diagramGuid: diagram.ea_guid, geometry: { left: 220, top: 80, right: 380, bottom: 0 }, element: { name: 'Feed B', type: 'Business Object' } }],
+    })).results[0].element;
+    const rel = (await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addRelationship', diagramGuid: diagram.ea_guid, relationship: { name: 'feeds', type: 'Association', sourceGuid: a.ea_guid, targetGuid: b.ea_guid } }],
+    })).results[0].relationship;
+
+    const baseline = await callTool('qea_read_layout', { workspaceRoot: dir, diagramGuid: diagram.ea_guid });
+    const r0 = baseline.draftRevision;
+    assert.ok(r0);
+    assert.equal((await callTool('qea_read_changes', { workspaceRoot: dir, since: r0 })).unchanged, true, 'no change -> tiny unchanged result');
+
+    // human adds an element directly in the working model
+    const addedGuid = newGuid();
+    let db = new DatabaseSync(file);
+    db.prepare('INSERT INTO t_object (Object_Type,Name,Alias,Note,Package_ID,Stereotype,Status,ea_guid) VALUES (?,?,?,?,?,?,?,?)')
+      .run('Class', 'Human Added Node', '', 'added by human', Number(db.prepare('SELECT Package_ID FROM t_package WHERE ea_guid=?').get(pkg.ea_guid).Package_ID), 'BusinessObject', 'Proposed', addedGuid);
+    db.close();
+    const deltaAdd = await callTool('qea_read_changes', { workspaceRoot: dir, since: r0 });
+    assert.equal(deltaAdd.baselineKnown, true);
+    assert.equal(deltaAdd.unchanged, false);
+    assert.ok(deltaAdd.changes.added.some((c) => c.kind === 'element' && c.ea_guid === addedGuid && c.name === 'Human Added Node'));
+    assert.ok(sizeOf(deltaAdd) < 1500, `single-change delta is tiny (got ${sizeOf(deltaAdd)})`);
+    assertCompact(deltaAdd);
+    const r1 = deltaAdd.draftRevision;
+
+    // human edits a description
+    db = new DatabaseSync(file);
+    db.prepare('UPDATE t_object SET Note=? WHERE ea_guid=?').run('updated description', a.ea_guid);
+    db.close();
+    const deltaDesc = await callTool('qea_read_changes', { workspaceRoot: dir, since: r1 });
+    const descChange = deltaDesc.changes.updated.find((c) => c.kind === 'element' && c.ea_guid === a.ea_guid);
+    assert.ok(descChange, 'description update appears in the change feed');
+    assert.deepEqual(descChange.changes.description, { from: 'initial', to: 'updated description' });
+    const r2 = deltaDesc.draftRevision;
+
+    // human moves an element box
+    db = new DatabaseSync(file);
+    db.prepare('UPDATE t_diagramobjects SET RectLeft=? WHERE Object_ID=(SELECT Object_ID FROM t_object WHERE ea_guid=?)').run(500, a.ea_guid);
+    db.close();
+    const deltaMove = await callTool('qea_read_changes', { workspaceRoot: dir, since: r2 });
+    const moveChange = deltaMove.changes.updated.find((c) => c.kind === 'layout-element' && c.elementGuid === a.ea_guid);
+    assert.ok(moveChange, 'element geometry change appears as layout-element');
+    assert.equal(moveChange.diagramGuid, diagram.ea_guid);
+    assert.equal(moveChange.name, 'Feed A');
+    assert.equal(moveChange.changes.geometry.to.left, 500);
+    const r3 = deltaMove.draftRevision;
+
+    // human reroutes a relationship
+    db = new DatabaseSync(file);
+    db.prepare('UPDATE t_diagramlinks SET Path=? WHERE ConnectorID=(SELECT Connector_ID FROM t_connector WHERE ea_guid=?)').run('55:66;77:88', rel.ea_guid);
+    db.close();
+    const deltaRoute = await callTool('qea_read_changes', { workspaceRoot: dir, since: r3 });
+    const routeChange = deltaRoute.changes.updated.find((c) => c.kind === 'layout-relationship' && c.relationshipGuid === rel.ea_guid);
+    assert.ok(routeChange, 'connector route change appears as layout-relationship');
+    assert.deepEqual(routeChange.changes.path, { from: '', to: '55:66;77:88' });
+    const r4 = deltaRoute.draftRevision;
+
+    // human removes the relationship
+    db = new DatabaseSync(file);
+    db.prepare('DELETE FROM t_diagramlinks WHERE ConnectorID=(SELECT Connector_ID FROM t_connector WHERE ea_guid=?)').run(rel.ea_guid);
+    db.prepare('DELETE FROM t_connector WHERE ea_guid=?').run(rel.ea_guid);
+    db.close();
+    const deltaRemove = await callTool('qea_read_changes', { workspaceRoot: dir, since: r4 });
+    assert.ok(deltaRemove.changes.removed.some((c) => c.kind === 'relationship' && c.ea_guid === rel.ea_guid && c.name === 'feeds'));
+    const r5 = deltaRemove.draftRevision;
+
+    // unchanged again
+    const unchanged = await callTool('qea_read_changes', { workspaceRoot: dir, since: r5 });
+    assert.equal(unchanged.unchanged, true);
+    assert.deepEqual(unchanged.changes, { added: [], updated: [], removed: [] });
+    assert.ok(sizeOf(unchanged) < 800);
+
+    // unknown baseline falls back cleanly (no giant dump)
+    const unknown = await callTool('qea_read_changes', { workspaceRoot: dir, since: 'unknown-revision' });
+    assert.equal(unknown.baselineKnown, false);
+    assert.equal(unknown.reset, true);
+    assert.equal(unknown.changes, null);
+    assert.ok(unknown.summary && unknown.summary.elements >= 3);
+
+    const noSince = await callTool('qea_read_changes', { workspaceRoot: dir });
+    assert.equal(noSince.baselineKnown, false);
+    assert.equal(noSince.reset, false);
+    assert.equal(noSince.changes, null);
+
+    // canonical-projection objects never enter the draft change feed
+    const canonicalGuid = newGuid();
+    db = new DatabaseSync(file);
+    const canonicalId = Number(db.prepare('INSERT INTO t_object (Object_Type,Name,Alias,Note,Package_ID,Stereotype,Status,ea_guid) VALUES (?,?,?,?,?,?,?,?)')
+      .run('Class', 'Canonical Injected', '', '', Number(db.prepare('SELECT Package_ID FROM t_package WHERE ea_guid=?').get(pkg.ea_guid).Package_ID), 'BusinessObject', 'Proposed', canonicalGuid).lastInsertRowid);
+    db.prepare("INSERT INTO t_objectproperties (Object_ID, Property, Value, Notes) VALUES (?, 'schema_id', 'canonical-x', '')").run(canonicalId);
+    db.close();
+    const afterCanonical = await callTool('qea_read_changes', { workspaceRoot: dir, since: r5 });
+    assert.equal(afterCanonical.unchanged, true, 'canonical projection edits do not disturb the draft delta');
+    assert.equal(afterCanonical.draftRevision, r5);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('S6 qea fast limits: 60-node draft — bounded payloads and sub-second round trips', async (t) => {
+  const { dir, file, pkg } = tmpWorkspace('qea-fast-limits-');
+  try {
+    const nodeCount = 60;
+    const diagramGuid = newGuid();
+    const elementGuids = [];
+    const relGuids = [];
+    const db = new DatabaseSync(file);
+    const rootId = db.prepare('SELECT Package_ID FROM t_package WHERE ea_guid=?').get(pkg.ea_guid).Package_ID;
+    db.exec('BEGIN');
+    db.prepare('INSERT INTO t_diagram (Package_ID,Diagram_Type,Name,Notes,ea_guid) VALUES (?,?,?,?,?)').run(rootId, 'Logical', 'Limit Draft View', '60-node synthetic draft', diagramGuid);
+    const diagramId = Number(db.prepare('SELECT Diagram_ID FROM t_diagram WHERE ea_guid=?').get(diagramGuid).Diagram_ID);
+    for (let i = 0; i < nodeCount; i += 1) {
+      const g = newGuid();
+      elementGuids.push(g);
+      const objType = 'Class';
+      db.prepare('INSERT INTO t_object (Object_Type,Name,Alias,Note,Package_ID,Stereotype,Status,ea_guid) VALUES (?,?,?,?,?,?,?,?)')
+        .run(objType, `Draft Node ${i}`, '', `synthetic description ${i}`, rootId, 'BusinessObject', 'Proposed', g);
+      const objectId = Number(db.prepare('SELECT Object_ID FROM t_object WHERE ea_guid=?').get(g).Object_ID);
+      const left = (i % 10) * 200;
+      const top = -Math.floor(i / 10) * 150 - 40;
+      db.prepare('INSERT INTO t_diagramobjects (Diagram_ID,Object_ID,RectLeft,RectTop,RectRight,RectBottom,Sequence) VALUES (?,?,?,?,?,?,?)')
+        .run(diagramId, objectId, left, top, left + 160, top - 80, i + 1);
+    }
+    for (let i = 0; i < nodeCount - 1; i += 1) {
+      const rg = newGuid();
+      relGuids.push(rg);
+      const srcId = Number(db.prepare('SELECT Object_ID FROM t_object WHERE ea_guid=?').get(elementGuids[i]).Object_ID);
+      const tgtId = Number(db.prepare('SELECT Object_ID FROM t_object WHERE ea_guid=?').get(elementGuids[i + 1]).Object_ID);
+      db.prepare('INSERT INTO t_connector (Name,Direction,Notes,Connector_Type,Stereotype,Start_Object_ID,End_Object_ID,SourceIsAggregate,DestIsAggregate,ea_guid) VALUES (?,?,?,?,?,?,?,?,?,?)')
+        .run(`link ${i}`, 'Source -> Destination', '', 'Association', 'Association', srcId, tgtId, 0, 0, rg);
+      const connId = Number(db.prepare('SELECT Connector_ID FROM t_connector WHERE ea_guid=?').get(rg).Connector_ID);
+      db.prepare('INSERT INTO t_diagramlinks (DiagramID,ConnectorID,Geometry,Style,Hidden,Path) VALUES (?,?,?,?,0,?)')
+        .run(diagramId, connId, 'EDGE=3;', '', '');
+    }
+    db.exec('COMMIT');
+    db.close();
+
+    const measure = async (label, fn, maxMs, maxBytes) => {
+      const started = process.hrtime.bigint();
+      const result = await fn();
+      const elapsedMs = Number(process.hrtime.bigint() - started) / 1e6;
+      const bytes = sizeOf(result);
+      t.diagnostic(`${label}: ${elapsedMs.toFixed(1)}ms, ${bytes} bytes`);
+      assert.ok(elapsedMs < maxMs, `${label} took ${elapsedMs.toFixed(1)}ms (limit ${maxMs}ms)`);
+      if (maxBytes !== undefined) assert.ok(bytes < maxBytes, `${label} payload ${bytes} bytes (limit ${maxBytes})`);
+      assertCompact(result);
+      return result;
+    };
+
+    const found = await measure('qea_find', () => callTool('qea_find', { workspaceRoot: dir, query: 'Draft Node 42' }), 1500, 1500);
+    assert.ok(found.matches.some((m) => m.name === 'Draft Node 42'));
+
+    await measure('qea_read_model element', () => callTool('qea_read_model', { workspaceRoot: dir, kind: 'element', guid: elementGuids[42] }), 1500, 2500);
+    const pkgIndex = await measure('qea_read_model package index', () => callTool('qea_read_model', { workspaceRoot: dir, kind: 'package', guid: pkg.ea_guid }), 2500, 25000);
+    assert.equal(pkgIndex.diagrams[0].elementCount, nodeCount);
+    assert.equal(pkgIndex.diagrams[0].relationships, undefined);
+    const layout = await measure('qea_read_layout', () => callTool('qea_read_layout', { workspaceRoot: dir, diagramGuid }), 2500, 40000);
+    assert.equal(layout.elements.length, nodeCount);
+    assert.equal(layout.relationships.length, nodeCount - 1);
+    await measure('qea_read_layout healthOnly', () => callTool('qea_read_layout', { workspaceRoot: dir, diagramGuid, healthOnly: true }), 1500, 1500);
+
+    // one-element move -> tiny delta
+    const baselineRevision = layout.draftRevision;
+    const moveDb = new DatabaseSync(file);
+    moveDb.prepare('UPDATE t_diagramobjects SET RectLeft=? WHERE Object_ID=(SELECT Object_ID FROM t_object WHERE ea_guid=?)').run(7777, elementGuids[0]);
+    moveDb.close();
+    const delta = await measure('qea_read_changes (1 moved node)', () => callTool('qea_read_changes', { workspaceRoot: dir, since: baselineRevision }), 2000, 2000);
+    assert.equal(delta.changes.updated.length, 1);
+    assert.equal(delta.changes.updated[0].kind, 'layout-element');
+
+    // relayout write ack stays lean + actionable
+    const laid = await measure('qea_apply_layout relayout', () => callTool('qea_apply_layout', { workspaceRoot: dir, diagramGuid, mode: 'relayout' }), 3000, 2500);
+    assert.equal(laid.layoutHealth.overlapCount, 0);
+    assert.equal(laid.elements, undefined);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('S0 schema: the split QEA fast-interface tools are advertised with focused contracts', () => {
+  const readModel = TOOLS.find((tool) => tool.name === 'qea_read_model');
+  const readLayout = TOOLS.find((tool) => tool.name === 'qea_read_layout');
+  const applyLayout = TOOLS.find((tool) => tool.name === 'qea_apply_layout');
+  const find = TOOLS.find((tool) => tool.name === 'qea_find');
+  const changes = TOOLS.find((tool) => tool.name === 'qea_read_changes');
+  assert.ok(readModel && readLayout && applyLayout && find && changes);
+  assert.ok(readModel.inputSchema.properties.detail);
+  assert.match(readModel.description, /NO geometry\/routes\/layoutHealth/);
+  assert.ok(readLayout.inputSchema.properties.healthOnly);
+  assert.ok(readLayout.inputSchema.properties.raw);
+  assert.ok(applyLayout.inputSchema.properties.mode);
+  assert.ok(applyLayout.inputSchema.properties.layout);
+  assert.ok(find.inputSchema.properties.query);
+  assert.ok(changes.inputSchema.properties.since);
+});

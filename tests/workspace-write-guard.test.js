@@ -76,15 +76,21 @@ test('AT workspace-write-guard: classifies write tools (dry-run is not a write)'
   assert.ok(WRITE_TOOLS.has('addArchitectureElement'));
   assert.ok(WRITE_TOOLS.has('runArchitectureTests'));
   assert.ok(WRITE_TOOLS.has('qea_apply_mutations'));
+  assert.ok(WRITE_TOOLS.has('qea_apply_layout'));
   // WHEN classified
   assert.equal(isWriteTool('addArchitectureElement', {}), true);
   assert.equal(isWriteTool('applySystemArchitectureMutation', {}), true);
   assert.equal(isWriteTool('qea_apply_mutations', {}), true);
+  assert.equal(isWriteTool('qea_apply_layout', {}), true);
   // THEN a focused dry-run validates only and is not a write
   assert.equal(isWriteTool('addArchitectureElement', { dryRun: true }), false);
   assert.equal(isWriteTool('qea_apply_mutations', { dryRun: true }), false);
+  assert.equal(isWriteTool('qea_apply_layout', { dryRun: true }), false);
   // AND read tools are never writes
   assert.equal(isWriteTool('qea_read_model', {}), false);
+  assert.equal(isWriteTool('qea_read_layout', {}), false);
+  assert.equal(isWriteTool('qea_find', {}), false);
+  assert.equal(isWriteTool('qea_read_changes', {}), false);
   assert.equal(isWriteTool('getSystemArchitecture', {}), false);
   assert.equal(isWriteTool('getIntentElementContext', {}), false);
   assert.equal(isWriteTool('getArchitectureViewContext', {}), false);
