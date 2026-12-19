@@ -3709,6 +3709,10 @@
         {
           "view_id": "overseer-release-archive-025-029",
           "view_name": "项目总管发布记录·归档（0.25–0.29）"
+        },
+        {
+          "view_id": "overseer-validation-001",
+          "view_name": "项目总管记忆·验证活动"
         }
       ],
       "attributes": [
@@ -4655,7 +4659,7 @@
       "name": "项目总管工作记忆摘要",
       "type": "Business Object",
       "parent": "project-overseer-001",
-      "description": "项目总管工作记忆摘要（会话 · 2026-12-16 · Cursor 全局 MCP 工作区钩子本机部署与实测通过）\n\n【本会话】1) 实测确认旧版下不传 workspaceRoot 时 20/20 个 user-argo 工具全部落入 Cursor 共享 daemon-cwd，显式传 workspaceRoot 时写接口触发 WORKSPACE_WRITE_DENIED；定位 daemon.cjs 根因（用户级 MCP 无 ${workspaceFolder}/cwd 注入且无 roots 能力，但 preToolUse 钩子按会话携带 workspace_roots 并支持 updated_input）。2) 将工作区 fast-forward 到 origin/main 最新提交 8e0ebb7（0.30.8），按路径1完成开发与提交（2564ae7 / f45df8d）。3) 经人类伙伴显式豁免本次本地打包限制后，执行 npm pack -> npm i -g -> argo-deploy -SkipEnv 部署到本机：Cursor 自动热重启 argo-mcp-server 并加载 ~/.cursor/hooks.json；当前会话 live 实测不传 workspaceRoot 时读接口（queryNeo4jGraph/getSystemArchitecture/memory_search/getIntentElementContext/getArchitectureViewContext/qea_read_model/validateSystemArchitecture）与写接口（updateArchitectureElement/qea_apply_mutations）全部命中 D:\\projects\\github\\archgraph 并成功执行；显式传外部 workspaceRoot 时本地跨项目只读放行、跨项目写返回 WORKSPACE_WRITE_DENIED（trustedSessionWorkspaceRoot=D:\\projects\\github\\archgraph）；user-graph-mcp 不受钩子干扰。详见 overseer-cursor-workspace-hook-001。\n\n【待办】待人类伙伴确认后递增版本（0.30.8 -> 0.30.9）执行正式 npm publish 并从注册表覆盖安装对齐 AGENTS.md 规范。",
+      "description": "项目总管工作记忆摘要（会话 · 2026-12-18 · QEA draft 快接口 + archgraph-argo@0.30.12 发布部署完成，待重启）\n\n【本会话】1) 场景化优化 QEA draft MCP 接口（S0–S6 验收，tests/qea-draft-fast-interface.test.js）：新增 qea_find / qea_read_layout / qea_apply_layout / qea_read_changes；qea_read_model 拆分语义与布局（diagram 语义读无 geometry/layout/layoutHealth；package 默认紧凑索引，detail:full 回退）；QEA 结果紧凑 JSON；每响应 draftRevision。2) 提交 85ac486（功能）+ c0f910c（release 0.30.11→0.30.12）；npm test 923/923 pass；Docker e2e acceptance 10/10 passed、tools 24/24（双 schema + 真实 Neo4j/embedding）。3) 发布并部署：npm publish archgraph-argo@0.30.12（shasum 5bad5d84…，registry 第 35 轮可见）→ npm i -g → argo-deploy -SkipEnv 22/22；~/.argo/scripts 变更脚本 SHA256 与仓库一致；Cursor hooks 已注册。\n\n【待办】等待人类伙伴重启宿主加载新常驻 MCP；重启后由人类伙伴通过真实业务正式验证 QEA draft 快接口（find / 语义读 / 布局读 / 布局写 / 增量 delta；目标秒级快且准，不夹杂无关调用），届时通知项目总管；验证计划详见 overseer-validation-qea-fast-001。",
       "attributes": [
         {
           "name": "memoryTier",
@@ -4677,8 +4681,8 @@
         },
         {
           "name": "lastSummaryAt",
-          "value": "2026-12-16",
-          "description": "本机 npm pack + argo-deploy -SkipEnv 部署与 live Cursor user-argo 无参读写及跨项目写门禁全部实测通过"
+          "value": "2026-12-18",
+          "description": "QEA draft 快接口交付（85ac486）+ 发布部署 archgraph-argo@0.30.12（c0f910c）；待重启并开展真实业务正式验证"
         },
         {
           "name": "commit",
@@ -5056,13 +5060,13 @@
         },
         {
           "name": "nextAction",
-          "value": "await-restart-then-verify-recall-before-acting",
-          "description": "重启宿主 → 观察任务会话的首次检索 → 跑 first-hop-report actionTasks 复测（基线 42.9%）"
+          "value": "await-human-restart-then-real-business-validation",
+          "description": "重启宿主后开展 QEA draft 快接口正式验证活动（人类伙伴真实业务触发）"
         },
         {
           "name": "sessionHook",
-          "value": "await-restart-verify-recall-before-acting",
-          "description": "下一会话：人类伙伴重启宿主后，①给任务观察首个副作用动作前是否有一次语义检索；②node scripts/first-hop-report.js 看 actionTasks.recallFirstPct（基线 42.9%）是否上升；未生效先排查 MCP 旧进程与新会话规则加载。"
+          "value": "await-human-restart-then-real-business-validation",
+          "description": "人类伙伴重启后通知；正式验证活动通过真实业务进行，记录 find/语义读/布局读/布局写/delta 的耗时、载荷、准度与反馈；计划详见 overseer-validation-qea-fast-001"
         }
       ],
       "testcases": [
@@ -15455,7 +15459,7 @@
       "id": "qea-draft-service-001",
       "type": "Application Service",
       "name": "QEA 草稿服务",
-      "description": "ARGO MCP Interface 暴露的 QEA 草稿服务：提供 qea_read_model 与 qea_apply_mutations，以 .qea 为草稿唯一事实源；复用 canonical 读上下文与无损写门禁，支持 working-model 元素/关系/图与既有 canonical 对象图成员操作，不改写 canonical 原逻辑。 视图排版能力（2026-12-15）：读接口返回元素框几何、关系走线 layout 与 layoutHealth（重叠/缺几何/视图规模告警）；写接口新增 setDiagramLayout（显式元素坐标与关系走线）与 layoutDiagram（确定性分层布局，relayout/placeMissing），无几何的新成员自动落位不再堆在原点；共享布局引擎 ea-diagram-layout.js 同时用于 canonical→.qea 投影（新成员分层布局、既有几何保留、--relayout 显式重排）。canonical 投影对象/图对 QEA 写入仍只读；layout 目标：人类可读——每视图勿堆过多元素，用 composition/aggregation 分层与多视图分解。",
+      "description": "ARGO MCP Interface 暴露的 QEA 草稿服务：提供 qea_read_model 与 qea_apply_mutations，以 .qea 为草稿唯一事实源；复用 canonical 读上下文与无损写门禁，支持 working-model 元素/关系/图与既有 canonical 对象图成员操作，不改写 canonical 原逻辑。 视图排版能力（2026-12-15）：读接口返回元素框几何、关系走线 layout 与 layoutHealth（重叠/缺几何/视图规模告警）；写接口新增 setDiagramLayout（显式元素坐标与关系走线）与 layoutDiagram（确定性分层布局，relayout/placeMissing），无几何的新成员自动落位不再堆在原点；共享布局引擎 ea-diagram-layout.js 同时用于 canonical→.qea 投影（新成员分层布局、既有几何保留、--relayout 显式重排）。canonical 投影对象/图对 QEA 写入仍只读；layout 目标：人类可读——每视图勿堆过多元素，用 composition/aggregation 分层与多视图分解。\nDraft 快接口（2026-12-18，commit 85ac486）：按场景拆分并压缩——新增 qea_find（名称/别名/GUID 快速定位，最小身份载荷）、qea_read_layout（几何/走线/layoutHealth，支持 healthOnly/raw/按名定位）、qea_apply_layout（布局写轻确认 + 结果 layoutHealth）、qea_read_changes（draftRevision 增量变更流：新增/更新/移动/走线/删除，仅 working-model）；qea_read_model 回归语义（diagram 语义读不带 geometry/routes/layoutHealth；package 默认紧凑索引，detail:full 可回退完整形态）；QEA 工具结果改紧凑 JSON 序列化；所有 QEA 响应携带 draftRevision。验收 tests/qea-draft-fast-interface.test.js（S0–S6）。",
       "attributes": [
         {
           "name": "commit",
@@ -15471,6 +15475,11 @@
           "name": "commit",
           "value": "1cc2638",
           "description": "argo/scripts/ea-diagram-layout.js; tests/qea-diagram-layout.test.js; design/KG/SystemArchitecture.json; archgraph.qea"
+        },
+        {
+          "name": "commit",
+          "value": "85ac486",
+          "description": "argo/scripts/qea-semantic-mcp.js; argo/scripts/systemarchitecture-mcp-server.js; argo/scripts/argo-mcp-server.js; argo/scripts/cursor-argo-workspace-hook.js; argo/scripts/workspace-write-guard.js; sandbox/schema-decoupling/verify-all.js; tests/qea-draft-fast-interface.test.js; tests/qea-semantic-mcp.test.js; tests/qea-diagram-layout.test.js; tests/argo-mcp-tools.test.js; tests/workspace-write-guard.test.js; tests/acceptance-guardian.test.js"
         }
       ],
       "testcases": [
@@ -15480,6 +15489,13 @@
           "description": "GIVEN QEA working-model diagram or canonical .qea projection; WHEN layoutDiagram/setDiagramLayout runs or projection adds members; THEN element boxes and connector routes are readable (no overlaps, layered, deterministic), layoutHealth reports problems, existing geometry/route is preserved by default, explicit relayout applies, and canonical-projection diagrams stay read-only through qea_apply_mutations.",
           "Input": "tests/qea-diagram-layout.test.js",
           "acceptanceCriteria": "tests/qea-diagram-layout.test.js"
+        },
+        {
+          "name": "AT-qea-fast-01",
+          "type": "Acceptance Test",
+          "description": "GIVEN a workspace QEA draft; WHEN an agent uses qea_find, qea_read_model (semantic/index), qea_read_layout (geometry/routes/layoutHealth), qea_apply_layout (layoutDiagram/setDiagramLayout/dryRun) and qea_read_changes (since draftRevision); THEN locate/semantic/layout/delta all succeed with compact bounded payloads and fast round trips, canonical-projection objects remain read-only, and draft changes are reported as minimal field-level deltas.",
+          "Input": "tests/qea-draft-fast-interface.test.js",
+          "acceptanceCriteria": "tests/qea-draft-fast-interface.test.js"
         }
       ]
     },
@@ -15571,6 +15587,81 @@
           "name": "commit",
           "value": "5ba9dad",
           "description": "package.json; design/KG/SystemArchitecture.json; archgraph.qea"
+        }
+      ]
+    },
+    {
+      "id": "overseer-discussion-archgtask-provenance-001",
+      "type": "Business Object",
+      "name": "讨论备忘：架构变更 provenance 与 task/记忆关联（2026-12-18，已暂停待续）",
+      "description": "人类伙伴发起、已按人类要求暂停待续的讨论：把 canonical KG 里的架构变更（element/relationship 的 create/modify/remove）与 memory 中记录的 task、Agent（执行者/分配者）关联起来。\n【已对齐分析】1) 需拆分三层：架构快照(state)、状态转换记录(transition/provenance，机械高频结构化)、语义记忆(memory，低频经验/决策)，后者不应被每笔变更流水淹没；2) 现状：290 个元素已有 commit 属性账本，部分带 sessionId，但散落、无统一 task/actor 归因；3) 两个待人类拍板的问题：(a) 需要审计归因还是任意时点回放快照（后者=事件溯源+版本化图，成本高一个量级）(b) transition 粒度按单次变更还是按 task/commit 聚合；4) 关键风险：Paperclip issue 可变，只存 id 不存写时指纹会改写历史；非 task 驱动的变更（EA 导入/迁移/人工/系统）需 origin 多值枚举；5) 硬约束：Paperclip 是插件适配器，不写死进框架核心（framework↔plugin、framework↔ontology 解耦）；图内 Agent Business Actor id 与 Paperclip agentId 需显式映射；MCP 写路径需携带 task/agent 上下文。\n【建议落地顺序】① 升级现有 commit 账本，增加 taskRef/actor/assigner/origin；② 抽出一等公民 Transition（可复用 ArchiMate Implementation Event/Work Package + Assignment/Triggering 或工作区 schema 扩展，Tier 3 需人类确认，按 task/commit 聚合控体积）；③ 建立 transition↔Task↔Actor 可查询关联，细节按需调 Paperclip API。\n【状态】讨论暂停，未做任何代码或 schema 变更，等待人类伙伴后续继续讨论。",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "PAUSED"
+        },
+        {
+          "name": "kind",
+          "value": "discussion-memo"
+        },
+        {
+          "name": "topic",
+          "value": "architecture transition provenance ↔ task/memory linking"
+        }
+      ]
+    },
+    {
+      "id": "overseer-validation-qea-fast-001",
+      "type": "Business Object",
+      "name": "待办：QEA draft 快接口正式验证活动（真实业务）",
+      "description": "后续验证计划（2026-12-18，人类伙伴确认）——待宿主重启加载 archgraph-argo@0.30.12 后，由人类伙伴通过真实业务场景正式验证 QEA draft 快接口，届时通知项目总管开展。\n【背景】本会话已实施并发布 QEA draft 快接口（commit 85ac486；release c0f910c）：qea_find、qea_read_layout、qea_apply_layout、qea_read_changes；qea_read_model 拆分为语义读（diagram 无 geometry/layout/layoutHealth；package 默认索引 detail:full 回退）；QEA 结果紧凑 JSON；每响应带 draftRevision。\n【验证目标】所有 draft 交互“快”且“准”：人类在 draft 中新建元素、移动元素/关系、改描述、改布局后告知 Agent，Agent 在秒级完成定位→读取→分析/写入→反馈，不夹杂 canonical/记忆/仓库扫描等无关动作。\n【验证场景（tests/qea-draft-fast-interface.test.js S0–S6）】① 用名称/别名/关键字/GUID 快速定位对象（qea_find，含歧义与未命中）；② 语义读取无损（元素/关系 description/attributes/tags；diagram 语义成员；package 索引与 detail:full）；③ 布局读取（几何/走线/layoutHealth/healthOnly/raw/按名定位）；④ 布局写入（qea_apply_layout：setDiagramLayout / layoutDiagram / dryRun，canonical 只读）；⑤ 增量变更流（qea_read_changes since=draftRevision：新增元素、改描述、移动元素、改走线、删除关系、无变化、未知基线、canonical 排除）；⑥ 响应时延与载荷规模（秒级，典型几 KB）。\n【关注指标】单次 MCP 调用响应耗时（目标 <1s，实测典型 26–62ms）、载荷大小（find/单元素/healthOnly/delta 约几百 B–几 KB；package 索引典型 draft ~7KB；layout ~8KB）、定位准确率（一次命中/歧义返回）、是否无需额外澄清轮次。\n【待办】等待人类伙伴通知开始正式验证；记录每次验证的场景、耗时、载荷、结论与问题；必要时迭代优化接口。",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "PENDING"
+        },
+        {
+          "name": "kind",
+          "value": "validation-plan"
+        },
+        {
+          "name": "nextAction",
+          "value": "await-human-real-business-validation",
+          "description": "人类伙伴重启宿主后，将通过真实业务通知并开展 QEA draft 快接口正式验证活动"
+        }
+      ]
+    },
+    {
+      "id": "overseer-argo-0-30-12-release-001",
+      "type": "Business Object",
+      "name": "里程碑：发布 archgraph-argo@0.30.12（QEA draft 快接口：语义/布局拆分 + find + 增量变更流 + 紧凑载荷）",
+      "description": "发布里程碑（2026-12-18，项目总管）：发布并部署 archgraph-argo@0.30.12（QEA draft 快接口）。\n【功能 commit 85ac486】新增 qea_find / qea_read_layout / qea_apply_layout / qea_read_changes；qea_read_model 语义读拆分（diagram 无 geometry/layout/layoutHealth；package 默认紧凑索引，detail:full 回退）；QEA 工具结果紧凑 JSON 序列化；每响应携带 draftRevision；aggregator/cursor hook/write guard/acceptance-guardian/e2e verify-all 同步（24 工具）。\n【验证】npm test 923/923 pass 0 fail 0 skipped；Docker e2e acceptance（verify-all，真实 Neo4j+embedding，双 schema）10/10 checks passed、tools 24/24；实测真实 draft：find 61.7ms/1.4KB、package index 29.8ms/7.4KB（原 40.4KB）、layout 28.3ms/8.5KB、healthOnly 27.8ms/365B、unchanged delta 27ms/297B。\n【发布/部署】release commit c0f910c（package.json 0.30.11→0.30.12）；npm publish archgraph-argo@0.30.12（shasum 5bad5d84a78f3dd149a58d700a75b384553b5b74，116 files）；registry 第 35 次轮询可见 0.30.12/latest；npm i -g archgraph-argo@latest（0.30.11→0.30.12）；argo-deploy -SkipEnv 成功（22/22；Cursor hooks 注册）；~/.argo/scripts 四个变更脚本 + cursor-argo-workspace-hook.js SHA256 与仓库全部一致；部署标记（qea_read_layout/qea_apply_layout/qea_find/qea_read_changes/draftRevision）齐全。\n【待办】等人类伙伴重启宿主加载新常驻 MCP 进程；随后开展正式验证活动（真实业务验证 QEA draft 快接口），详见 overseer-validation-qea-fast-001。",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "delivered"
+        },
+        {
+          "name": "commit",
+          "value": "c0f910c",
+          "description": "package.json（release 0.30.11→0.30.12）"
+        },
+        {
+          "name": "release",
+          "value": "archgraph-argo@0.30.12",
+          "description": "npm publish shasum 5bad5d84a78f3dd149a58d700a75b384553b5b74 + npm i -g + argo-deploy -SkipEnv"
         }
       ]
     }
@@ -19817,7 +19908,8 @@
         "overseer-argo-0-30-6-release-001",
         "overseer-verify-0-30-6-qea-layout-001",
         "overseer-argo-0-30-8-release-001",
-        "overseer-argo-0-30-9-release-001"
+        "overseer-argo-0-30-9-release-001",
+        "overseer-argo-0-30-12-release-001"
       ],
       "included_relationships": []
     },
@@ -20281,7 +20373,8 @@
         "overseer-mem-ontology-vocab-fix-001",
         "overseer-mem-ontology-wildcard-fix-001",
         "overseer-draft-mcp-agent-review-001",
-        "overseer-argo-mcp-interface-design-001"
+        "overseer-argo-mcp-interface-design-001",
+        "overseer-discussion-archgtask-provenance-001"
       ],
       "included_relationships": []
     },
@@ -20697,6 +20790,17 @@
         "overseer-argo-0-29-38-release-001",
         "overseer-argo-0-29-39-release-001",
         "archgraph-argo-beta-0-30-0-beta-11-session-board-mcp-windows"
+      ],
+      "included_relationships": []
+    },
+    {
+      "view_id": "overseer-validation-001",
+      "view_name": "项目总管记忆·验证活动",
+      "parent_element_id": "project-overseer-001",
+      "parent_element_name": "项目总管",
+      "description": "项目总管 T2 长期记忆分层子视图：QEA draft 快接口的正式验证活动（真实业务验证记录、反馈与后续待办）。id 不含 -ltm- 以避免与 T2 召回视图（按 /-ltm-/ 解析）冲突。",
+      "included_elements": [
+        "overseer-validation-qea-fast-001"
       ],
       "included_relationships": []
     }
