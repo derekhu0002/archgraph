@@ -6587,6 +6587,16 @@
           "name": "commit",
           "value": "1cc2638",
           "description": "argo/scripts/ea-diagram-layout.js; tests/qea-diagram-layout.test.js; design/KG/SystemArchitecture.json; archgraph.qea"
+        },
+        {
+          "name": "commit",
+          "value": "6d289c3",
+          "description": "argo/scripts/ea-qea-sync-lib.js; argo/scripts/ea-qea-sync.js; argo/scripts/argo-mcp-server.js; argo/scripts/argoInitSummary.js; argo/scripts/qea-semantic-mcp.js; argo/scripts/systemarchitecture-mcp-server.js; argo/scripts/graph-rag/semanticOperatorError.js; argo/skills/argo-init/SKILL.md; tests/ea-qea-sync.test.js; tests/argo-qea-projection.test.js; tests/qea-semantic-mcp.test.js; tests/argo-init-interface.test.js; design/KG/SystemArchitecture.json; archgraph.qea（issue #26：full projection 保留 working-model 草稿并重映射 canonical 引用 + 报告 workingModel/snapshot；QEA 错误保留 message 并分类；updateDiagram/removeDiagram 接受 diagramGuid 别名）"
+        },
+        {
+          "name": "commit",
+          "value": "9f48bbd",
+          "description": "package.json — release archgraph-argo 0.30.13"
         }
       ],
       "description": "ARGO 写图 → 下游直写 .qea 投影（Node + node:sqlite，标准批量 SQL）。背景与结论：Repository.Execute 仅 DBMS 库可用（.feap 内嵌 Firebird 单条可用、.qea/SQLite 完全禁用）；.qea 是标准 SQLite，外部直写最符“一把 SQL 写库”诉求，EA 开/关皆可写（实测）；仓库 EA 文件已换 archgraph.qea。本 WP：① Node 模块直接对 .qea 做图谱⇄SQLite 批量读写（t_object/t_connector/t_diagram/t_objectproperties/t_connectortag/t_diagramobjects/t_diagramlinks），对账语义沿用 2100（固定同步根包/update-in-place 不动几何/删除清单确认/幂等）；② ARGO MCP 写图下游投影：观察 design/KG/SystemArchitecture.json 落盘→投影到 archgraph.qea（不改 argo/**）；③ 并发 busy_timeout+短事务+重试，EA 开着也能写；EA 缓存需人工刷新可见；④ unchanged-skip 变更检测使稳态增量快；⑤ .feap(Firebird) 旧路径保留。在本项目验证：真实图谱投影到 archgraph.qea + 回环一致 + 幂等 + 测速。\n2026-12-15 布局增强：新增共享确定性布局引擎 argo/scripts/ea-diagram-layout.js，用于两处——① canonical→.qea 投影（syncGraphToQea）新成员按关系方向分层落位（取代 6 列固定网格），既有几何仍不重写、人类手绘图形不裁剪，CLI --relayout 显式重排全部成员并清理陈旧连接器拐点 Path；② QEA draft 写接口（qea_apply_mutations 新增 setDiagramLayout / layoutDiagram，列表成员无 geometry 时自动落位，读接口返回关系走线与 layoutHealth）。canonical 投影对象与图对 QEA apply 保持只读。测试 tests/qea-diagram-layout.test.js（AT-2791-22）；npm test 907/907。commit f42be45。",
@@ -13587,6 +13597,11 @@
           "name": "commit",
           "value": "1287eca",
           "description": "fix(argo-init): PATH-free CLI entry resolution（issue #17）— argo/scripts/resolveArgoCli.js; bin/argo-init.js; sandbox/lib/argo-init-cli.js; install-argo.ps1 (-SkipCliShim + <ArgoRoot>/bin shims); argo/scripts/graph-rag/liveEmbeddingProviderConfig.js; tests/argo-cli-resolution.test.js; tests/argo-deploy.test.js; tests/acceptance-guardian.test.js; design/KG/SystemArchitecture.json; archgraph.qea"
+        },
+        {
+          "name": "commit",
+          "value": "6d289c3",
+          "description": "argo/scripts/ea-qea-sync-lib.js; argo/scripts/argo-mcp-server.js; argo/scripts/argoInitSummary.js; argo/skills/argo-init/SKILL.md; tests/ea-qea-sync.test.js; tests/argo-qea-projection.test.js; tests/argo-init-interface.test.js; design/KG/SystemArchitecture.json（argo-init qea full projection 保留 working-model 草稿并报告 workingModel/snapshot）"
         }
       ]
     },
@@ -15501,6 +15516,11 @@
           "name": "commit",
           "value": "85ac486",
           "description": "argo/scripts/qea-semantic-mcp.js; argo/scripts/systemarchitecture-mcp-server.js; argo/scripts/argo-mcp-server.js; argo/scripts/cursor-argo-workspace-hook.js; argo/scripts/workspace-write-guard.js; sandbox/schema-decoupling/verify-all.js; tests/qea-draft-fast-interface.test.js; tests/qea-semantic-mcp.test.js; tests/qea-diagram-layout.test.js; tests/argo-mcp-tools.test.js; tests/workspace-write-guard.test.js; tests/acceptance-guardian.test.js"
+        },
+        {
+          "name": "commit",
+          "value": "6d289c3",
+          "description": "argo/scripts/qea-semantic-mcp.js; argo/scripts/systemarchitecture-mcp-server.js; argo/scripts/graph-rag/semanticOperatorError.js; tests/qea-semantic-mcp.test.js; design/KG/SystemArchitecture.json; archgraph.qea（QEA 错误保留 message + 分类 QEA_VALIDATION_ERROR/QEA_NOT_FOUND；updateDiagram/removeDiagram 接受 diagramGuid 别名并校验冲突/缺失；JSON-RPC 载荷不再伪装语义就绪错误）"
         }
       ],
       "testcases": [
