@@ -145,7 +145,7 @@ test('argo-qea-projection (AT-2791-04): no .qea in workspace -> apply succeeds w
   }
 });
 
-test('argo-qea-projection (AT-2791-06): initializeWorkspace runs whole-file .qea full projection (only canonical content remains)', async () => {
+test('argo-qea-projection (AT-2791-06): initializeWorkspace runs .qea full projection (canonical rebuilt, working-model drafts preserved and reported)', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'argo-init-qea-'));
   try {
     const wsName = path.basename(dir);
@@ -175,17 +175,52 @@ test('argo-qea-projection (AT-2791-06): initializeWorkspace runs whole-file .qea
     assert.equal(init.status, 'ok', 'workspace init should succeed regardless of qea step');
     assert.equal(init.qeaFullProjection && init.qeaFullProjection.status, 'ok', 'init qea full projection should pass: ' + JSON.stringify(init.qeaFullProjection));
 
+    const qeaReport = init.qeaFullProjection;
+    assert.equal(qeaReport.workingModel && qeaReport.workingModel.status, 'preserved', 'report lists preserved working-model drafts: ' + JSON.stringify(qeaReport));
+    assert.equal(qeaReport.workingModel.counts.elements, 1, 'report counts the preserved working-model element');
+    assert.equal(qeaReport.workingModel.counts.packages, 1, 'report counts the preserved draft package');
+    assert.ok(qeaReport.snapshot && fs.existsSync(qeaReport.snapshot), 'report exposes the pre-projection snapshot path');
+
     const db2 = new DatabaseSync(qea);
     assert.equal(!!db2.prepare("SELECT 1 FROM t_object WHERE Alias='z1'").get(), false, 'stale graph element cleared');
     assert.equal(!!db2.prepare("SELECT 1 FROM t_object WHERE Alias='b1'").get(), true, 'canonical element b1 present');
     assert.equal(!!db2.prepare("SELECT 1 FROM t_object WHERE Alias='b2'").get(), true, 'canonical element b2 present');
-    assert.equal(!!db2.prepare("SELECT 1 FROM t_object WHERE Alias='human_keep'").get(), false, 'whole-file full clears ALL non-canonical content');
-    assert.equal(db2.prepare('SELECT COUNT(*) AS c FROM t_object').get().c, newGraph.elements.length, 'whole db equals canonical element count');
+    assert.equal(!!db2.prepare("SELECT 1 FROM t_object WHERE Alias='human_keep'").get(), true, 'working-model human draft preserved');
+    assert.equal(db2.prepare("SELECT COUNT(*) AS c FROM t_object WHERE Object_Type <> 'Package'").get().c, newGraph.elements.length + 1, 'non-package objects = canonical elements + preserved draft');
     db2.close();
 
     assert.equal(fs.existsSync(path.join(dir, wsName + '.qea')), false, 'init must not bootstrap a second .qea when one already exists');
     assert.equal(fs.existsSync(path.join(dir, wsName + '.feap')), false, 'init must not bootstrap a legacy .feap when a .qea already exists');
     assert.equal(fs.readdirSync(dir).some(n => n.toLowerCase().endsWith('.feap')), false, 'no .feap may be created at all');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('argo-qea-projection (AT-2791-23): canonical-only workspace init leaves no draft residue (template baseline cleared)', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'argo-init-qea-clean-'));
+  try {
+    fs.copyFileSync(QEA_TEMPLATE, path.join(dir, 'archgraph.qea'));
+    const graphPath = path.join(dir, 'design', 'KG', 'SystemArchitecture.json');
+    fs.mkdirSync(path.dirname(graphPath), { recursive: true });
+    const graph = {
+      name: 'canonical-only', description: 'x',
+      elements: [{ id: 'a1', name: 'Actor One', type: 'Business Actor', description: 'only canonical' }],
+      relationships: [], views: [],
+    };
+    fs.writeFileSync(graphPath, JSON.stringify(graph), 'utf8');
+    const argoMcp = require(path.join(ROOT, 'argo', 'scripts', 'argo-mcp-server.js'));
+    const init = await argoMcp.initializeWorkspace(dir);
+    assert.equal(init.status, 'ok');
+    assert.equal(init.qeaFullProjection && init.qeaFullProjection.status, 'ok', JSON.stringify(init.qeaFullProjection));
+    assert.equal(init.qeaFullProjection.workingModel && init.qeaFullProjection.workingModel.status, 'none', 'no drafts reported');
+    assert.ok(init.qeaFullProjection.snapshot && fs.existsSync(init.qeaFullProjection.snapshot), 'pre-projection snapshot still exposed');
+
+    const db = new DatabaseSync(path.join(dir, 'archgraph.qea'));
+    assert.equal(db.prepare('SELECT COUNT(*) AS c FROM t_object').get().c, 1, 'only canonical element remains (template Package1 baseline cleared)');
+    assert.equal(!!db.prepare("SELECT 1 FROM t_package WHERE Name='Package1'").get(), false, 'empty template package removed');
+    assert.equal(!!db.prepare("SELECT 1 FROM t_object WHERE Alias='a1'").get(), true, 'canonical element projected');
+    db.close();
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

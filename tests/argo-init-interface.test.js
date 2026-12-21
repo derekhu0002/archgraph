@@ -112,6 +112,21 @@ test('AT argo-init: an out-of-repo ARGO_EA_QEA target is valid (no repo-match fa
   assert.doesNotMatch(skill, /目标不是本仓库文件或投影失败 → 报告为告警\/失败/);
 });
 
+test('AT argo-init: summary reports preserved working-model drafts and the snapshot path', () => {
+  const { renderInitSummary } = require(SUMMARY);
+  const report = okReport();
+  const snapshot = path.join(os.tmpdir(), 'qea-backups', 'archgraph_before_sync_2026-12-21.qea');
+  report.qeaFullProjection = {
+    status: 'ok', qea: path.join(os.tmpdir(), 'archgraph.qea'), source: 'workspace-root', ms: 42,
+    snapshot,
+    workingModel: { status: 'preserved', counts: { elements: 2, relationships: 1, diagrams: 1, packages: 1 } },
+  };
+  const out = renderInitSummary(report);
+  assert.match(out, /workingModel=preserved\(elements=2, relationships=1, diagrams=1, packages=1\)/);
+  assert.ok(out.includes(snapshot), 'snapshot path must be visible in the summary');
+  assert.ok(out.length < 4096, 'summary stays compact');
+});
+
 test('AT argo-init: summary surfaces failures (blocking sections)', () => {
   // GIVEN a failed report (neo4j unreachable)
   const { renderInitSummary } = require(SUMMARY);

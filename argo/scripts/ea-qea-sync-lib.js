@@ -991,24 +991,322 @@ function verifyQeaCanonical(graph, qeaPath) {
   }
   return { consistent: equal, diffs, counts };
 }
+function parseMetaObjectTags(db) {
+  const map = new Map();
+  try {
+    for (const r of db.prepare("SELECT Object_ID AS id, Value AS value FROM t_objectproperties WHERE Property='schema_id'").all()) {
+      map.set(Number(r.id), String(r.value));
+    }
+  } catch { /* table may be absent */ }
+  return map;
+}
+function parseMetaConnectorTags(db) {
+  const map = new Map();
+  try {
+    for (const r of db.prepare("SELECT ElementID AS id, VALUE AS value FROM t_connectortag WHERE Property='schema_id'").all()) {
+      map.set(Number(r.id), String(r.value));
+    }
+  } catch { /* table may be absent */ }
+  return map;
+}
+function canonicalDiagramGuidSet(db, graph) {
+  const guids = new Set();
+  try {
+    for (const r of db.prepare("SELECT key FROM kg_sync_meta WHERE kind='view'").all()) {
+      guids.add(deterministicGuid('diag:' + String(r.key)));
+    }
+  } catch { /* meta table may be absent */ }
+  for (const v of (graph && graph.views) || []) {
+    if (v && v.view_id !== undefined && v.view_id !== null) {
+      guids.add(deterministicGuid('diag:' + String(v.view_id)));
+    }
+  }
+  return guids;
+}
+function classifyQeaContent(db, graph) {
+  const objectSchemaTags = parseMetaObjectTags(db);
+  const connectorSchemaTags = parseMetaConnectorTags(db);
+  const viewGuids = canonicalDiagramGuidSet(db, graph);
+  const objects = db.prepare('SELECT Object_ID AS id, Name AS name, Object_Type AS objectType, Alias AS alias, ea_guid AS eaGuid, Package_ID AS packageId, ParentID AS parentId FROM t_object').all();
+  const canonicalObjects = [];
+  const draftObjects = [];
+  const packageMirrorRows = [];
+  for (const row of objects) {
+    const id = Number(row.id);
+    const alias = row.alias === null || row.alias === undefined ? '' : String(row.alias);
+    const eaGuid = row.eaGuid === null || row.eaGuid === undefined ? '' : String(row.eaGuid);
+    if (row.objectType === 'Package') { packageMirrorRows.push(row); continue; }
+    if (objectSchemaTags.has(id) || (alias !== '' && eaGuid !== '' && eaGuid === deterministicGuid('el:' + alias))) {
+      canonicalObjects.push({ id, canonicalId: objectSchemaTags.get(id) || alias, eaGuid });
+    } else {
+      draftObjects.push(row);
+    }
+  }
+  const connectors = db.prepare('SELECT Connector_ID AS id, Name AS name, ea_guid AS eaGuid, Start_Object_ID AS startId, End_Object_ID AS endId FROM t_connector').all();
+  const canonicalConnectors = [];
+  const draftConnectors = [];
+  for (const row of connectors) {
+    const id = Number(row.id);
+    if (connectorSchemaTags.has(id)) canonicalConnectors.push({ id, canonicalId: connectorSchemaTags.get(id), eaGuid: row.eaGuid || '' });
+    else draftConnectors.push(row);
+  }
+  const diagrams = db.prepare('SELECT Diagram_ID AS id, Name AS name, ea_guid AS eaGuid, StyleEx AS styleEx, Package_ID AS packageId, ParentID AS parentId FROM t_diagram').all();
+  const canonicalDiagrams = [];
+  const draftDiagrams = [];
+  for (const row of diagrams) {
+    const eaGuid = row.eaGuid || '';
+    if (parseStyleToken(row.styleEx, 'schema_view_id') !== '' || viewGuids.has(eaGuid)) canonicalDiagrams.push(row);
+    else draftDiagrams.push(row);
+  }
+  return { objectSchemaTags, connectorSchemaTags, canonicalObjects, draftObjects, packageMirrorRows, canonicalConnectors, draftConnectors, canonicalDiagrams, draftDiagrams };
+}
+function computePreservedPackages(db, classified) {
+  const all = db.prepare('SELECT Package_ID AS id, Name AS name, Parent_ID AS parentId, ea_guid AS eaGuid FROM t_package').all();
+  const byId = new Map(all.map((p) => [Number(p.id), p]));
+  const keep = new Set();
+  const rootOrSync = new Set();
+  for (const p of all) {
+    if (Number(p.parentId) === 0 || p.name === SYNC_PACKAGE_NAME) {
+      keep.add(Number(p.id));
+      rootOrSync.add(Number(p.id));
+    }
+  }
+  const markWithAncestors = (pkgId) => {
+    let cur = Number(pkgId);
+    const seen = new Set();
+    while (cur && !seen.has(cur)) {
+      seen.add(cur);
+      keep.add(cur);
+      const p = byId.get(cur);
+      if (!p) break;
+      cur = Number(p.parentId);
+    }
+  };
+  for (const o of classified.draftObjects) markWithAncestors(o.packageId);
+  for (const d of classified.draftDiagrams) markWithAncestors(d.packageId);
+  const preservedPackages = all.filter((p) => keep.has(Number(p.id))).map((p) => ({ id: Number(p.id), name: p.name, eaGuid: p.eaGuid }));
+  const removedPackages = all.filter((p) => !keep.has(Number(p.id))).map((p) => ({ id: Number(p.id), name: p.name, eaGuid: p.eaGuid }));
+  const draftPackages = preservedPackages.filter((p) => !rootOrSync.has(p.id));
+  return { preservedPackages, removedPackages, draftPackages };
+}
+function deleteIdsIn(db, table, column, ids, quoteIdent) {
+  let deleted = 0;
+  for (let i = 0; i < ids.length; i += 400) {
+    const part = ids.slice(i, i + 400);
+    if (!part.length) continue;
+    const marks = part.map(() => '?').join(',');
+    const sql = 'DELETE FROM ' + (quoteIdent ? '"' + table + '"' : table) + ' WHERE ' + column + ' IN (' + marks + ')';
+    deleted += Number(db.prepare(sql).run(...part).changes || 0);
+  }
+  return deleted;
+}
+function tableHasColumn(db, table, column) {
+  try { return columnNames(db, table).includes(column); } catch { return false; }
+}
+function createDraftManifest(classified, packageInfo) {
+  return {
+    status: classified.draftObjects.length + classified.draftConnectors.length + classified.draftDiagrams.length > 0 ? 'preserved' : 'none',
+    counts: {
+      elements: classified.draftObjects.length,
+      relationships: classified.draftConnectors.length,
+      diagrams: classified.draftDiagrams.length,
+      packages: packageInfo.draftPackages.length,
+    },
+    elements: classified.draftObjects.map((o) => ({ name: o.name, ea_guid: o.eaGuid || null })),
+    relationships: classified.draftConnectors.map((r) => ({ name: r.name, ea_guid: r.eaGuid || null })),
+    diagrams: classified.draftDiagrams.map((d) => ({ name: d.name, ea_guid: d.eaGuid || null })),
+    packages: packageInfo.draftPackages.map((p) => ({ name: p.name, ea_guid: p.eaGuid || null })),
+  };
+}
+function deleteCanonicalForFullProjection(db, graph, classified, packageInfo) {
+  const cleared = {};
+  const bump = (table, n) => { if (n > 0) { cleared[table] = (cleared[table] || 0) + n; } };
+
+  const canonObjIds = classified.canonicalObjects.map((o) => o.id);
+  const canonConnIds = classified.canonicalConnectors.map((c) => c.id);
+  const canonDiagIds = classified.canonicalDiagrams.map((d) => d.id);
+
+  // Canonical diagrams own their placements/links; draft diagrams stay untouched.
+  bump('t_diagramobjects', deleteIdsIn(db, 't_diagramobjects', 'Diagram_ID', canonDiagIds));
+  bump('t_diagramlinks', deleteIdsIn(db, 't_diagramlinks', 'DiagramID', canonDiagIds));
+  bump('t_diagram', deleteIdsIn(db, 't_diagram', 'Diagram_ID', canonDiagIds));
+
+  // Canonical connectors (draft diagram links to them are kept and remapped later).
+  if (tableHasColumn(db, 't_connectortag', 'ElementID')) {
+    bump('t_connectortag', deleteIdsIn(db, 't_connectortag', 'ElementID', canonConnIds));
+  }
+  if (tableHasColumn(db, 't_connectorconstraint', 'ConnectorID')) {
+    bump('t_connectorconstraint', deleteIdsIn(db, 't_connectorconstraint', 'ConnectorID', canonConnIds));
+  }
+  bump('t_connector', deleteIdsIn(db, 't_connector', 'Connector_ID', canonConnIds));
+
+  // Canonical objects and their owned child rows.
+  const objectChildTables = ['t_objectproperties', 't_attribute', 't_objecttests', 't_objectconstraint', 't_objectproblems', 't_objectrisks', 't_objecteffort', 't_objectmetrics', 't_objectrequires', 't_objectscenarios', 't_objecttags', 't_objecttasks', 't_objectresource'];
+  const removedDraftPackageObjects = [];
+  const keptPackageGuids = new Set(packageInfo.preservedPackages.map((p) => String(p.eaGuid || '').toLowerCase()));
+  for (const row of classified.packageMirrorRows) {
+    if (!keptPackageGuids.has(String(row.eaGuid || '').toLowerCase())) removedDraftPackageObjects.push(Number(row.id));
+  }
+  const objectIds = canonObjIds.concat(removedDraftPackageObjects);
+  for (const table of objectChildTables) {
+    if (tableHasColumn(db, table, 'Object_ID')) {
+      bump(table, deleteIdsIn(db, table, 'Object_ID', objectIds));
+    }
+  }
+  bump('t_object', deleteIdsIn(db, 't_object', 'Object_ID', objectIds));
+
+  // Empty / unreferenced packages (e.g. the EA template's default Package1) are removed like before;
+  // packages containing working-model content (and their ancestors) stay intact.
+  const removedPkgIds = packageInfo.removedPackages.map((p) => p.id);
+  bump('t_package', deleteIdsIn(db, 't_package', 'Package_ID', removedPkgIds));
+
+  // Canonical projection metadata is rebuilt from scratch by the sync below.
+  try {
+    const metaCount = Number(db.prepare('SELECT COUNT(*) AS c FROM ' + META_TABLE).get().c);
+    if (metaCount > 0) { db.prepare('DELETE FROM ' + META_TABLE).run(); bump(META_TABLE, metaCount); }
+  } catch { /* meta table may be absent */ }
+  return cleared;
+}
+function remapDraftReferencesAfterFull(qeaPath, context) {
+  const db = openQea(qeaPath);
+  try {
+    ensureMetaTable(db);
+    db.exec('BEGIN IMMEDIATE');
+    const newElemByCanonicalId = new Map();
+    const objRows = db.prepare("SELECT o.Object_ID AS id, o.Alias AS alias, o.ea_guid AS eaGuid, (SELECT Value FROM t_objectproperties p WHERE p.Object_ID=o.Object_ID AND p.Property='schema_id' LIMIT 1) AS schemaId FROM t_object o WHERE o.Object_Type <> 'Package'").all();
+    for (const r of objRows) {
+      const schemaId = r.schemaId === null || r.schemaId === undefined ? '' : String(r.schemaId);
+      const alias = r.alias === null || r.alias === undefined ? '' : String(r.alias);
+      const key = schemaId || (alias !== '' && String(r.eaGuid || '') === deterministicGuid('el:' + alias) ? alias : '');
+      if (key) newElemByCanonicalId.set(String(key), Number(r.id));
+    }
+    const newConnByCanonicalId = new Map();
+    for (const r of db.prepare("SELECT ElementID AS id, VALUE AS value FROM t_connectortag WHERE Property='schema_id'").all()) {
+      newConnByCanonicalId.set(String(r.value), Number(r.id));
+    }
+    const objMap = new Map();
+    for (const old of context.canonicalObjects) {
+      const next = newElemByCanonicalId.get(String(old.canonicalId));
+      if (next !== undefined && next !== old.id) objMap.set(old.id, next);
+    }
+    const connMap = new Map();
+    for (const old of context.canonicalConnectors) {
+      let next = newConnByCanonicalId.get(String(old.canonicalId));
+      if (next === undefined && old.eaGuid) {
+        const row = db.prepare('SELECT Connector_ID AS id FROM t_connector WHERE ea_guid=?').get(old.eaGuid);
+        if (row) next = Number(row.id);
+      }
+      if (next !== undefined && next !== old.id) connMap.set(old.id, next);
+    }
+    let objectsRemapped = 0;
+    let connectorsRemapped = 0;
+    if (objMap.size > 0) {
+      const draftObjectIds = new Set(context.draftObjectIds);
+      const draftConnectorIds = new Set(context.draftConnectorIds);
+      const draftDiagramIds = new Set(context.draftDiagramIds);
+      // Draft element parenting
+      for (const row of db.prepare('SELECT Object_ID AS id, ParentID AS parentId FROM t_object').all()) {
+        if (!draftObjectIds.has(Number(row.id))) continue;
+        const nextParent = objMap.get(Number(row.parentId));
+        if (nextParent !== undefined) {
+          db.prepare('UPDATE t_object SET ParentID=? WHERE Object_ID=?').run(nextParent, Number(row.id));
+          objectsRemapped++;
+        }
+      }
+      // Draft connectors referencing canonical endpoints
+      for (const row of db.prepare('SELECT Connector_ID AS id, Start_Object_ID AS startId, End_Object_ID AS endId FROM t_connector').all()) {
+        if (!draftConnectorIds.has(Number(row.id))) continue;
+        const nextStart = objMap.get(Number(row.startId)) ?? Number(row.startId);
+        const nextEnd = objMap.get(Number(row.endId)) ?? Number(row.endId);
+        if (nextStart !== Number(row.startId) || nextEnd !== Number(row.endId)) {
+          db.prepare('UPDATE t_connector SET Start_Object_ID=?, End_Object_ID=? WHERE Connector_ID=?').run(nextStart, nextEnd, Number(row.id));
+          objectsRemapped++;
+        }
+      }
+      // Draft diagrams attached under a canonical element
+      for (const row of db.prepare('SELECT Diagram_ID AS id, ParentID AS parentId FROM t_diagram').all()) {
+        if (!draftDiagramIds.has(Number(row.id))) continue;
+        const nextParent = objMap.get(Number(row.parentId));
+        if (nextParent !== undefined) {
+          db.prepare('UPDATE t_diagram SET ParentID=? WHERE Diagram_ID=?').run(nextParent, Number(row.id));
+        }
+      }
+      // Placements on draft diagrams that show canonical elements
+      for (const row of db.prepare('SELECT rowid AS row_id, Diagram_ID AS diagramId, Object_ID AS objectId FROM t_diagramobjects').all()) {
+        if (!draftDiagramIds.has(Number(row.diagramId))) continue;
+        const nextObject = objMap.get(Number(row.objectId));
+        if (nextObject !== undefined) {
+          db.prepare('UPDATE t_diagramobjects SET Object_ID=? WHERE rowid=?').run(nextObject, Number(row.row_id));
+          objectsRemapped++;
+        }
+      }
+    }
+    if (connMap.size > 0) {
+      const draftDiagramIds = new Set(context.draftDiagramIds);
+      // Connector lines on draft diagrams that show canonical relationships
+      for (const row of db.prepare('SELECT rowid AS row_id, DiagramID AS diagramId, ConnectorID AS connectorId FROM t_diagramlinks').all()) {
+        if (!draftDiagramIds.has(Number(row.diagramId))) continue;
+        const nextConnector = connMap.get(Number(row.connectorId));
+        if (nextConnector !== undefined) {
+          db.prepare('UPDATE t_diagramlinks SET ConnectorID=? WHERE rowid=?').run(nextConnector, Number(row.row_id));
+          connectorsRemapped++;
+        }
+      }
+    }
+    db.exec('COMMIT');
+    return { objects: objectsRemapped, connectors: connectorsRemapped };
+  } catch (error) {
+    try { db.exec('ROLLBACK'); } catch { /* ignore */ }
+    throw error;
+  } finally {
+    try { db.close(); } catch { /* ignore */ }
+  }
+}
 function fullProjection(graph, qeaPath, opts) {
   const o = opts || {};
   const t0 = nowMs();
   let wiped = null;
+  let workingModel = null;
+  let remapContext = null;
   let db = null;
   try {
     db = openQea(qeaPath);
     ensureMetaTable(db);
-    db.exec('BEGIN IMMEDIATE');
-    wiped = wipeAllContent(db);
-    ensureRootPackage(db);
-    db.exec('COMMIT');
+    const classified = classifyQeaContent(db, graph);
+    const packageInfo = computePreservedPackages(db, classified);
+    workingModel = createDraftManifest(classified, packageInfo);
+    remapContext = {
+      canonicalObjects: classified.canonicalObjects,
+      canonicalConnectors: classified.canonicalConnectors,
+      draftObjectIds: classified.draftObjects.map((row) => Number(row.id)),
+      draftConnectorIds: classified.draftConnectors.map((row) => Number(row.id)),
+      draftDiagramIds: classified.draftDiagrams.map((row) => Number(row.id)),
+    };
+    if (!o.dryRun) {
+      db.exec('BEGIN IMMEDIATE');
+      wiped = deleteCanonicalForFullProjection(db, graph, classified, packageInfo);
+      ensureRootPackage(db);
+      db.exec('COMMIT');
+    }
   } finally {
     if (db) { try { db.close(); } catch { /* ignore */ } }
   }
   const sync = syncGraphToQea(graph, qeaPath, { dryRun: o.dryRun, allowDelete: false, typeMapping: o.typeMapping });
-  const verification = o.verify === false ? null : verifyQeaCanonical(graph, qeaPath);
-  return { ok: true, wiped, sync: sync.stats, verification, ms: { total: nowMs() - t0 } };
+  let remap = null;
+  if (!o.dryRun) {
+    remap = remapDraftReferencesAfterFull(qeaPath, remapContext);
+  }
+  const verification = (o.verify === false || o.dryRun) ? null : verifyQeaCanonical(graph, qeaPath);
+  return {
+    ok: true,
+    ...(o.dryRun ? { dryRun: true } : {}),
+    wiped,
+    workingModel,
+    ...(remap ? { remap } : {}),
+    sync: sync.stats,
+    verification,
+    ms: { total: nowMs() - t0 },
+  };
 }
 
 // ---------------------------------------------------------------------------

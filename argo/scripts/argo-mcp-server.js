@@ -526,14 +526,22 @@ function runQeaFullProjection(workspaceRoot, graphTargetPath) {
   const args = [script, '--mode', 'full', '--graph', graphTargetPath, '--qea', target.qeaPath, '--snapshot-dir', snapshotDir];
   const started = Date.now();
   try {
-    const res = spawnSync(process.execPath, args, { cwd: workspaceRoot, encoding: 'utf8', windowsHide: true, timeout: 120000 });
+    const res = spawnSync(process.execPath, args, { cwd: workspaceRoot, encoding: 'utf8', windowsHide: true, timeout: 120000, maxBuffer: 32 * 1024 * 1024 });
     const ok = res.status === 0;
+    let parsed = null;
+    try { parsed = JSON.parse(String(res.stdout || '').trim()); } catch { parsed = null; }
+    const result = parsed && typeof parsed === 'object' && parsed.result && typeof parsed.result === 'object' ? parsed.result : null;
+    const snapshot = parsed && typeof parsed.snapshot === 'string' && parsed.snapshot ? parsed.snapshot : null;
     return {
       status: ok ? 'ok' : 'failed',
       qea: target.qeaPath,
       source: target.source,
       ms: Date.now() - started,
       ...(ok ? {} : { error: String((res.stderr || '').slice(0, 600) || ('exit ' + res.status)) }),
+      ...(snapshot ? { snapshot } : {}),
+      ...(result && result.workingModel ? { workingModel: result.workingModel } : {}),
+      ...(result && result.remap ? { remap: result.remap } : {}),
+      ...(result && result.verification ? { verification: result.verification } : {}),
     };
   } catch (error) {
     return { status: 'failed', qea: target.qeaPath, source: target.source, ms: Date.now() - started, error: String(error && error.message ? error.message : error) };

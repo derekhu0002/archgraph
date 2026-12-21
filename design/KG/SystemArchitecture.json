@@ -6595,18 +6595,18 @@
       "parent": "1249",
       "testcases": [
         {
-          "acceptanceCriteria": "tests/ea-qea-sync.test.js",
-          "description": "GIVEN Node 模块支持 full 模式；WHEN 对隔离 .qea 副本执行 full（全量清除投影自有→全量写入）；THEN 旧投影自有对象被清除、图谱全部元素/关系/图重新写入且内容一致；再次 full 幂等；非投影/人类内容不被清除（如存在则保留）。纯 Node 可测。",
-          "Input": "tests/ea-qea-sync.test.js",
           "name": "AT-2791-05",
-          "type": "Acceptance Test"
+          "type": "Acceptance Test",
+          "description": "GIVEN 隔离 .qea 含旧 canonical 投影、陈旧 canonical 行与未提交 working-model 草稿；WHEN 执行 fullProjection；THEN 陈旧 canonical 行清除、canonical 内容按图谱重建且 export==graph，working-model 草稿（元素/属性/包）保留并在 workingModel manifest 中报告；再次 full 幂等且草稿仍在。纯 Node 可测。",
+          "Input": "tests/ea-qea-sync.test.js",
+          "acceptanceCriteria": "tests/ea-qea-sync.test.js"
         },
         {
-          "acceptanceCriteria": "tests/argo-qea-projection.test.js",
-          "description": "GIVEN 临时 workspace（含仓库根 *.qea + scripts/ea-qea-sync.js）执行 initializeWorkspace（argo init）；WHEN init 成功；THEN 目标 .qea 被全量清除并全量写入当前图谱（含 starter/既有内容），非仅增量；无 .qea/无脚本时 no-op 且 init 成功。",
-          "Input": "tests/argo-qea-projection.test.js",
           "name": "AT-2791-06",
-          "type": "Acceptance Test"
+          "type": "Acceptance Test",
+          "description": "GIVEN 临时 workspace（含仓库根 *.qea）已有 canonical 投影与含 working-model 草稿的包/元素；WHEN 执行 initializeWorkspace（argo init）；THEN canonical 按当前图谱全量重建、working-model 草稿保留，qeaFullProjection 报告 workingModel（preserved/none + counts）与写前快照路径 snapshot；无 .qea 目标时 no-op 且 init 成功。",
+          "Input": "tests/argo-qea-projection.test.js",
+          "acceptanceCriteria": "tests/argo-qea-projection.test.js"
         },
         {
           "acceptanceCriteria": "tests/argo-workspace-bootstrap.test.js",
@@ -6712,6 +6712,27 @@
           "description": "GIVEN canonical graph projected to an isolated .qea; WHEN syncGraphToQea projects members / adds a new member / runs with relayout; THEN new members get deterministic non-overlapping layered geometry by edge direction, existing geometry and connector routes are preserved by default, explicit relayout recomputes boxes and clears stale bend paths, and QEA draft layout mutations share the same engine.",
           "Input": "tests/qea-diagram-layout.test.js",
           "acceptanceCriteria": "tests/qea-diagram-layout.test.js"
+        },
+        {
+          "name": "AT-2791-23",
+          "type": "Acceptance Test",
+          "description": "GIVEN .qea 含 working-model 包、元素、关系、图（其中草稿连接器与草稿图成员引用 canonical 元素/关系）；WHEN fullProjection 重建 canonical；THEN 草稿全部保留，且其引用重映射到重建后的 canonical 行（对象/连接器 ID），再次 full 幂等且引用仍对齐。",
+          "Input": "tests/ea-qea-sync.test.js",
+          "acceptanceCriteria": "tests/ea-qea-sync.test.js"
+        },
+        {
+          "name": "AT-2791-24",
+          "type": "Acceptance Test",
+          "description": "GIVEN QEA 校验/定位失败或 ontology 类型不合法；WHEN 调用 qea_apply_mutations（含 JSON-RPC tools/call 包装）；THEN 返回/抛出保留真实 message，分类为 QEA_VALIDATION_ERROR/QEA_NOT_FOUND 且 action 不指向语义就绪或 argo-init；updateDiagram/removeDiagram 接受 diagramGuid 别名，缺失/冲突定位字段给出明确提示；真实语义就绪错误保留 state/channels。",
+          "Input": "tests/qea-semantic-mcp.test.js",
+          "acceptanceCriteria": "tests/qea-semantic-mcp.test.js"
+        },
+        {
+          "name": "AT-2791-25",
+          "type": "Acceptance Test",
+          "description": "GIVEN 纯 canonical 的模板 .qea（无任何草稿）；WHEN initializeWorkspace 执行全量投影；THEN 模板基线空包被清除、仅剩 canonical 元素（回归不劣化），且报告 workingModel.status=none 与快照路径。",
+          "Input": "tests/argo-qea-projection.test.js",
+          "acceptanceCriteria": "tests/argo-qea-projection.test.js"
         }
       ],
       "type": "Work Package"

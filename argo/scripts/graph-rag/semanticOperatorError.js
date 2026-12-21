@@ -1,6 +1,11 @@
 function semanticOperatorErrorPayload(error) {
+  const message = typeof error === 'string'
+    ? error
+    : (error && typeof error.message === 'string' ? error.message : String(error));
   return Object.freeze({
     category: typeof error.category === 'string' ? error.category : 'SEMANTIC_OPERATOR_ERROR',
+    message,
+    ...(typeof error.code === 'string' ? { code: error.code } : {}),
     state: typeof error.state === 'string' ? error.state : null,
     verified: error.verified === true,
     canonicalVersion: typeof error.canonicalVersion === 'string' ? error.canonicalVersion : null,

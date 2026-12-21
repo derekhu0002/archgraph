@@ -7,11 +7,11 @@ disable-model-invocation: true
 
 # ARGO INIT
 
-`argo-init` 是一个 **CLI 命令**（`argo-init [--workspace <dir>]`，默认当前目录），完成确定性初始化：工作区 bootstrap（缺 `SystemArchitecture.json` / EA 模型文件（`.qea`）自动生成）+ Neo4j 结构投影同步 + **.qea 全量投影（整库清空重建，逻辑同 Neo4j init）** + 语义生命周期初始化 + canonical 校验 + 本体定义/校验 + subdiagram_views 一致性。**默认输出简明摘要**（约十行：整体状态 + schema + 各阶段状态 + 本体/本体校验 + Neo4j 库名一致性与 `.qea` 目标解析核验 + 报告路径）；需要完整报告时用 **`argo-init --json`**（完整报告始终写入 `.argo/temp/argo-harness-init-report.json`，不因摘要而丢失）。**初始化已从 MCP 接口移除**（它慢、且只由人/技能手动触发，长耗时曾导致 MCP 客户端超时）；CLI 与原来的 MCP 接口**功能一致**（同一 `initializeWorkspaceReport`）。
+`argo-init` 是一个 **CLI 命令**（`argo-init [--workspace <dir>]`，默认当前目录），完成确定性初始化：工作区 bootstrap（缺 `SystemArchitecture.json` / EA 模型文件（`.qea`）自动生成）+ Neo4j 结构投影同步 + **.qea 全量投影（canonical 按图谱全量重建并保留未提交的 working-model 草稿，逻辑同 Neo4j init）** + 语义生命周期初始化 + canonical 校验 + 本体定义/校验 + subdiagram_views 一致性。**默认输出简明摘要**（约十行：整体状态 + schema + 各阶段状态 + 本体/本体校验 + Neo4j 库名一致性与 `.qea` 目标解析核验 + 报告路径）；需要完整报告时用 **`argo-init --json`**（完整报告始终写入 `.argo/temp/argo-harness-init-report.json`，不因摘要而丢失）。**初始化已从 MCP 接口移除**（它慢、且只由人/技能手动触发，长耗时曾导致 MCP 客户端超时）；CLI 与原来的 MCP 接口**功能一致**（同一 `initializeWorkspaceReport`）。
 
 - 工作区缺少 `design/KG/SystemArchitecture.json` 时自动从部署的 `defaults` 拷贝默认模板；缺 EA 模型文件（仓库根无 `.qea`/`.feap`/`.eap`）时以当前项目名拷贝默认 `.qea` 模板（不再补建遗留 `.feap`）。
 - 本机 Neo4j 连接可用，canonical 意图图完成至少一次 JSON -> Neo4j 初始同步并通过一致性校验；**投影到的 Neo4j 数据库名称必须与本仓库名称一致**（如仓库 archgraph → 库 archgraph），不一致须报告为告警/失败。
-- **.qea 投影**：init 对解析到的目标 `.qea` 执行整库清空后全量重建。目标解析遵循代码逻辑：**设置了 `ARGO_EA_QEA` 且指向存在的 `.qea` 时使用该路径（可以在仓库内，也可以在仓库外）；未设置时使用仓库根目录唯一的 `*.qea`**。只要符合该解析规则，仓库外目标同样合法——不得报告为异常、不得要求或尝试把它搬回仓库；报告实际目标路径、来源（`ARGO_EA_QEA` / `workspace-root`）与投影成功/失败及耗时。
+- **.qea 投影**：init 对解析到的目标 `.qea` 执行 canonical 全量重建：删除旧 canonical 投影行并按 canonical 图谱重建；**未提交的 working-model 草稿**（无 `schema_id` / `schema_view_id` 锚点的包、元素、关系、图）默认保留，且草稿中对 canonical 对象/连接器的引用会自动重映射到重建后的行。写前快照保存在 `.argo/temp/qea-backups/`；报告 `qeaFullProjection.workingModel`（status=`preserved`/`none` + counts）与 `qeaFullProjection.snapshot` 快照路径。目标解析遵循代码逻辑：**设置了 `ARGO_EA_QEA` 且指向存在的 `.qea` 时使用该路径（可以在仓库内，也可以在仓库外）；未设置时使用仓库根目录唯一的 `*.qea`**。只要符合该解析规则，仓库外目标同样合法——不得报告为异常、不得要求或尝试把它搬回仓库；报告实际目标路径、来源（`ARGO_EA_QEA` / `workspace-root`）与投影成功/失败及耗时。
 - 语义生命周期：双 gate 未开启时记录 skipped/disabled；开启时执行全量 embedding backfill 与 readiness 对齐。
 
 ## Rules
@@ -23,7 +23,7 @@ disable-model-invocation: true
   - ① **本体是否正常**（`ontology.status`；一句定义摘要：language + 元素/关系类型数 + 端点矩阵有无 + constraints + axioms；并列出缺失项 `ontology.missing` 的 structure/constraints/axioms）；
   - ② **本体校验引擎是否正常**（`ontologyValidation.status`：`passed`=正常 / `failed`=异常（附 `errors`）/ `disabled`=未启用）。
   **若任一不正常或未启用，必须在总结中显著说明**（否则用户无法感知）——不得只贴报告 JSON、不得省略。
-- **MUST** 核验并报告：① `.qea` 投影是否成功（`qeaFullProjection.status`），且投影目标 `qeaFullProjection.qea` 是否符合代码解析规则：设置了 `ARGO_EA_QEA` 且文件存在时使用该路径（**仓库内或仓库外都合法**，来源 `ARGO_EA_QEA`）；未设置时使用仓库根唯一 `*.qea`（来源 `workspace-root`）。投影失败、无目标（noop）、多义或 `ARGO_EA_QEA` 指向不存在的文件 → 报告为告警/失败，不得视为 init 成功。**目标位于仓库外不是异常——MUST NOT 因此报告问题或试图修改路径/搬回文件。**
+- **MUST** 核验并报告：① `.qea` 投影是否成功（`qeaFullProjection.status`），且投影目标 `qeaFullProjection.qea` 是否符合代码解析规则：设置了 `ARGO_EA_QEA` 且文件存在时使用该路径（**仓库内或仓库外都合法**，来源 `ARGO_EA_QEA`）；未设置时使用仓库根唯一 `*.qea`（来源 `workspace-root`）。投影失败、无目标（noop）、多义或 `ARGO_EA_QEA` 指向不存在的文件 → 报告为告警/失败，不得视为 init 成功。**目标位于仓库外不是异常——MUST NOT 因此报告问题或试图修改路径/搬回文件。** 同时报告 `workingModel` 草稿处置（preserved/none + counts）与 `snapshot` 快照路径（当存在时）。
 - **MUST** 核验并报告：Neo4j 投影目标数据库名（`neo4j.database`）是否**与本仓库名一致**（仓库 basename == 数据库名）；不一致 → 报告为告警/失败。
 - **MUST NOT** 因 schema 是自定义的而跳过 `.qea` 投影：投影对任何 schema 都执行；只有确实没有 `.qea` 目标时才允许 `noop`。
 - **MUST NOT** 读取、打印或复述 `.env` 中的 secret 值；排查时只允许报告 key 是否存在。
@@ -40,7 +40,7 @@ disable-model-invocation: true
 - `systemArchitecture`：canonical 校验（元素/关系/视图计数）
 - `subdiagramViews`：subdiagram_views 一致性检查/修复
 - `neo4j`：Neo4j 连通 + 结构投影初始同步 + 一致性校验（initialSync / verification）；**并核验投影目标数据库名 == 本仓库名**
-- `qeaFullProjection`：解析到的目标 `.qea` 整库清空重建 + 一致性（status / qea 目标路径 / source 来源 / ms）；**核验目标解析符合代码规则（ARGO_EA_QEA 指定路径优先，未设置用仓库根唯一 `*.qea`；仓库外目标合法）**
+- `qeaFullProjection`：解析到的目标 `.qea` 执行 canonical 全量重建 + working-model 草稿保留 + 一致性（status / qea 目标路径 / source 来源 / ms / workingModel 草稿处置 / snapshot 写前快照路径）；**核验目标解析符合代码规则（ARGO_EA_QEA 指定路径优先，未设置用仓库根唯一 `*.qea`；仓库外目标合法）**
 - `semanticLifecycle`：语义生命周期初始化（state / alignment / readiness；未开 gate 时 skipped/disabled）
 
 ### 2. Interpret The Report
@@ -83,7 +83,7 @@ disable-model-invocation: true
 - whether verification matched JSON and Neo4j
 - current counts summary when available
 - **neo4j 投影数据库名 == 本仓库名？**（是/否，给出名称）
-- **qea 投影目标是否符合代码解析规则？**（是/否，给出路径与来源 `source`）；投影耗时 ms
+- **qea 投影目标是否符合代码解析规则？**（是/否，给出路径与来源 `source`）；投影耗时 ms；working-model 草稿处置（`workingModel.status` + counts）与写前快照路径 `snapshot`（若存在）
 
 ### 3. Semantic Lifecycle Status
 - whether semantic lifecycle init ran, skipped, or failed

@@ -166,43 +166,134 @@ test('ea-qea-sync (AT-2791-02): concurrent open SQLite connection does not block
   }
 });
 
-test('ea-qea-sync (AT-2791-05): full wipes the WHOLE .qea then rebuilds canonical-only, export==canonical, idempotent', () => {
+test('ea-qea-sync (AT-2791-05): full rebuilds canonical content, clears stale canonical rows, preserves working-model drafts, export==canonical, idempotent', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ea-qea-full-'));
   try {
     const qea = tmpQea(dir);
     const graph = copyGraphTo(path.join(dir, 'graph.json'));
     lib.syncGraphToQea(graph, qea, { dryRun: false });
 
-    // plant rows anywhere (sync pkg "stale" + a human row outside it + template baseline remains)
+    // plant a STALE canonical row in the sync pkg + a working-model (untagged) human row in Package1
     const db = new DatabaseSync(qea);
     const syncId = db.prepare("SELECT Package_ID FROM t_package WHERE Name='ArchGraph Sync'").get().Package_ID;
     const humanPkg = db.prepare("SELECT Package_ID FROM t_package WHERE Name='Package1'").get().Package_ID;
-    db.prepare("INSERT INTO t_object (Object_Type,Name,Alias,ea_guid,Package_ID,ParentID) VALUES ('Class','Stale','stale_x','{stale-xxxx-0000}',?,0)").run(Number(syncId));
+    db.prepare("INSERT INTO t_object (Object_Type,Name,Alias,ea_guid,Package_ID,ParentID) VALUES ('Class','Stale Canonical','stale_x',?,?,0)").run(lib.deterministicGuid('el:stale_x'), Number(syncId));
+    db.prepare("INSERT INTO t_objectproperties (Object_ID, Property, Value) VALUES ((SELECT Object_ID FROM t_object WHERE Alias='stale_x'),'schema_id','stale_x')").run();
     db.prepare("INSERT INTO t_object (Object_Type,Name,Alias,ea_guid,Package_ID,ParentID) VALUES ('Class','HumanKeep','human_keep','{human-0000-9999}',?,0)").run(Number(humanPkg));
     db.prepare("INSERT INTO t_objectproperties (Object_ID, Property, Value) VALUES ((SELECT Object_ID FROM t_object WHERE Alias='human_keep'),'note','keepme')").run();
     db.close();
 
     const full = lib.fullProjection(graph, qea, { dryRun: false });
-    assert.ok(full.wiped && full.wiped.t_object > 0, 'full wipes existing rows');
+    assert.ok(full.wiped && full.wiped.t_object > 0, 'full rebuilds canonical rows');
+    assert.equal(full.workingModel && full.workingModel.status, 'preserved', 'working-model drafts are reported as preserved');
+    assert.equal(full.workingModel.counts.elements, 1, 'one working-model element preserved');
+    assert.equal(full.workingModel.counts.packages, 1, 'its package preserved');
     assert.ok(full.verification && full.verification.consistent === true, 'full projection export must equal canonical: ' + JSON.stringify(full.verification));
 
     const db2 = new DatabaseSync(qea);
-    assert.equal(db2.prepare('SELECT COUNT(*) AS c FROM t_object').get().c, graph.elements.length, 'target .qea holds ONLY canonical elements after full');
-    assert.equal(!!db2.prepare("SELECT 1 FROM t_object WHERE Alias='stale_x'").get(), false, 'stale row gone');
-    assert.equal(!!db2.prepare("SELECT 1 FROM t_object WHERE Alias='human_keep'").get(), false, 'human row cleared by whole-file full (EA is a projection)');
-    assert.equal(db2.prepare('SELECT COUNT(*) AS c FROM t_objectproperties').get().c, graph.elements.length * 2, 'only canonical anchor tags remain');
+    assert.equal(!!db2.prepare("SELECT 1 FROM t_object WHERE Alias='stale_x'").get(), false, 'stale canonical row gone');
+    assert.ok(db2.prepare("SELECT 1 FROM t_object WHERE Alias='human_keep'").get(), 'working-model human row preserved');
+    assert.equal(db2.prepare("SELECT Value FROM t_objectproperties WHERE Object_ID=(SELECT Object_ID FROM t_object WHERE Alias='human_keep') AND Property='note'").get().Value, 'keepme', 'working-model properties preserved');
+    assert.ok(db2.prepare('SELECT 1 FROM t_package WHERE Name=?').get('Package1'), 'draft package preserved');
+    assert.equal(db2.prepare("SELECT COUNT(*) AS c FROM t_object WHERE Object_Type <> 'Package'").get().c, graph.elements.length + 1, 'target .qea holds canonical elements plus preserved draft');
+    assert.equal(db2.prepare('SELECT COUNT(*) AS c FROM t_objectproperties').get().c, graph.elements.length * 2 + 1, 'canonical anchor tags + preserved draft property');
     db2.close();
 
     const exp = lib.exportQeaToGraph(qea);
     const rep = compareRoundtrip(graph, exp, {});
     assert.ok(rep.equal, `post-full export mismatch: missing=${rep.missingInExport.length} extra=${rep.extraInExport.length}`);
 
-    // idempotent second full
+    // idempotent second full: canonical rebuilt again, working-model draft still intact
     const full2 = lib.fullProjection(graph, qea, { dryRun: false });
     assert.equal(full2.sync.added.elements, graph.elements.length);
+    assert.equal(full2.workingModel && full2.workingModel.status, 'preserved');
     const db3 = new DatabaseSync(qea);
-    assert.equal(db3.prepare('SELECT COUNT(*) AS c FROM t_object').get().c, graph.elements.length, 'no duplicates after 2nd full');
-    assert.equal(!!db3.prepare("SELECT 1 FROM t_object WHERE Alias='human_keep'").get(), false, 'human row still absent after 2nd full');
+    assert.equal(db3.prepare("SELECT COUNT(*) AS c FROM t_object WHERE Object_Type <> 'Package'").get().c, graph.elements.length + 1, 'no duplicates after 2nd full');
+    assert.ok(db3.prepare("SELECT 1 FROM t_object WHERE Alias='human_keep'").get(), 'working-model row still present after 2nd full');
+    assert.equal(!!db3.prepare("SELECT 1 FROM t_object WHERE Alias='stale_x'").get(), false, 'stale canonical row stays gone');
+    db3.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('ea-qea-sync (AT-2791-23): full projection preserves working-model packages/elements/relationships/diagrams and remaps their references to rebuilt canonical objects', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ea-qea-full-drafts-'));
+  try {
+    const qea = tmpQea(dir);
+    const graph = {
+      name: 'draft-preserve-fixture', description: '',
+      elements: [
+        { id: 'c1', name: 'Canonical One', type: 'Business Object', description: 'c1' },
+        { id: 'c2', name: 'Canonical Two', type: 'Business Object', description: 'c2' },
+      ],
+      relationships: [
+        { id: 'cr1', name: 'Canonical Rel', type: 'Association', source_id: 'c1', target_id: 'c2', description: 'cr1' },
+      ],
+      views: [
+        { view_id: 'v1', view_name: 'Canonical View', description: '', parent_element_name: '', included_elements: ['c1', 'c2'], included_relationships: ['cr1'] },
+      ],
+    };
+    lib.syncGraphToQea(graph, qea, { dryRun: false });
+
+    const db = new DatabaseSync(qea);
+    const rootId = Number(db.prepare('SELECT Package_ID FROM t_package WHERE Parent_ID=0 ORDER BY Package_ID LIMIT 1').get().Package_ID);
+    db.prepare("INSERT INTO t_package (Name, Parent_ID, ea_guid) VALUES ('draft package', ?, '{draft-pkg-0001}')").run(rootId);
+    const draftPkgId = Number(db.prepare("SELECT Package_ID FROM t_package WHERE ea_guid='{draft-pkg-0001}'").get().Package_ID);
+    db.prepare("INSERT INTO t_object (Object_Type,Name,Alias,ea_guid,Package_ID,ParentID) VALUES ('Class','Draft A','','{draft-a-0001}',?,0)").run(draftPkgId);
+    db.prepare("INSERT INTO t_object (Object_Type,Name,Alias,ea_guid,Package_ID,ParentID) VALUES ('Class','Draft B','','{draft-b-0001}',?,0)").run(draftPkgId);
+    const draftAId = Number(db.prepare("SELECT Object_ID FROM t_object WHERE ea_guid='{draft-a-0001}'").get().Object_ID);
+    const draftBId = Number(db.prepare("SELECT Object_ID FROM t_object WHERE ea_guid='{draft-b-0001}'").get().Object_ID);
+    const oldC1 = Number(db.prepare("SELECT Object_ID FROM t_object WHERE Alias='c1'").get().Object_ID);
+    const oldCr1 = Number(db.prepare("SELECT ElementID FROM t_connectortag WHERE Property='schema_id' AND VALUE='cr1'").get().ElementID);
+    db.prepare("INSERT INTO t_connector (Name,Direction,Notes,Connector_Type,Stereotype,Start_Object_ID,End_Object_ID,SourceIsAggregate,DestIsAggregate,ea_guid) VALUES ('Draft mixed link','Source -> Destination','','Association','Association',?,?,0,0,'{draft-rel-0001}')").run(draftAId, oldC1);
+    const draftRelId = Number(db.prepare("SELECT Connector_ID FROM t_connector WHERE ea_guid='{draft-rel-0001}'").get().Connector_ID);
+    db.prepare("INSERT INTO t_diagram (Package_ID, Diagram_Type, Name, Notes, ea_guid) VALUES (?, 'Logical', 'Draft View', '', '{draft-diag-0001}')").run(draftPkgId);
+    const draftDiagId = Number(db.prepare("SELECT Diagram_ID FROM t_diagram WHERE ea_guid='{draft-diag-0001}'").get().Diagram_ID);
+    db.prepare('INSERT INTO t_diagramobjects (Diagram_ID, Object_ID, RectLeft, RectTop, RectRight, RectBottom, Sequence) VALUES (?,?,?,?,?,?,?)').run(draftDiagId, draftAId, 10, 10, 110, 60, 1);
+    db.prepare('INSERT INTO t_diagramobjects (Diagram_ID, Object_ID, RectLeft, RectTop, RectRight, RectBottom, Sequence) VALUES (?,?,?,?,?,?,?)').run(draftDiagId, oldC1, 200, 10, 320, 70, 2);
+    db.prepare('INSERT INTO t_diagramlinks (DiagramID, ConnectorID, Geometry, Style) VALUES (?,?,?,?)').run(draftDiagId, draftRelId, '', '');
+    db.prepare('INSERT INTO t_diagramlinks (DiagramID, ConnectorID, Geometry, Style) VALUES (?,?,?,?)').run(draftDiagId, oldCr1, '', '');
+    db.close();
+
+    const full = lib.fullProjection(graph, qea, { dryRun: false });
+    assert.equal(full.workingModel && full.workingModel.status, 'preserved');
+    assert.deepEqual(full.workingModel.counts, { elements: 2, relationships: 1, diagrams: 1, packages: 1 });
+    assert.ok(full.verification && full.verification.consistent === true, 'canonical export still equals graph: ' + JSON.stringify(full.verification));
+    assert.ok(full.remap && full.remap.objects >= 2 && full.remap.connectors >= 1, 'canonical references remapped: ' + JSON.stringify(full.remap));
+
+    const db2 = new DatabaseSync(qea);
+    const draftPkg = db2.prepare("SELECT Package_ID FROM t_package WHERE ea_guid='{draft-pkg-0001}'").get();
+    assert.ok(draftPkg, 'draft package preserved');
+    assert.equal(db2.prepare("SELECT COUNT(*) AS c FROM t_object WHERE Package_ID=?").get(Number(draftPkg.Package_ID)).c, 2, 'both draft elements preserved in their package');
+    assert.ok(db2.prepare("SELECT 1 FROM t_diagram WHERE ea_guid='{draft-diag-0001}'").get(), 'draft diagram preserved');
+    const newC1 = Number(db2.prepare("SELECT Object_ID FROM t_object WHERE Alias='c1'").get().Object_ID);
+    const newCr1 = Number(db2.prepare("SELECT ElementID FROM t_connectortag WHERE Property='schema_id' AND VALUE='cr1'").get().ElementID);
+    const draftRel = db2.prepare("SELECT Connector_ID, Start_Object_ID, End_Object_ID FROM t_connector WHERE ea_guid='{draft-rel-0001}'").get();
+    assert.equal(Number(draftRel.Connector_ID), draftRelId, 'draft connector identity preserved');
+    assert.equal(Number(draftRel.Start_Object_ID), draftAId, 'draft-to-draft endpoint preserved');
+    assert.equal(Number(draftRel.End_Object_ID), newC1, 'draft connector endpoint remapped to rebuilt canonical element');
+    const draftDiag = db2.prepare("SELECT Diagram_ID FROM t_diagram WHERE ea_guid='{draft-diag-0001}'").get();
+    const placements = db2.prepare('SELECT Object_ID, RectLeft, RectTop FROM t_diagramobjects WHERE Diagram_ID=? ORDER BY Sequence').all(Number(draftDiag.Diagram_ID));
+    assert.equal(placements.length, 2, 'draft diagram placements preserved');
+    assert.ok(placements.some((row) => Number(row.Object_ID) === draftAId), 'draft element placement preserved');
+    const canonicalPlacement = placements.find((row) => Number(row.Object_ID) === newC1);
+    assert.ok(canonicalPlacement, 'canonical element placement remapped to rebuilt canonical object id');
+    assert.equal(Number(canonicalPlacement.RectLeft), 200, 'placement geometry preserved through remap');
+    const links = db2.prepare('SELECT ConnectorID FROM t_diagramlinks WHERE DiagramID=? ORDER BY ConnectorID').all(Number(draftDiag.Diagram_ID)).map((row) => Number(row.ConnectorID));
+    assert.ok(links.includes(draftRelId), 'draft relationship link preserved');
+    assert.ok(links.includes(newCr1), 'canonical relationship link remapped to rebuilt canonical connector');
+    assert.equal(!!db2.prepare("SELECT 1 FROM t_connector WHERE Connector_ID=?").get(oldCr1), false, 'old canonical connector id no longer exists');
+    db2.close();
+
+    const full2 = lib.fullProjection(graph, qea, { dryRun: false });
+    assert.equal(full2.workingModel && full2.workingModel.status, 'preserved');
+    assert.ok(full2.verification && full2.verification.consistent === true);
+    const db3 = new DatabaseSync(qea);
+    const againC1 = Number(db3.prepare("SELECT Object_ID FROM t_object WHERE Alias='c1'").get().Object_ID);
+    const againRel = db3.prepare("SELECT End_Object_ID FROM t_connector WHERE ea_guid='{draft-rel-0001}'").get();
+    assert.equal(Number(againRel.End_Object_ID), againC1, 'second full keeps draft references aligned with current canonical rows');
+    assert.equal(db3.prepare("SELECT COUNT(*) AS c FROM t_object WHERE ea_guid='{draft-a-0001}'").get().c, 1, 'draft element not duplicated');
     db3.close();
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

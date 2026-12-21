@@ -10,7 +10,8 @@ const { DatabaseSync } = require('node:sqlite');
 const ROOT = path.resolve(__dirname, '..');
 const TEMPLATE = path.join(ROOT, 'argo', 'defaults', 'EA-model-template.qea');
 const qea = require(path.join(ROOT, 'argo', 'scripts', 'qea-semantic-mcp.js'));
-const { TOOLS, callTool } = require(path.join(ROOT, 'argo', 'scripts', 'systemarchitecture-mcp-server.js'));
+const { TOOLS, callTool, handleRequest } = require(path.join(ROOT, 'argo', 'scripts', 'systemarchitecture-mcp-server.js'));
+const { semanticOperatorErrorPayload } = require(path.join(ROOT, 'argo', 'scripts', 'graph-rag', 'semanticOperatorError.js'));
 
 test('AT-2791-21: semantic QEA MCP reads and writes by EA GUID without exposing SQL', async () => {
   // GIVEN an isolated QEA model and the public semantic MCP tools
@@ -231,6 +232,96 @@ test('AT-2791-21: diagram membership mutations place/remove existing elements an
     assert.equal(afterElementRemove.diagram.relationships.length, 0);
     assert.equal((await callTool('qea_read_model', { workspaceRoot: dir, kind: 'element', guid: guidA })).element.name, 'Existing Member A', 'detaching an element from a diagram must keep the model element');
     assert.deepEqual(counts(), before, 'detaching membership must leave model elements/relationships intact');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('AT-2791-24: QEA errors keep the real message and category; updateDiagram/removeDiagram accept diagramGuid as an alias', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qea-error-surface-'));
+  const file = path.join(dir, 'isolated.qea');
+  fs.copyFileSync(TEMPLATE, file);
+  try {
+    const dbPkg = new DatabaseSync(file);
+    const pkg = dbPkg.prepare('SELECT ea_guid FROM t_package WHERE Parent_ID=0 ORDER BY Package_ID LIMIT 1').get();
+    dbPkg.close();
+    const created = await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addDiagram', packageGuid: pkg.ea_guid, diagram: { name: 'Original draft view' } }],
+    });
+    const diagramGuid = created.results[0].diagram.ea_guid;
+
+    // Issue 3: updateDiagram/removeDiagram accept diagramGuid as an alias for guid
+    const updated = await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'updateDiagram', diagramGuid, acknowledgeLoss: true, patch: { name: 'Renamed via diagramGuid' } }],
+    });
+    assert.equal(updated.results[0].diagram.name, 'Renamed via diagramGuid');
+    const read = await callTool('qea_read_model', { workspaceRoot: dir, kind: 'diagram', guid: diagramGuid });
+    assert.equal(read.diagram.name, 'Renamed via diagramGuid');
+
+    // conflicting locators / missing locator produce explicit messages, not an undefined lookup
+    await assert.rejects(
+      () => callTool('qea_apply_mutations', { workspaceRoot: dir, mutations: [{ type: 'updateDiagram', guid: diagramGuid, diagramGuid: '{different-guid}', patch: { name: 'bad' } }] }),
+      /guid and diagramGuid disagree/,
+    );
+    await assert.rejects(
+      () => callTool('qea_apply_mutations', { workspaceRoot: dir, mutations: [{ type: 'updateDiagram', patch: { name: 'bad' } }] }),
+      /updateDiagram requires guid \(diagram EA GUID; diagramGuid accepted as alias\)/,
+    );
+    await assert.rejects(
+      () => callTool('qea_apply_mutations', { workspaceRoot: dir, mutations: [{ type: 'updateDiagram', diagramGuid: '{missing-diagram-guid}', patch: { name: 'bad' } }] }),
+      /diagram not found for EA GUID: \{missing-diagram-guid\}/,
+    );
+
+    // Issue 2: a plain validation error keeps its message and gets a non-readiness category/action
+    const missingDiagram = await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'updateDiagram', diagramGuid: '{missing-diagram-guid}', patch: { name: 'x' } }],
+    }).catch((error) => error);
+    assert.match(missingDiagram.message, /diagram not found for EA GUID/);
+    assert.equal(missingDiagram.category, 'QEA_NOT_FOUND');
+    assert.doesNotMatch(String(missingDiagram.action), /readiness|argo-init/i);
+
+    const invalidType = await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addElement', packageGuid: pkg.ea_guid, element: { name: 'Bad type', type: 'NotARealType' } }],
+    }).catch((error) => error);
+    assert.match(invalidType.message, /type NotARealType is not declared by the workspace ontology bundle/);
+    assert.equal(invalidType.category, 'QEA_VALIDATION_ERROR');
+    assert.equal(invalidType.action, 'Fix the mutation payload and retry');
+    assert.doesNotMatch(String(invalidType.action), /readiness|argo-init/i);
+
+    // JSON-RPC tools/call wraps thrown errors via semanticOperatorErrorResult: the payload must carry the message
+    const rpc = await handleRequest({
+      jsonrpc: '2.0', id: 7, method: 'tools/call',
+      params: { name: 'qea_apply_mutations', arguments: { workspaceRoot: dir, mutations: [{ type: 'updateDiagram', patch: { name: 'missing locator' } }] } },
+    });
+    const payload = JSON.parse(rpc.result.content[0].text);
+    assert.equal(payload.status, 'failed');
+    assert.match(payload.error.message, /updateDiagram requires guid/);
+    assert.equal(payload.error.category, 'QEA_VALIDATION_ERROR');
+    assert.doesNotMatch(String(payload.error.action), /readiness|argo-init/i);
+
+    // direct payload guard: ordinary Error messages are never dropped; classified errors keep their action
+    const plain = semanticOperatorErrorPayload(new Error('plain cause'));
+    assert.equal(plain.message, 'plain cause');
+    const classified = semanticOperatorErrorPayload(Object.assign(new Error('validation cause'), { category: 'QEA_VALIDATION_ERROR', action: 'Fix the mutation payload and retry' }));
+    assert.equal(classified.message, 'validation cause');
+    assert.equal(classified.category, 'QEA_VALIDATION_ERROR');
+    assert.equal(classified.action, 'Fix the mutation payload and retry');
+
+    // genuine readiness errors keep their state/channels shape (regression)
+    const readiness = semanticOperatorErrorPayload({ category: 'SEMANTIC_NOT_READY', state: 'NOT_READY', missingChannels: ['vector'], completedChannels: [] });
+    assert.equal(readiness.state, 'NOT_READY');
+    assert.deepEqual(readiness.missingChannels, ['vector']);
+
+    // removeDiagram also accepts diagramGuid
+    const removed = await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'removeDiagram', diagramGuid, acknowledgeLoss: true }],
+    });
+    assert.equal(removed.results[0].deleted.name, 'Renamed via diagramGuid');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

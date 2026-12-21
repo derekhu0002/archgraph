@@ -470,7 +470,7 @@ const TOOLS = [
   },
   {
     name: 'qea_apply_mutations',
-    description: 'When the human asks you to record, revise, or clean up a design draft or working model in the workspace EA model (elements, relationships, or diagrams/views in the saved .qea model) - e.g. while discussing or reviewing a design draft - call this tool; prefer dryRun:true to preview first. Supports add/update/remove for elements and relationships plus add/update/remove for diagrams (EA views). Use addExistingElementToDiagram / addExistingRelationshipToDiagram to place existing model objects (including canonical-projection objects) onto a diagram without copying them; removeExistingElementFromDiagram / removeExistingRelationshipFromDiagram detach that diagram membership only (the model objects remain; removal requires acknowledgeLoss). Element deletion refuses while relationships remain. Every removal requires acknowledgeLoss and returns a semantic snapshot. Layout: updateDiagram patches metadata only; geometry is set explicitly with setDiagramLayout (element boxes and connector route points/path/geometry) and arranged automatically with layoutDiagram (mode relayout recomputes a deterministic layered layout from relationship direction; mode placeMissing only places members without geometry; relayout clears stale connector bend paths). Added elements/relationships without geometry are auto-placed into a free deterministic slot instead of stacking at the origin. Layout goal: human-readable diagrams - keep each view scoped, decompose with composition/aggregation hierarchy and multiple layered views rather than cramming elements; check layoutHealth in the response/read. Canonical-projection objects and diagrams are read-only and must be changed through ARGO canonical graph mutations. Writes are transactional; dryRun previews then rolls back. The caller never supplies SQL.',
+    description: 'When the human asks you to record, revise, or clean up a design draft or working model in the workspace EA model (elements, relationships, or diagrams/views in the saved .qea model) - e.g. while discussing or reviewing a design draft - call this tool; prefer dryRun:true to preview first. Supports add/update/remove for elements and relationships plus add/update/remove for diagrams (EA views). Locator fields: updateElement/updateRelationship/removeElement/removeRelationship target the element/relationship via guid; updateDiagram/removeDiagram target the diagram via guid or diagramGuid (aliases); addExistingElementToDiagram/addExistingRelationshipToDiagram/removeExistingElementFromDiagram/removeExistingRelationshipFromDiagram/setDiagramLayout/layoutDiagram require diagramGuid for the diagram plus guid for the element/relationship where applicable. Use addExistingElementToDiagram / addExistingRelationshipToDiagram to place existing model objects (including canonical-projection objects) onto a diagram without copying them; removeExistingElementFromDiagram / removeExistingRelationshipFromDiagram detach that diagram membership only (the model objects remain; removal requires acknowledgeLoss). Element deletion refuses while relationships remain. Every removal requires acknowledgeLoss and returns a semantic snapshot. Layout: updateDiagram patches metadata only; geometry is set explicitly with setDiagramLayout (element boxes and connector route points/path/geometry) and arranged automatically with layoutDiagram (mode relayout recomputes a deterministic layered layout from relationship direction; mode placeMissing only places members without geometry; relayout clears stale connector bend paths). Added elements/relationships without geometry are auto-placed into a free deterministic slot instead of stacking at the origin. Layout goal: human-readable diagrams - keep each view scoped, decompose with composition/aggregation hierarchy and multiple layered views rather than cramming elements; check layoutHealth in the response/read. Canonical-projection objects and diagrams are read-only and must be changed through ARGO canonical graph mutations. Writes are transactional; dryRun previews then rolls back. The caller never supplies SQL.',
     inputSchema: {
       type: 'object', required: ['mutations'],
       properties: {
@@ -3530,7 +3530,12 @@ async function callTool(name, args = {}, dependencies = undefined) {
       try { candidates.push(...fs.readdirSync(root).filter(file => file.toLowerCase().endsWith('.qea')).map(file => path.join(root,file))); } catch {}
     }
     const existing = [...new Set(candidates)].filter(file => fs.existsSync(file));
-    if (existing.length !== 1) throw new Error(existing.length ? `multiple QEA models found (${existing.map(path.basename).join(', ')}); set ARGO_EA_QEA` : 'no QEA model found (set ARGO_EA_QEA or place one .qea at the workspace root)');
+    if (existing.length !== 1) {
+      const error = new Error(existing.length ? `multiple QEA models found (${existing.map(path.basename).join(', ')}); set ARGO_EA_QEA` : 'no QEA model found (set ARGO_EA_QEA or place one .qea at the workspace root)');
+      error.category = 'QEA_TARGET_ERROR';
+      error.action = 'Set ARGO_EA_QEA or place exactly one .qea at the workspace root';
+      throw error;
+    }
     const semanticQea = require('./qea-semantic-mcp.js');
     const resolved=loadSchemaBundleAndOntology(root);
     const mdgTools=require('./ea-mdg.js');
@@ -3598,8 +3603,13 @@ async function callTool(name, args = {}, dependencies = undefined) {
       for(const mutation of (args.mutations||[])){
         const type=mutation.type==='addElement' ? mutation.element?.type : mutation.type==='addRelationship' ? mutation.relationship?.type : null;
         const allowed=mutation.type==='addElement' ? enums.elementTypes : mutation.type==='addRelationship' ? enums.relationshipTypes : null;
-        if(type && Array.isArray(allowed) && allowed.length && !allowed.includes(type))
-          throw new Error(`type ${type} is not declared by the workspace ontology bundle`);
+        if(type && Array.isArray(allowed) && allowed.length && !allowed.includes(type)) {
+          const error = new Error(`type ${type} is not declared by the workspace ontology bundle`);
+          error.category = 'QEA_VALIDATION_ERROR';
+          error.action = 'Fix the mutation payload and retry';
+          error.field = mutation.type === 'addElement' ? 'element.type' : 'relationship.type';
+          throw error;
+        }
       }
     }
     let readArgs = args;

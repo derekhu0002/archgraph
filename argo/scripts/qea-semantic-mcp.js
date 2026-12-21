@@ -48,6 +48,35 @@ function diagramByGuid(db, value) {
   if (!row) throw new Error('diagram not found for EA GUID: ' + value);
   return row;
 }
+function classifyQeaError(error) {
+  if (!error || typeof error !== 'object') return error;
+  if (typeof error.category === 'string' && error.category !== '') return error;
+  const message = typeof error.message === 'string' ? error.message : String(error);
+  let category = 'QEA_VALIDATION_ERROR';
+  let action = 'Fix the mutation payload and retry';
+  if (/not found/i.test(message)) { category = 'QEA_NOT_FOUND'; action = 'Check the EA GUID and retry'; }
+  else if (/canonical-owned/i.test(message)) { category = 'QEA_READ_ONLY_TARGET'; action = 'Edit the canonical graph instead of the .qea projection'; }
+  else if (/multiple .* (found|match)|is required/i.test(message)) { category = 'QEA_VALIDATION_ERROR'; action = 'Provide the required locator and retry'; }
+  try { error.category = category; error.action = action; } catch { /* frozen error: leave as-is */ }
+  return error;
+}
+function wrapQeaErrors(fn) {
+  return function qeaErrorClassified(...args) {
+    try { return fn(...args); } catch (error) { throw classifyQeaError(error); }
+  };
+}
+function requireDiagramTarget(db, mutation, mutationType) {
+  const guidValue = text(mutation.guid).trim();
+  const diagramGuid = text(mutation.diagramGuid).trim();
+  if (guidValue && diagramGuid && guidValue !== diagramGuid) {
+    throw new Error(mutationType + ': guid and diagramGuid disagree; provide the diagram EA GUID once');
+  }
+  const target = guidValue || diagramGuid;
+  if (!target) {
+    throw new Error(mutationType + ' requires guid (diagram EA GUID; diagramGuid accepted as alias)');
+  }
+  return diagramByGuid(db, target);
+}
 function objectTags(db, objectId) {
   return db.prepare('SELECT Property AS name, Value AS value, Notes AS description FROM t_objectproperties WHERE Object_ID=? ORDER BY PropertyID').all(objectId);
 }
@@ -788,7 +817,7 @@ function addDiagram(db, mutation) {
   return {diagram:{ea_guid:id,name:text(d.name),type:text(d.type)||'Logical',description:text(d.description),packageGuid:pkg.ea_guid,provenance:'qea-working-model',elements:[],relationships:[]}};
 }
 function updateDiagram(db, mutation) {
-  const row=diagramByGuid(db,mutation.guid);
+  const row=requireDiagramTarget(db,mutation,'updateDiagram');
   ensureDraftDiagram(db, row);
   const allowed={name:'Name',description:'Notes',type:'Diagram_Type'};const set=[],args=[];
   for(const [key,column] of Object.entries(allowed)) if(Object.hasOwn(mutation.patch||{},key)){
@@ -797,10 +826,10 @@ function updateDiagram(db, mutation) {
   }
   if(!set.length) throw new Error('updateDiagram patch must include name, description, or type');
   db.prepare('UPDATE t_diagram SET '+set.join(',')+' WHERE Diagram_ID=?').run(...args,row.Diagram_ID);
-  return {diagram:diagramSemantic(db,diagramByGuid(db,mutation.guid),mutation.typeMapping)};
+  return {diagram:diagramSemantic(db,diagramByGuid(db,row.ea_guid),mutation.typeMapping)};
 }
 function removeDiagram(db, mutation) {
-  const row=diagramByGuid(db,mutation.guid);
+  const row=requireDiagramTarget(db,mutation,'removeDiagram');
   ensureDraftDiagram(db, row);
   assertDeleteAcknowledged(mutation,'diagram');
   const deleted=diagramSemantic(db,row,mutation.typeMapping);
@@ -1020,4 +1049,13 @@ function applyMutations(file, mutations, options = {}) {
   return { ...payload, draftRevision: revision };
 }
 
-module.exports={readModel,applyMutations,readLayout,applyLayout,findModel,readChanges,canonicalType};
+module.exports={
+  readModel:wrapQeaErrors(readModel),
+  applyMutations:wrapQeaErrors(applyMutations),
+  readLayout:wrapQeaErrors(readLayout),
+  applyLayout:wrapQeaErrors(applyLayout),
+  findModel:wrapQeaErrors(findModel),
+  readChanges:wrapQeaErrors(readChanges),
+  canonicalType,
+  classifyQeaError,
+};

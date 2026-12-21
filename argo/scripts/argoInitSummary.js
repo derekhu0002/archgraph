@@ -111,7 +111,17 @@ function renderInitSummary(report) {
     // Target validity follows the resolver rule (ARGO_EA_QEA existing path, inside
     // or outside the repo; otherwise the sole root *.qea) — never a repo-match judgment.
     const source = qea.source ? `   source=${qea.source}` : '';
-    lines.push(`qea: ${sectionStatus(qea)}   target=${qea.qea || qea.reason || 'n/a'}${source}${present(qea.ms) ? `   ${qea.ms} ms` : ''}`);
+    const wm = qea.workingModel && typeof qea.workingModel === 'object' ? qea.workingModel : null;
+    let working = '';
+    if (wm) {
+      const counts = wm.counts || {};
+      const status = wm.status || 'unknown';
+      working = `   workingModel=${status}` + (status === 'preserved'
+        ? `(elements=${counts.elements || 0}, relationships=${counts.relationships || 0}, diagrams=${counts.diagrams || 0}, packages=${counts.packages || 0})`
+        : '');
+    }
+    const snapshot = qea.snapshot ? `   snapshot=${qea.snapshot}` : '';
+    lines.push(`qea: ${sectionStatus(qea)}   target=${qea.qea || qea.reason || 'n/a'}${source}${present(qea.ms) ? `   ${qea.ms} ms` : ''}${working}${snapshot}`);
   } else {
     lines.push('qea: n/a');
   }
