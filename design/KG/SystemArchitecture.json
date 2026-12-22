@@ -4659,7 +4659,7 @@
       "name": "项目总管工作记忆摘要",
       "type": "Business Object",
       "parent": "project-overseer-001",
-      "description": "项目总管工作记忆摘要（会话 · 2026-12-18 · QEA draft 快接口 + archgraph-argo@0.30.12 发布部署完成，待重启）\n\n【本会话】1) 场景化优化 QEA draft MCP 接口（S0–S6 验收，tests/qea-draft-fast-interface.test.js）：新增 qea_find / qea_read_layout / qea_apply_layout / qea_read_changes；qea_read_model 拆分语义与布局（diagram 语义读无 geometry/layout/layoutHealth；package 默认紧凑索引，detail:full 回退）；QEA 结果紧凑 JSON；每响应 draftRevision。2) 提交 85ac486（功能）+ c0f910c（release 0.30.11→0.30.12）；npm test 923/923 pass；Docker e2e acceptance 10/10 passed、tools 24/24（双 schema + 真实 Neo4j/embedding）。3) 发布并部署：npm publish archgraph-argo@0.30.12（shasum 5bad5d84…，registry 第 35 轮可见）→ npm i -g → argo-deploy -SkipEnv 22/22；~/.argo/scripts 变更脚本 SHA256 与仓库一致；Cursor hooks 已注册。\n\n【待办】等待人类伙伴重启宿主加载新常驻 MCP；重启后由人类伙伴通过真实业务正式验证 QEA draft 快接口（find / 语义读 / 布局读 / 布局写 / 增量 delta；目标秒级快且准，不夹杂无关调用），届时通知项目总管；验证计划详见 overseer-validation-qea-fast-001。",
+      "description": "项目总管工作记忆摘要（会话 · 2026-12-22 · 元素挂载 issue/task 子表需求分析，方案暂停落地）\n\n【本会话】1) 分析需求：在 Canonical KG 元素下挂载 issue/task（遗留问题跟踪），比对 testcases 现状（schema 定义、MCP 写合并/无损门禁、QEA 投影 testcases→t_objecttests）；核对 archgraph.qea：EA 有元素级子表 t_objecttests / t_objectproblems（ProblemType 词表）/ t_objectrisks 等，t_tasks/t_issues 为项目级表（无 Object_ID），element 级无 t_objecttasks。2) 需求经人类伙伴纠正：要 test case 类型——不是独立元素，而是元素挂载的多张子表/词表（任务、缺陷、问题修改等）。3) 给出方案：canonical 可扩展元素子表词表 + MCP 按元素/元素列表读写 + QEA 投影到 EA 元素级子表（如 t_objectproblems + ProblemType），覆盖幂等/清理/全量投影/roundtrip。4) 人类伙伴决定：本次方案暂停落地，会话暂时结束；未改代码、无 commit。详细任务摘要见 T2 元素 overseer-analysis-element-subtables-001。\n\n【待办】后续再与人类伙伴讨论：子表种类首批范围/可扩展词表、字段契约、EA 子表投影口径、element_ids 批量读、EA UI 可见性验证。上一会话遗留（若未完成）：等待重启宿主后正式验证 QEA draft 快接口。",
       "attributes": [
         {
           "name": "memoryTier",
@@ -15722,6 +15722,22 @@
           "description": "fix(qea) code+tests+graph; release 9f48bbd; register e4aca6d"
         }
       ]
+    },
+    {
+      "id": "overseer-analysis-element-subtables-001",
+      "name": "需求分析：元素挂载 issue/task 子表（类 testcases）与 QEA 子表投影（暂停落地）",
+      "type": "Business Object",
+      "description": "任务摘要（2026-12-22）：对「在 Canonical KG 元素下挂载 issue/task（遗留问题跟踪）」需求做分析并给出方案；人类伙伴最终指示方案暂停落地、会话暂时结束。本次仅分析，未改任何代码/图谱数据、无 commit。\n【需求口径（经人类伙伴纠正）】要的是 test case 类型——不是独立图谱元素，而是挂在元素下的一组「子表/词表」清单；选定一个元素后可维护多个子类型子表（任务、缺陷、问题修改等），用途类似现有 testcases 字段。\n【现状证据】canonical Element 已有 testcases 字段（argo/schema/SystemArchitecture.schema.json:185-221,265-270），按 name 合并（systemarchitecture-mcp-server.js:2066-2071、lossless-write-gate.js:153-167）；写图后自动触发 QEA 投影（systemarchitecture-mcp-server.js:2734-2764,3021-3058）；QEA 投影把 testcases 镜像为 EA 元素子表 t_objecttests（ea-qea-sync-lib.js:183-231），不是独立元素；EA .qea 另有元素级子表 t_objectproblems（Problem/ProblemType/Status/ProblemNotes/Priority/Severity 等，ProblemType 为词表 t_problemtypes）、t_objectrisks、t_objectrequires 等；t_tasks/t_issues 为项目级表（无 Object_ID），element 级无 t_objecttasks。\n【建议方案（已说明，待后续讨论）】canonical 增加可扩展元素子表/词表（首批 tasks/defects/issueFixes；记录稳定 id、按 id 合并、lossless、schema 校验，保留 testcases 不动）；MCP 提供按 element_id(+table) 写/删、按 element_id 或 element_ids 列表批量读的快捷接口，并接入上下文读/Neo4j/语义检索；QEA 投影将子表镜像到 EA 元素级子表（testcases→t_objecttests；tasks/defects/issueFixes→t_objectproblems 用 ProblemType 词表区分；做幂等更新/删除清理/全量投影/roundtrip；EA UI 搜索可见性需真实 EA 验证，本机 EA 试用过期）。\n【待确认/遗留问题】子表种类首批范围及是否可扩展词表；每种字段契约；EA 投影是否采用 t_objectproblems+ProblemType；「元素可以是列表」按 element_ids 批量读；EA 子表行在 UI 的可见/可搜索性验证。决策：只分析不改代码，方案暂停，等人类伙伴后续再讨论。目标 T2 记忆视图 overseer-ltm-001。\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-analysis-element-subtables-001",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "COMPLETED"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -19683,7 +19699,8 @@
         "overseer-milestone-schema-bundle-decoupling-001",
         "argo-mcp",
         "agent",
-        "schema-ea-mdg-qea"
+        "schema-ea-mdg-qea",
+        "overseer-analysis-element-subtables-001"
       ],
       "included_relationships": [
         "overseer-wiki-eval-rel-001",
