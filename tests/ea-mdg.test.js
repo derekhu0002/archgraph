@@ -279,7 +279,7 @@ test('GIVEN an EA-backed graph workspace WHEN an ARGO graph write projects to QE
   }
 });
 
-test('GIVEN two projects WHEN each generates and installs an ArchGraph MDG THEN names carry the project, stereotype namespaces stay disjoint and installing the second removes the old ArchGraph MDG', () => {
+test('GIVEN two projects WHEN each generates and installs an ArchGraph MDG THEN names carry the project, stereotype namespaces stay disjoint and both MDGs coexist while only old versions of the same project are replaced', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ea-mdg-cross-project-namespace-'));
   const installDir = path.join(dir, 'shared-EA', 'MDGTechnologies');
   const graph = {
@@ -321,10 +321,10 @@ test('GIVEN two projects WHEN each generates and installs an ArchGraph MDG THEN 
     assert.ok(firstMdg.technologyId.includes('ontologycopyone'), `first technology id must expose its project: ${firstMdg.technologyId}`);
     assert.ok(secondMdg.technologyId.includes('ontologycopytwo'), `second technology id must expose its project: ${secondMdg.technologyId}`);
     assert.notEqual(secondMdg.technologyId, firstMdg.technologyId, 'different projects must not hide behind the same opaque technology id');
-    assert.equal(fs.existsSync(path.join(installDir, `${firstMdg.technologyId}.xml`)), false, 'installing a newer ArchGraph MDG must remove the previous ArchGraph MDG');
+    assert.equal(fs.existsSync(path.join(installDir, `${firstMdg.technologyId}.xml`)), true, 'another project\'s ArchGraph MDG must stay installed so both EA models can resolve their own stereotypes');
     assert.equal(fs.existsSync(path.join(installDir, `${secondMdg.technologyId}.xml`)), true, 'the current ArchGraph MDG must be installed');
     assert.equal(fs.existsSync(path.join(installDir, 'UnrelatedVendor.xml')), true, 'cleanup must only remove ArchGraph-generated MDGs');
-    assert.equal(fs.readdirSync(installDir).filter((entry) => entry.toLowerCase().endsWith('.xml') && entry !== 'UnrelatedVendor.xml').length, 1, 'only one ArchGraph MDG XML should be installed');
+    assert.equal(fs.readdirSync(installDir).filter((entry) => entry.toLowerCase().endsWith('.xml') && entry !== 'UnrelatedVendor.xml').length, 2, 'distinct projects\' ArchGraph MDG XMLs must coexist');
 
     const mappingOne = mdg.buildEaTypeMapping(...Object.values(loadSchemaBundleAndOntology(workspaceOne)));
     const mappingTwo = mdg.buildEaTypeMapping(...Object.values(loadSchemaBundleAndOntology(path.join(dir, 'project-two'))));
@@ -332,6 +332,18 @@ test('GIVEN two projects WHEN each generates and installs an ArchGraph MDG THEN 
     assert.notEqual(mappingOne.elements['State'].stereotype, mappingTwo.elements['State'].stereotype, 'element stereotype names must be isolated across projects');
     assert.notEqual(mappingOne.relationships.Transition.stereotype, mappingTwo.relationships.Transition.stereotype, 'relationship stereotype names must be isolated across projects');
     assert.ok(mappingOne.elements['State'].stereotype.startsWith(`${mappingOne.namespacePrefix}_`));
+
+    const cfgPath = path.join(workspaceOne, '.argo', 'schema', 'schema-bundle.config.json');
+    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    cfg.language += ' v2';
+    fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2), 'utf8');
+    const firstAgain = project(workspaceOne);
+    assert.equal(firstAgain.status, 0, firstAgain.stderr || firstAgain.stdout);
+    const firstAgainMdg = JSON.parse(firstAgain.stdout).mdg;
+    assert.notEqual(firstAgainMdg.technologyId, firstMdg.technologyId, 'changing one project\'s ontology must produce a new MDG for that project');
+    assert.equal(fs.existsSync(path.join(installDir, `${firstMdg.technologyId}.xml`)), false, 'only the older version of the same project\'s MDG must be removed');
+    assert.equal(fs.existsSync(path.join(installDir, `${secondMdg.technologyId}.xml`)), true, 'the other project\'s MDG must remain installed');
+    assert.equal(fs.existsSync(path.join(installDir, `${firstAgainMdg.technologyId}.xml`)), true, 'the updated project MDG must be installed');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

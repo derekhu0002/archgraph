@@ -210,20 +210,32 @@ function resolveSharedMapping(bundle, ontology, registryPath, fingerprint, persi
   });
 }
 
-function pruneIdentityRegistry(registryPath, identityKey) {
+function pruneIdentityRegistry(registryPath, installDir) {
   if (!fs.existsSync(registryPath)) return false;
   return withRegistryLock(registryPath, () => {
     const registry = readIdentityRegistry(registryPath);
-    const keys = Object.keys(registry.ontologies);
-    if (keys.length === 1 && keys[0] === identityKey) return false;
-    const identity = identityKey ? registry.ontologies[identityKey] : null;
-    const next = { version: REGISTRY_VERSION, ontologies: identity ? { [identityKey]: identity } : {} };
-    writeIdentityRegistry(registryPath, next);
+    const kept = {};
+    for (const [key, identity] of Object.entries(registry.ontologies)) {
+      if (identity?.technologyId && fs.existsSync(path.join(installDir, `${identity.technologyId}.xml`))) {
+        kept[key] = identity;
+      }
+    }
+    if (Object.keys(kept).length === Object.keys(registry.ontologies).length) return false;
+    writeIdentityRegistry(registryPath, { version: REGISTRY_VERSION, ontologies: kept });
     return true;
   });
 }
 
-function cleanupManagedMdgFiles(directory, keepPath) {
+function readMdgMeta(content) {
+  const match = String(content || '').match(/<!-- ArchGraph-MDG-Meta: ([A-Za-z0-9+/=]+) -->/);
+  if (!match) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(match[1], 'base64').toString('utf8'));
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch { return null; }
+}
+
+function cleanupManagedMdgFiles(directory, keepPath, projectSlug = null) {
   const removed = [];
   let entries = [];
   try { entries = fs.readdirSync(directory); } catch { return removed; }
@@ -235,6 +247,8 @@ function cleanupManagedMdgFiles(directory, keepPath) {
     let head = '';
     try { head = fs.readFileSync(full, 'utf8').slice(0, 2048); } catch { continue; }
     if (!head.includes('ArchGraph-MDG-Fingerprint:')) continue;
+    const meta = readMdgMeta(head);
+    if (meta && projectSlug && meta.projectSlug && meta.projectSlug !== projectSlug) continue;
     try { fs.unlinkSync(full); removed.push(name); } catch { continue; }
     try {
       const manifest = `${full}.manifest.json`;
@@ -392,7 +406,13 @@ function generateMdgTechnology(bundle, ontology, typeMapping = buildEaTypeMappin
   const toolboxProfile = (name, tags) => `<UMLProfile profiletype="uml2"><Documentation id="${xml(name)}" name="${xml(name)}" version="${xml(typeMapping.version)}" notes="Generated ArchGraph toolbox"/><Content><Stereotypes><Stereotype name="${xml(name)}" alias="${xml(name)}" notes="ArchGraph ontology types"><AppliesTo><Apply type="ToolboxPage"><Property name="isActive" value=""/></Apply></AppliesTo><TaggedValues>${tags}</TaggedValues></Stereotype></Stereotypes><TaggedValueTypes/><ViewDefinitions/><Metamodel/></Content></UMLProfile>`;
   const name = xml(typeMapping.technologyName);
   const combinedTags = elementTags + relationshipTags;
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<!-- ArchGraph-MDG-Fingerprint: ${fingerprint} -->\n<MDG.Technology version="1.0"><Documentation id="${xml(typeMapping.technologyId)}" name="${name}" version="${xml(typeMapping.version)}" notes="Generated from ontology ${xml(typeMapping.language)}"/><UMLProfiles>${mainProfile}</UMLProfiles><DiagramProfile>${diagramProfile}</DiagramProfile><UIToolboxes>${toolboxProfile(typeMapping.elementToolbox, combinedTags)}</UIToolboxes></MDG.Technology>\n`;
+  const meta = Buffer.from(JSON.stringify({
+    projectSlug: typeMapping.projectSlug,
+    projectName: typeMapping.projectName,
+    namespacePrefix: typeMapping.namespacePrefix,
+    technologyId: typeMapping.technologyId,
+  }), 'utf8').toString('base64');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<!-- ArchGraph-MDG-Fingerprint: ${fingerprint} -->\n<!-- ArchGraph-MDG-Meta: ${meta} -->\n<MDG.Technology version="1.0"><Documentation id="${xml(typeMapping.technologyId)}" name="${name}" version="${xml(typeMapping.version)}" notes="Generated from ontology ${xml(typeMapping.language)}"/><UMLProfiles>${mainProfile}</UMLProfiles><DiagramProfile>${diagramProfile}</DiagramProfile><UIToolboxes>${toolboxProfile(typeMapping.elementToolbox, combinedTags)}</UIToolboxes></MDG.Technology>\n`;
 }
 
 function writeMdgTechnology(workspaceRoot, options = {}) {
@@ -438,7 +458,7 @@ function writeMdgTechnology(workspaceRoot, options = {}) {
       };
       fs.writeFileSync(manifestPath, `${JSON.stringify(nextManifest, null, 2)}\n`, 'utf8');
     }
-    removedProjectTechnologies = cleanupManagedMdgFiles(path.dirname(output), output);
+    removedProjectTechnologies = cleanupManagedMdgFiles(path.dirname(output), output, mapping.projectSlug);
   }
   let installed = null;
   if (installDir && options.installTechnology !== false && technology) {
@@ -449,8 +469,8 @@ function writeMdgTechnology(workspaceRoot, options = {}) {
       fs.copyFileSync(output, installed);
       installationUpdated = true;
     }
-    removedTechnologies = cleanupManagedMdgFiles(installDir, installed);
-    registryPruned = pruneIdentityRegistry(registryPath, shared.identityKey);
+    removedTechnologies = cleanupManagedMdgFiles(installDir, installed, mapping.projectSlug);
+    registryPruned = pruneIdentityRegistry(registryPath, installDir);
   }
   return {
     mapping,
