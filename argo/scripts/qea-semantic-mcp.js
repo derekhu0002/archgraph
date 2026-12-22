@@ -95,12 +95,23 @@ function isCanonicalDiagram(db, row) {
   if(!hasMeta) return false;
   return db.prepare("SELECT key FROM kg_sync_meta WHERE kind='view'").all().some(view=>deterministicGuid('diag:'+view.key)===row.ea_guid);
 }
+function previousStereotypeNameMatches(value,legacy,current){
+  if(!value||!legacy||!current) return false;
+  const raw=String(value); if(raw===current) return false;
+  const lower=raw.toLowerCase(), suffix=String(legacy).toLowerCase();
+  if(lower===suffix) return true;
+  if(!lower.endsWith('_'+suffix)) return false;
+  const prefix=raw.slice(0,raw.length-suffix.length-1);
+  return /^[A-Za-z0-9]{1,20}_[0-9A-Fa-f]{6}(?:_[0-9A-Fa-f]{4})?$/.test(prefix);
+}
 function canonicalType(mapping, kind, stereotype, fallback) {
   const entries=mapping?.[kind]||{};
   const key=String(stereotype||'').toLowerCase();
   return Object.entries(entries).find(([,entry])=>{
-    const names=[entry.stereotype,entry.legacyStereotype].filter(Boolean).map(name=>String(name).toLowerCase());
-    return names.includes(key);
+    if(!entry) return false;
+    if(String(entry.stereotype||'').toLowerCase()===key) return true;
+    if(entry.legacyStereotype && (String(entry.legacyStereotype).toLowerCase()===key || previousStereotypeNameMatches(stereotype,entry.legacyStereotype,entry.stereotype))) return true;
+    return false;
   })?.[0]||stereotype||fallback;
 }
 function objectSemantic(db, row, mapping) {

@@ -335,25 +335,49 @@ function setStyleToken(styleEx, key, value) {
 //   element/relationship is no longer in the view's included_elements/included_relationships
 //   is pruned from that diagram. Human-drawn shapes (no schema_id anchor) are never
 //   pruned, and still-in-view members keep their geometry untouched.
+function isPreviousMappingStereotype(value, legacy, current) {
+  if (!value || !legacy || !current) return false;
+  const raw = String(value);
+  if (raw === current) return false;
+  const lower = raw.toLowerCase();
+  const suffix = String(legacy).toLowerCase();
+  if (lower === suffix) return true;
+  if (!lower.endsWith(`_${suffix}`)) return false;
+  const prefix = raw.slice(0, raw.length - suffix.length - 1);
+  return /^[A-Za-z0-9]{1,20}_[0-9A-Fa-f]{6}(?:_[0-9A-Fa-f]{4})?$/.test(prefix);
+}
+
 function migrateLegacyTypeMappingStereotypes(db, typeMapping) {
   if (!typeMapping || !typeMapping.enabled) return { elements: 0, relationships: 0, diagrams: 0 };
   const migrated = { elements: 0, relationships: 0, diagrams: 0 };
   for (const entry of Object.values(typeMapping.elements || {})) {
     const legacy = entry && entry.legacyStereotype;
     if (!legacy || !entry.stereotype || legacy === entry.stereotype) continue;
-    const info = db.prepare('UPDATE t_object SET Stereotype=? WHERE Stereotype=? AND Object_Type=?').run(entry.stereotype, legacy, entry.baseType);
-    migrated.elements += Number(info?.changes || 0);
+    const values = db.prepare('SELECT DISTINCT Stereotype FROM t_object WHERE Object_Type=?').all(entry.baseType).map((row) => row.Stereotype);
+    for (const value of values) {
+      if (!isPreviousMappingStereotype(value, legacy, entry.stereotype)) continue;
+      const info = db.prepare('UPDATE t_object SET Stereotype=? WHERE Stereotype=? AND Object_Type=?').run(entry.stereotype, value, entry.baseType);
+      migrated.elements += Number(info?.changes || 0);
+    }
   }
   for (const entry of Object.values(typeMapping.relationships || {})) {
     const legacy = entry && entry.legacyStereotype;
     if (!legacy || !entry.stereotype || legacy === entry.stereotype) continue;
-    const info = db.prepare('UPDATE t_connector SET Stereotype=? WHERE Stereotype=? AND Connector_Type=?').run(entry.stereotype, legacy, entry.baseType);
-    migrated.relationships += Number(info?.changes || 0);
+    const values = db.prepare('SELECT DISTINCT Stereotype FROM t_connector WHERE Connector_Type=?').all(entry.baseType).map((row) => row.Stereotype);
+    for (const value of values) {
+      if (!isPreviousMappingStereotype(value, legacy, entry.stereotype)) continue;
+      const info = db.prepare('UPDATE t_connector SET Stereotype=? WHERE Stereotype=? AND Connector_Type=?').run(entry.stereotype, value, entry.baseType);
+      migrated.relationships += Number(info?.changes || 0);
+    }
   }
   const legacyDiagram = typeMapping.legacyDiagramStereotype;
   if (legacyDiagram && typeMapping.diagramStereotype && legacyDiagram !== typeMapping.diagramStereotype) {
-    const info = db.prepare('UPDATE t_diagram SET Stereotype=? WHERE Stereotype=?').run(typeMapping.diagramStereotype, legacyDiagram);
-    migrated.diagrams += Number(info?.changes || 0);
+    const values = db.prepare('SELECT DISTINCT Stereotype FROM t_diagram').all().map((row) => row.Stereotype);
+    for (const value of values) {
+      if (!isPreviousMappingStereotype(value, legacyDiagram, typeMapping.diagramStereotype)) continue;
+      const info = db.prepare('UPDATE t_diagram SET Stereotype=? WHERE Stereotype=?').run(typeMapping.diagramStereotype, value);
+      migrated.diagrams += Number(info?.changes || 0);
+    }
   }
   return migrated;
 }

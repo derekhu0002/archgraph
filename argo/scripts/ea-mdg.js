@@ -44,7 +44,8 @@ function generationFingerprint(bundle, ontology, fingerprint = ontologyFingerpri
     fs.readFileSync(__filename),
     fs.readFileSync(path.join(__dirname, 'ea-qea-sync-lib.js')),
   ]);
-  return sha256(stableJson({ ontologyFingerprint: fingerprint, generatorSourceHash: sha256(generatorSources) }));
+  const rulesDigest = sha256(stableJson(bundle?.rules || {}));
+  return sha256(stableJson({ ontologyFingerprint: fingerprint, generatorSourceHash: sha256(generatorSources), rulesDigest }));
 }
 
 function resolveUserInstallDirectory(options = {}) {

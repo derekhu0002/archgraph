@@ -348,8 +348,10 @@ test('GIVEN a QEA holding legacy plain stereotypes WHEN syncing with the namespa
     const rootId = Number(db.prepare("SELECT Package_ID FROM t_package WHERE Name='Model'").get().Package_ID);
     db.prepare("INSERT INTO t_object (Object_Type, Name, Alias, ea_guid, Package_ID, ParentID, Stereotype) VALUES ('Class','Legacy Draft A','','{legacy-draft-a}',?,0,'BusinessActor')").run(rootId);
     db.prepare("INSERT INTO t_object (Object_Type, Name, Alias, ea_guid, Package_ID, ParentID, Stereotype) VALUES ('Class','Legacy Draft B','','{legacy-draft-b}',?,0,'BusinessActor')").run(rootId);
-    const ids = db.prepare("SELECT Object_ID FROM t_object WHERE ea_guid IN ('{legacy-draft-a}','{legacy-draft-b}') ORDER BY ea_guid").all().map((row) => Number(row.Object_ID));
+    db.prepare("INSERT INTO t_object (Object_Type, Name, Alias, ea_guid, Package_ID, ParentID, Stereotype) VALUES ('Class','Legacy Draft C','','{legacy-draft-c}',?,0,'oldproj_ABCDEF_BusinessActor')").run(rootId);
+    const ids = db.prepare("SELECT Object_ID FROM t_object WHERE ea_guid IN ('{legacy-draft-a}','{legacy-draft-b}','{legacy-draft-c}') ORDER BY ea_guid").all().map((row) => Number(row.Object_ID));
     db.prepare("INSERT INTO t_connector (Name, Direction, Notes, Connector_Type, Stereotype, Start_Object_ID, End_Object_ID, SourceIsAggregate, DestIsAggregate, ea_guid) VALUES ('legacy link','Source -> Destination','','Association','Association',?,?,0,0,'{legacy-link}')").run(ids[0], ids[1]);
+    db.prepare("INSERT INTO t_connector (Name, Direction, Notes, Connector_Type, Stereotype, Start_Object_ID, End_Object_ID, SourceIsAggregate, DestIsAggregate, ea_guid) VALUES ('old namespaced link','Source -> Destination','','Association','oldproj_ABCDEF_Association',?,?,0,0,'{legacy-link-ns}')").run(ids[1], ids[2]);
     db.prepare("INSERT INTO t_diagram (Package_ID, Diagram_Type, Name, Notes, Stereotype, ea_guid) VALUES (?, 'Logical', 'Legacy View', '', 'SchemaView', '{legacy-view}')").run(rootId);
     db.close();
 
@@ -357,15 +359,48 @@ test('GIVEN a QEA holding legacy plain stereotypes WHEN syncing with the namespa
     assert.equal(result.ok, true);
     const check = new DatabaseSync(qeaPath, { readOnly: true });
     const legacyObj = check.prepare("SELECT Stereotype FROM t_object WHERE ea_guid='{legacy-draft-a}'").get();
+    const legacyObjNs = check.prepare("SELECT Stereotype FROM t_object WHERE ea_guid='{legacy-draft-c}'").get();
     const legacyConn = check.prepare("SELECT Stereotype FROM t_connector WHERE ea_guid='{legacy-link}'").get();
+    const legacyConnNs = check.prepare("SELECT Stereotype FROM t_connector WHERE ea_guid='{legacy-link-ns}'").get();
     const legacyDiag = check.prepare("SELECT Stereotype FROM t_diagram WHERE ea_guid='{legacy-view}'").get();
     check.close();
     assert.equal(legacyObj.Stereotype, mapping.elements['Business Actor'].stereotype, 'working-model element stereotypes must migrate to the namespaced MDG stereotype');
+    assert.equal(legacyObjNs.Stereotype, mapping.elements['Business Actor'].stereotype, 'old namespaced working-model stereotypes must migrate when the ontology namespace changes');
     assert.equal(legacyConn.Stereotype, mapping.relationships.Association.stereotype, 'working-model relationship stereotypes must migrate to the namespaced MDG stereotype');
+    assert.equal(legacyConnNs.Stereotype, mapping.relationships.Association.stereotype, 'old namespaced working-model relationships must migrate when the ontology namespace changes');
     assert.equal(legacyDiag.Stereotype, mapping.diagramStereotype, 'working-model diagram stereotype must migrate to the namespaced MDG diagram stereotype');
     const sem = require(path.join(ROOT, 'argo/scripts/qea-semantic-mcp.js'));
     assert.equal(sem.canonicalType(mapping, 'elements', 'BusinessActor', 'Class'), 'Business Actor', 'legacy plain stereotypes must still resolve to their canonical type');
+    assert.equal(sem.canonicalType(mapping, 'elements', 'oldproj_ABCDEF_BusinessActor', 'Class'), 'Business Actor', 'old namespaced stereotypes must still resolve to their canonical type');
     assert.equal(sem.canonicalType(mapping, 'relationships', 'Association', 'Association'), 'Association', 'legacy plain relationship stereotypes must still resolve to their canonical type');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('GIVEN the same ontology type identity WHEN only the endpoint matrix changes THEN the technology id stays stable but the MDG content regenerates', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ea-mdg-matrix-fingerprint-'));
+  const workspace = path.join(dir, 'workspace');
+  fs.mkdirSync(path.join(workspace, '.argo'), { recursive: true });
+  fs.cpSync(path.join(ROOT, '.argo', 'schema'), path.join(workspace, '.argo', 'schema'), { recursive: true });
+  const output = path.join(dir, 'mdg.xml');
+  try {
+    const first = mdg.writeMdgTechnology(workspace, { out: output });
+    assert.equal(first.technologyUpdated, true);
+    const firstContent = fs.readFileSync(output, 'utf8');
+    const firstManifest = JSON.parse(fs.readFileSync(`${output}.manifest.json`, 'utf8'));
+    const configPath = path.join(workspace, '.argo', 'schema', 'schema-bundle.config.json');
+    const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    config.overrideMatrix = { Association: { BusinessActor: ['BusinessActor'] } };
+    fs.writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf8');
+    const second = mdg.writeMdgTechnology(workspace, { out: output });
+    assert.equal(second.mapping.technologyId, first.mapping.technologyId, 'a matrix-only change must not rename the project MDG');
+    assert.equal(second.mapping.namespacePrefix, first.mapping.namespacePrefix, 'a matrix-only change must not rename the stereotype namespace');
+    assert.equal(second.technologyUpdated, true, 'a matrix-only change must regenerate the MDG content');
+    const secondContent = fs.readFileSync(output, 'utf8');
+    const secondManifest = JSON.parse(fs.readFileSync(`${output}.manifest.json`, 'utf8'));
+    assert.notEqual(secondContent, firstContent);
+    assert.notEqual(secondManifest.generationFingerprint, firstManifest.generationFingerprint);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
