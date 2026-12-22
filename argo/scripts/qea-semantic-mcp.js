@@ -97,7 +97,11 @@ function isCanonicalDiagram(db, row) {
 }
 function canonicalType(mapping, kind, stereotype, fallback) {
   const entries=mapping?.[kind]||{};
-  return Object.entries(entries).find(([,entry])=>String(entry.stereotype).toLowerCase()===String(stereotype||'').toLowerCase())?.[0]||stereotype||fallback;
+  const key=String(stereotype||'').toLowerCase();
+  return Object.entries(entries).find(([,entry])=>{
+    const names=[entry.stereotype,entry.legacyStereotype].filter(Boolean).map(name=>String(name).toLowerCase());
+    return names.includes(key);
+  })?.[0]||stereotype||fallback;
 }
 function objectSemantic(db, row, mapping) {
   return { ea_guid: row.ea_guid, name: row.Name, type: canonicalType(mapping,'elements',row.Stereotype,row.Object_Type),

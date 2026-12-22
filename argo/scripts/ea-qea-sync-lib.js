@@ -335,6 +335,29 @@ function setStyleToken(styleEx, key, value) {
 //   element/relationship is no longer in the view's included_elements/included_relationships
 //   is pruned from that diagram. Human-drawn shapes (no schema_id anchor) are never
 //   pruned, and still-in-view members keep their geometry untouched.
+function migrateLegacyTypeMappingStereotypes(db, typeMapping) {
+  if (!typeMapping || !typeMapping.enabled) return { elements: 0, relationships: 0, diagrams: 0 };
+  const migrated = { elements: 0, relationships: 0, diagrams: 0 };
+  for (const entry of Object.values(typeMapping.elements || {})) {
+    const legacy = entry && entry.legacyStereotype;
+    if (!legacy || !entry.stereotype || legacy === entry.stereotype) continue;
+    const info = db.prepare('UPDATE t_object SET Stereotype=? WHERE Stereotype=? AND Object_Type=?').run(entry.stereotype, legacy, entry.baseType);
+    migrated.elements += Number(info?.changes || 0);
+  }
+  for (const entry of Object.values(typeMapping.relationships || {})) {
+    const legacy = entry && entry.legacyStereotype;
+    if (!legacy || !entry.stereotype || legacy === entry.stereotype) continue;
+    const info = db.prepare('UPDATE t_connector SET Stereotype=? WHERE Stereotype=? AND Connector_Type=?').run(entry.stereotype, legacy, entry.baseType);
+    migrated.relationships += Number(info?.changes || 0);
+  }
+  const legacyDiagram = typeMapping.legacyDiagramStereotype;
+  if (legacyDiagram && typeMapping.diagramStereotype && legacyDiagram !== typeMapping.diagramStereotype) {
+    const info = db.prepare('UPDATE t_diagram SET Stereotype=? WHERE Stereotype=?').run(typeMapping.diagramStereotype, legacyDiagram);
+    migrated.diagrams += Number(info?.changes || 0);
+  }
+  return migrated;
+}
+
 function syncGraphToQea(graph, qeaPath, opts) {
   const o = opts || {};
   const typeMapping = o.typeMapping && o.typeMapping.enabled ? o.typeMapping : null;
@@ -352,6 +375,7 @@ function syncGraphToQea(graph, qeaPath, opts) {
   try {
     ensureMetaTable(db);
     if (!o.dryRun) { db.exec('BEGIN IMMEDIATE'); }
+    if (!o.dryRun) { migrateLegacyTypeMappingStereotypes(db, typeMapping); }
     stages.package = nowMs();
 
     const syncPkg = resolveSyncPackage(db, o.dryRun);

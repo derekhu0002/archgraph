@@ -25,7 +25,13 @@ test('GIVEN the resolved custom schema WHEN generating an EA technology THEN MDG
 
   assert.match(technology, /^<\?xml version=/);
   assert.match(technology, /<MDG\.Technology version="1\.0">/);
-  assert.ok(mapping.technologyId.length <= 12);
+  assert.match(mapping.technologyId, /^ArchGraph_archgraph_[0-9A-F]{8}$/, 'the technology id must expose the owning project as a readable prefix');
+  assert.ok(mapping.namespacePrefix.startsWith('archgraph_'), 'the stereotype namespace must expose the owning project');
+  assert.ok(mapping.elements['Business Actor'].stereotype.startsWith(`${mapping.namespacePrefix}_`), 'stereotype names must be isolated by namespace');
+  assert.equal(mapping.elements['Business Actor'].legacyStereotype, 'BusinessActor', 'the legacy non-namespaced stereotype is kept for migration');
+  assert.notEqual(mapping.diagramStereotype, 'SchemaView', 'diagram stereotype must be namespaced too');
+  assert.match(mapping.diagramStereotype, /^.+_SchemaView$/);
+  assert.ok(technology.includes(`<Documentation id="${mapping.technologyId}"`), 'MDG documentation must carry the project-readable technology id');
   assert.equal(mapping.elementToolbox, mapping.relationshipToolbox, 'elements and relationships should use one model toolbox page');
   assert.equal((technology.match(/notes="Generated ArchGraph toolbox"/g) || []).length, 1, 'the MDG should generate one combined toolbox page');
   assert.ok(technology.includes(`<Tag name="${mapping.profileName}::${mapping.elements.State.stereotype}(UML::${mapping.elements.State.baseType})"`), 'combined toolbox must include element tools');
@@ -273,8 +279,8 @@ test('GIVEN an EA-backed graph workspace WHEN an ARGO graph write projects to QE
   }
 });
 
-test('GIVEN two projects with identical ontology types but different project bundle ids WHEN both project to EA THEN they share one installed MDG technology', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ea-mdg-cross-project-reuse-'));
+test('GIVEN two projects WHEN each generates and installs an ArchGraph MDG THEN names carry the project, stereotype namespaces stay disjoint and installing the second removes the old ArchGraph MDG', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ea-mdg-cross-project-namespace-'));
   const installDir = path.join(dir, 'shared-EA', 'MDGTechnologies');
   const graph = {
     name: 'Shared ontology fixture',
@@ -302,17 +308,64 @@ test('GIVEN two projects with identical ontology types but different project bun
   }
 
   try {
-    const first = project(prepareWorkspace('project-one', 'ontology-copy-one'));
+    fs.mkdirSync(installDir, { recursive: true });
+    fs.writeFileSync(path.join(installDir, 'UnrelatedVendor.xml'), '<MDG.Technology version="1.0"><Documentation id="Vendor" name="Vendor" version="1"/></MDG.Technology>\n', 'utf8');
+    const workspaceOne = prepareWorkspace('project-one', 'ontology-copy-one');
+    const first = project(workspaceOne);
     assert.equal(first.status, 0, first.stderr || first.stdout);
     const firstMdg = JSON.parse(first.stdout).mdg;
     const second = project(prepareWorkspace('project-two', 'ontology-copy-two'));
     assert.equal(second.status, 0, second.stderr || second.stdout);
     const secondMdg = JSON.parse(second.stdout).mdg;
 
-    assert.equal(secondMdg.technologyId, firstMdg.technologyId, 'the ontology fingerprint must resolve to the shared EA Technology ID');
-    assert.equal(secondMdg.installationUpdated, false, 'the second project must reuse the existing installed technology');
-    assert.equal(fs.readFileSync(secondMdg.technologyPath, 'utf8'), fs.readFileSync(firstMdg.technologyPath, 'utf8'));
-    assert.equal(fs.readdirSync(installDir).filter((entry) => entry.toLowerCase().endsWith('.xml')).length, 1, 'only one ontology MDG XML should be installed');
+    assert.ok(firstMdg.technologyId.includes('ontologycopyone'), `first technology id must expose its project: ${firstMdg.technologyId}`);
+    assert.ok(secondMdg.technologyId.includes('ontologycopytwo'), `second technology id must expose its project: ${secondMdg.technologyId}`);
+    assert.notEqual(secondMdg.technologyId, firstMdg.technologyId, 'different projects must not hide behind the same opaque technology id');
+    assert.equal(fs.existsSync(path.join(installDir, `${firstMdg.technologyId}.xml`)), false, 'installing a newer ArchGraph MDG must remove the previous ArchGraph MDG');
+    assert.equal(fs.existsSync(path.join(installDir, `${secondMdg.technologyId}.xml`)), true, 'the current ArchGraph MDG must be installed');
+    assert.equal(fs.existsSync(path.join(installDir, 'UnrelatedVendor.xml')), true, 'cleanup must only remove ArchGraph-generated MDGs');
+    assert.equal(fs.readdirSync(installDir).filter((entry) => entry.toLowerCase().endsWith('.xml') && entry !== 'UnrelatedVendor.xml').length, 1, 'only one ArchGraph MDG XML should be installed');
+
+    const mappingOne = mdg.buildEaTypeMapping(...Object.values(loadSchemaBundleAndOntology(workspaceOne)));
+    const mappingTwo = mdg.buildEaTypeMapping(...Object.values(loadSchemaBundleAndOntology(path.join(dir, 'project-two'))));
+    assert.notEqual(mappingOne.namespacePrefix, mappingTwo.namespacePrefix, 'each project gets its own stereotype namespace');
+    assert.notEqual(mappingOne.elements['State'].stereotype, mappingTwo.elements['State'].stereotype, 'element stereotype names must be isolated across projects');
+    assert.notEqual(mappingOne.relationships.Transition.stereotype, mappingTwo.relationships.Transition.stereotype, 'relationship stereotype names must be isolated across projects');
+    assert.ok(mappingOne.elements['State'].stereotype.startsWith(`${mappingOne.namespacePrefix}_`));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('GIVEN a QEA holding legacy plain stereotypes WHEN syncing with the namespaced mapping THEN canonical and working-model stereotypes migrate and legacy names still resolve', () => {
+  const { bundle, ontology } = loadSchemaBundleAndOntology(ROOT);
+  const mapping = mdg.buildEaTypeMapping(bundle, ontology);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ea-mdg-legacy-migration-'));
+  const qeaPath = path.join(dir, 'fixture.qea');
+  fs.copyFileSync(path.join(ROOT, 'argo/defaults/EA-model-template.qea'), qeaPath);
+  try {
+    const db = DatabaseSync ? new DatabaseSync(qeaPath) : null;
+    const rootId = Number(db.prepare("SELECT Package_ID FROM t_package WHERE Name='Model'").get().Package_ID);
+    db.prepare("INSERT INTO t_object (Object_Type, Name, Alias, ea_guid, Package_ID, ParentID, Stereotype) VALUES ('Class','Legacy Draft A','','{legacy-draft-a}',?,0,'BusinessActor')").run(rootId);
+    db.prepare("INSERT INTO t_object (Object_Type, Name, Alias, ea_guid, Package_ID, ParentID, Stereotype) VALUES ('Class','Legacy Draft B','','{legacy-draft-b}',?,0,'BusinessActor')").run(rootId);
+    const ids = db.prepare("SELECT Object_ID FROM t_object WHERE ea_guid IN ('{legacy-draft-a}','{legacy-draft-b}') ORDER BY ea_guid").all().map((row) => Number(row.Object_ID));
+    db.prepare("INSERT INTO t_connector (Name, Direction, Notes, Connector_Type, Stereotype, Start_Object_ID, End_Object_ID, SourceIsAggregate, DestIsAggregate, ea_guid) VALUES ('legacy link','Source -> Destination','','Association','Association',?,?,0,0,'{legacy-link}')").run(ids[0], ids[1]);
+    db.prepare("INSERT INTO t_diagram (Package_ID, Diagram_Type, Name, Notes, Stereotype, ea_guid) VALUES (?, 'Logical', 'Legacy View', '', 'SchemaView', '{legacy-view}')").run(rootId);
+    db.close();
+
+    const result = qea.syncGraphToQea({ name: 'empty', elements: [], relationships: [], views: [] }, qeaPath, { typeMapping: mapping });
+    assert.equal(result.ok, true);
+    const check = new DatabaseSync(qeaPath, { readOnly: true });
+    const legacyObj = check.prepare("SELECT Stereotype FROM t_object WHERE ea_guid='{legacy-draft-a}'").get();
+    const legacyConn = check.prepare("SELECT Stereotype FROM t_connector WHERE ea_guid='{legacy-link}'").get();
+    const legacyDiag = check.prepare("SELECT Stereotype FROM t_diagram WHERE ea_guid='{legacy-view}'").get();
+    check.close();
+    assert.equal(legacyObj.Stereotype, mapping.elements['Business Actor'].stereotype, 'working-model element stereotypes must migrate to the namespaced MDG stereotype');
+    assert.equal(legacyConn.Stereotype, mapping.relationships.Association.stereotype, 'working-model relationship stereotypes must migrate to the namespaced MDG stereotype');
+    assert.equal(legacyDiag.Stereotype, mapping.diagramStereotype, 'working-model diagram stereotype must migrate to the namespaced MDG diagram stereotype');
+    const sem = require(path.join(ROOT, 'argo/scripts/qea-semantic-mcp.js'));
+    assert.equal(sem.canonicalType(mapping, 'elements', 'BusinessActor', 'Class'), 'Business Actor', 'legacy plain stereotypes must still resolve to their canonical type');
+    assert.equal(sem.canonicalType(mapping, 'relationships', 'Association', 'Association'), 'Association', 'legacy plain relationship stereotypes must still resolve to their canonical type');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
