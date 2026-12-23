@@ -15750,6 +15750,41 @@
           "value": "COMPLETED"
         }
       ]
+    },
+    {
+      "description": "里程碑：发布 archgraph-argo@0.30.16（QEA draft 预算首扫 digest + 语义增量评审）。\n结果与证据：实现 QEA 会话内增量评审——qea_read_model(kind:\"package\", detail:\"digest\", budgetTokens) 预算首扫（working-model 骨架计数/诊断/hub/类型分布 + 按规模排序图卡片，~4 字符/token，默认 2000、最小 200；显式 budget.exhausted/diagrams.included/omitted）；qea_read_changes 新增 includeLayout（默认 true；false 过滤 layout-* 并返回 semanticUnchanged/layoutChangesOmitted）；baselineKnown:false 提示直接做预算首扫并采纳 draftRevision（无需人类确认）；游标会话内由调用方保存、基线仅进程内存（无跨会话持久化）。功能 commit 9ec4783（argo/scripts/qea-semantic-mcp.js; argo/scripts/systemarchitecture-mcp-server.js; tests/qea-draft-fast-interface.test.js），图谱登记 commit 1061c0d（design/KG/SystemArchitecture.json），发布 commit f675379（package.json 0.30.15→0.30.16）；npm publish 0.30.16 + WSL ocpc 与 Windows 主机部署完成。验证：npm test 931 tests/929 pass/0 fail（2 个既有浏览器环境 skip）；WSL 部署实测 callTool qea_read_model digest 600 tokens 返回 passed、summary 3 packages/18 elements/17 relationships/1 diagram、载荷受限，qea_read_changes(since, includeLayout:false) unchanged:true；validateSystemArchitecture passed；Windows 待人类重启 opencode 后 live MCP 验证。\n关键决策：预算只约束进入模型上下文的 digest 载荷（服务端 snapshot 仍全量精确计算 revision）；首扫自动不向人类确认；游标仅会话内不落盘；语义评审用 includeLayout:false 显式过滤布局噪声。\n陷阱与修复：单测首次计数受模板自带 package object（Model/Package1 + 1 个 t_object）影响，改为以实际 working-model 计数断言（9 elements/2 packages）并保留 canonical-projection 排除断言。\n目标 T2 元素：overseer-argo-0-30-16-release-001",
+      "id": "overseer-argo-0-30-16-release-001",
+      "name": "里程碑：发布 archgraph-argo@0.30.16（QEA draft 预算首扫 digest + 语义增量评审）",
+      "type": "Business Object",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "delivered"
+        },
+        {
+          "name": "release",
+          "value": "archgraph-argo@0.30.16"
+        },
+        {
+          "name": "commit",
+          "value": "9ec4783",
+          "description": "argo/scripts/qea-semantic-mcp.js; argo/scripts/systemarchitecture-mcp-server.js; tests/qea-draft-fast-interface.test.js"
+        },
+        {
+          "name": "commit",
+          "value": "1061c0d",
+          "description": "design/KG/SystemArchitecture.json（图谱登记：QEA 草稿服务描述 + AT-qea-fast-02）"
+        },
+        {
+          "name": "commit",
+          "value": "f675379",
+          "description": "package.json（release 0.30.15→0.30.16）"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -19996,7 +20031,8 @@
         "overseer-verify-0-30-6-qea-layout-001",
         "overseer-argo-0-30-8-release-001",
         "overseer-argo-0-30-9-release-001",
-        "overseer-argo-0-30-12-release-001"
+        "overseer-argo-0-30-12-release-001",
+        "overseer-argo-0-30-16-release-001"
       ],
       "included_relationships": []
     },
