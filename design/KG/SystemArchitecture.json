@@ -15495,7 +15495,7 @@
       "id": "qea-draft-service-001",
       "type": "Application Service",
       "name": "QEA 草稿服务",
-      "description": "ARGO MCP Interface 暴露的 QEA 草稿服务：提供 qea_read_model 与 qea_apply_mutations，以 .qea 为草稿唯一事实源；复用 canonical 读上下文与无损写门禁，支持 working-model 元素/关系/图与既有 canonical 对象图成员操作，不改写 canonical 原逻辑。 视图排版能力（2026-12-15）：读接口返回元素框几何、关系走线 layout 与 layoutHealth（重叠/缺几何/视图规模告警）；写接口新增 setDiagramLayout（显式元素坐标与关系走线）与 layoutDiagram（确定性分层布局，relayout/placeMissing），无几何的新成员自动落位不再堆在原点；共享布局引擎 ea-diagram-layout.js 同时用于 canonical→.qea 投影（新成员分层布局、既有几何保留、--relayout 显式重排）。canonical 投影对象/图对 QEA 写入仍只读；layout 目标：人类可读——每视图勿堆过多元素，用 composition/aggregation 分层与多视图分解。\nDraft 快接口（2026-12-18，commit 85ac486）：按场景拆分并压缩——新增 qea_find（名称/别名/GUID 快速定位，最小身份载荷）、qea_read_layout（几何/走线/layoutHealth，支持 healthOnly/raw/按名定位）、qea_apply_layout（布局写轻确认 + 结果 layoutHealth）、qea_read_changes（draftRevision 增量变更流：新增/更新/移动/走线/删除，仅 working-model）；qea_read_model 回归语义（diagram 语义读不带 geometry/routes/layoutHealth；package 默认紧凑索引，detail:full 可回退完整形态）；QEA 工具结果改紧凑 JSON 序列化；所有 QEA 响应携带 draftRevision。验收 tests/qea-draft-fast-interface.test.js（S0–S6）。",
+      "description": "ARGO MCP Interface 暴露的 QEA 草稿服务：提供 qea_read_model 与 qea_apply_mutations，以 .qea 为草稿唯一事实源；复用 canonical 读上下文与无损写门禁，支持 working-model 元素/关系/图与既有 canonical 对象图成员操作，不改写 canonical 原逻辑。 视图排版能力（2026-12-15）：读接口返回元素框几何、关系走线 layout 与 layoutHealth（重叠/缺几何/视图规模告警）；写接口新增 setDiagramLayout（显式元素坐标与关系走线）与 layoutDiagram（确定性分层布局，relayout/placeMissing），无几何的新成员自动落位不再堆在原点；共享布局引擎 ea-diagram-layout.js 同时用于 canonical→.qea 投影（新成员分层布局、既有几何保留、--relayout 显式重排）。canonical 投影对象/图对 QEA 写入仍只读；layout 目标：人类可读——每视图勿堆过多元素，用 composition/aggregation 分层与多视图分解。\nDraft 快接口（2026-12-18，commit 85ac486）：按场景拆分并压缩——新增 qea_find（名称/别名/GUID 快速定位，最小身份载荷）、qea_read_layout（几何/走线/layoutHealth，支持 healthOnly/raw/按名定位）、qea_apply_layout（布局写轻确认 + 结果 layoutHealth）、qea_read_changes（draftRevision 增量变更流：新增/更新/移动/走线/删除，仅 working-model）；qea_read_model 回归语义（diagram 语义读不带 geometry/routes/layoutHealth；package 默认紧凑索引，detail:full 可回退完整形态）；QEA 工具结果改紧凑 JSON 序列化；所有 QEA 响应携带 draftRevision。验收 tests/qea-draft-fast-interface.test.js（S0–S6）。\nDraft 会话内增量评审与预算首扫（2026-12-23，commit 9ec4783）：新增 qea_read_model(kind:\"package\", detail:\"digest\", budgetTokens) 预算首扫——仅处理 working-model，按约 4 字符/token 的预算返回骨架（计数、诊断、高层 hub 与类型分布）和按规模排序的图卡片，显式报告 budget.exhausted 与 diagrams.included/omitted，不静默截断；guid 可选，提供时按包子树限定；默认 2000 tokens、最小 200。qea_read_changes 新增 includeLayout 参数（默认 true；false 过滤 layout-element/layout-relationship 并返回 semanticUnchanged / layoutChangesOmitted）；游标为会话内由调用方保存的 draftRevision，基线仅存进程内存（无跨会话持久化），baselineKnown:false 时提示直接做预算首扫并采纳其 draftRevision（无需人类确认）。验收 tests/qea-draft-fast-interface.test.js（S7/S8 + S0 schema）。",
       "attributes": [
         {
           "name": "commit",
@@ -15521,6 +15521,11 @@
           "name": "commit",
           "value": "6d289c3",
           "description": "argo/scripts/qea-semantic-mcp.js; argo/scripts/systemarchitecture-mcp-server.js; argo/scripts/graph-rag/semanticOperatorError.js; tests/qea-semantic-mcp.test.js; design/KG/SystemArchitecture.json; archgraph.qea（QEA 错误保留 message + 分类 QEA_VALIDATION_ERROR/QEA_NOT_FOUND；updateDiagram/removeDiagram 接受 diagramGuid 别名并校验冲突/缺失；JSON-RPC 载荷不再伪装语义就绪错误）"
+        },
+        {
+          "name": "commit",
+          "value": "9ec4783",
+          "description": "argo/scripts/qea-semantic-mcp.js; argo/scripts/systemarchitecture-mcp-server.js; tests/qea-draft-fast-interface.test.js"
         }
       ],
       "testcases": [
@@ -15535,6 +15540,13 @@
           "name": "AT-qea-fast-01",
           "type": "Acceptance Test",
           "description": "GIVEN a workspace QEA draft; WHEN an agent uses qea_find, qea_read_model (semantic/index), qea_read_layout (geometry/routes/layoutHealth), qea_apply_layout (layoutDiagram/setDiagramLayout/dryRun) and qea_read_changes (since draftRevision); THEN locate/semantic/layout/delta all succeed with compact bounded payloads and fast round trips, canonical-projection objects remain read-only, and draft changes are reported as minimal field-level deltas.",
+          "Input": "tests/qea-draft-fast-interface.test.js",
+          "acceptanceCriteria": "tests/qea-draft-fast-interface.test.js"
+        },
+        {
+          "name": "AT-qea-fast-02",
+          "type": "Acceptance Test",
+          "description": "GIVEN a large QEA working-model draft; WHEN the agent runs a budgeted first scan with qea_read_model(kind=package, detail=digest, budgetTokens) and follows up with qea_read_changes(includeLayout:false); THEN the digest stays within the token budget with explicit exhausted/omitted flags and working-model-only counts, semantic-only delta filters layout churn with layoutChangesOmitted, unknown baselines point to the budgeted digest without human confirmation, and canonical-projection objects are excluded.",
           "Input": "tests/qea-draft-fast-interface.test.js",
           "acceptanceCriteria": "tests/qea-draft-fast-interface.test.js"
         }
