@@ -9,6 +9,10 @@
 //   S5  incremental change feed: added element, updated description, moved element, rerouted relationship,
 //       removed relationship, unchanged draft, unknown baseline, canonical projection excluded
 //   S6  fast limits: payload sizes are bounded and each call completes in well under a second on a 60-node draft
+//   S7  budgeted first-scan digest: skeleton + diagnostics + hubs/types + diagram cards bounded by budgetTokens,
+//       truncation flags, canonical projection excluded, invalid budget rejected
+//   S8  semantic-only change feed: includeLayout:false filters layout-only churn, layoutChangesOmitted reported,
+//       unknown baseline points to the budgeted digest first scan (session-only cursor)
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -469,6 +473,171 @@ test('S5 qea_read_changes: reports only what changed since the previous draftRev
   }
 });
 
+test('S7 qea_read_model detail=digest: budgeted first scan stays bounded and orients globally', async () => {
+  const { dir, file, pkg } = tmpWorkspace('qea-fast-digest-');
+  try {
+    const db = new DatabaseSync(file);
+    const rootId = db.prepare('SELECT Package_ID FROM t_package WHERE ea_guid=?').get(pkg.ea_guid).Package_ID;
+    const elementIds = [];
+    db.exec('BEGIN');
+    for (let i = 0; i < 8; i += 1) {
+      const g = newGuid();
+      db.prepare('INSERT INTO t_object (Object_Type,Name,Alias,Note,Package_ID,Stereotype,Status,ea_guid) VALUES (?,?,?,?,?,?,?,?)')
+        .run('Class', `Digest Node ${i}`, '', `node description ${i}`, rootId, 'BusinessObject', 'Proposed', g);
+      elementIds.push(Number(db.prepare('SELECT Object_ID FROM t_object WHERE ea_guid=?').get(g).Object_ID));
+    }
+    const canonicalGuid = newGuid();
+    const canonicalId = Number(db.prepare('INSERT INTO t_object (Object_Type,Name,Alias,Note,Package_ID,Stereotype,Status,ea_guid) VALUES (?,?,?,?,?,?,?,?)')
+      .run('Class', 'Canonical Digest Noise', '', '', rootId, 'BusinessObject', 'Proposed', canonicalGuid).lastInsertRowid);
+    db.prepare("INSERT INTO t_objectproperties (Object_ID, Property, Value, Notes) VALUES (?, 'schema_id', 'canonical-digest-x', '')").run(canonicalId);
+
+    const diagramDefs = [
+      { name: 'Digest Big View', description: 'B'.repeat(220), members: elementIds.slice(0, 6) },
+      { name: 'Digest Small View', description: 'small view description', members: elementIds.slice(6, 8) },
+      { name: 'Digest Empty View', description: '', members: [] },
+    ];
+    const diagramIds = [];
+    for (const def of diagramDefs) {
+      const g = newGuid();
+      db.prepare('INSERT INTO t_diagram (Package_ID,Diagram_Type,Name,Notes,ea_guid) VALUES (?,?,?,?,?)').run(rootId, 'Logical', def.name, def.description, g);
+      const dId = Number(db.prepare('SELECT Diagram_ID FROM t_diagram WHERE ea_guid=?').get(g).Diagram_ID);
+      diagramIds.push(dId);
+      def.members.forEach((objectId, index) => {
+        db.prepare('INSERT INTO t_diagramobjects (Diagram_ID,Object_ID,RectLeft,RectTop,RectRight,RectBottom,Sequence) VALUES (?,?,?,?,?,?,?)')
+          .run(dId, objectId, index * 200, 100, index * 200 + 160, 20, index + 1);
+      });
+    }
+    for (let i = 0; i < 3; i += 1) {
+      const rg = newGuid();
+      db.prepare('INSERT INTO t_connector (Name,Direction,Notes,Connector_Type,Stereotype,Start_Object_ID,End_Object_ID,SourceIsAggregate,DestIsAggregate,ea_guid) VALUES (?,?,?,?,?,?,?,?,?,?)')
+        .run(`digest link ${i}`, 'Source -> Destination', '', 'Association', 'Association', elementIds[i], elementIds[i + 1], 0, 0, rg);
+      const connId = Number(db.prepare('SELECT Connector_ID FROM t_connector WHERE ea_guid=?').get(rg).Connector_ID);
+      db.prepare('INSERT INTO t_diagramlinks (DiagramID,ConnectorID,Geometry,Style,Hidden,Path) VALUES (?,?,?,?,0,?)').run(diagramIds[0], connId, '', '', '');
+    }
+    db.exec('COMMIT');
+    db.close();
+
+    // generous budget: full orientation with all cards, no truncation
+    const full = await callTool('qea_read_model', { workspaceRoot: dir, kind: 'package', detail: 'digest', budgetTokens: 6000 });
+    assert.equal(full.status, 'passed');
+    assert.ok(full.draftRevision);
+    assert.equal(full.detail, 'digest');
+    assert.equal(full.scope.kind, 'working-model');
+    assert.equal(full.scope.packageGuid, null);
+    assert.deepEqual(full.summary, { packages: 2, elements: 9, relationships: 3, diagrams: 3 }, 'working-model counts include the template package object and exclude the canonical projection element');
+    assert.equal(full.diagnostics.orphanElements, 5, 'template package object plus four unconnected elements');
+    assert.equal(full.diagnostics.danglingRelationships, 0);
+    assert.equal(full.diagnostics.emptyDiagrams, 1);
+    assert.equal(full.diagnostics.duplicateNameGroups, 0);
+    assert.equal(full.diagrams.total, 3);
+    assert.equal(full.diagrams.included, 3);
+    assert.equal(full.diagrams.omitted, 0);
+    assert.equal(full.budget.exhausted, false);
+    assert.equal(full.budget.tokens, 6000);
+    assert.equal(full.budget.maxChars, 24000);
+    assert.equal(full.diagrams.items[0].name, 'Digest Big View', 'largest diagram card comes first');
+    assert.equal(full.diagrams.items[0].elementCount, 6);
+    assert.equal(full.diagrams.items[0].relationshipCount, 3);
+    assert.ok(full.diagrams.items[0].description.length <= 141 && full.diagrams.items[0].description.endsWith('…'), 'card description is truncated');
+    assert.ok(Array.isArray(full.diagrams.items[0].topElements));
+    assert.ok(full.hubs.length > 0);
+    assert.ok(full.elementTypes.length > 0);
+    assert.ok(full.relationshipTypes.length > 0);
+    assert.equal(full.diagrams.items.some((card) => /Canonical Digest Noise/.test(JSON.stringify(card))), false);
+    assert.ok(sizeOf(full) <= 6000 * 4, `digest stays within generous budget (got ${sizeOf(full)})`);
+    assertCompact(full);
+
+    // tight budget: hard cap honored, truncation is explicit, never silently dropped
+    const tight = await callTool('qea_read_model', { workspaceRoot: dir, kind: 'package', detail: 'digest', budgetTokens: 400 });
+    assert.equal(tight.status, 'passed');
+    assert.equal(tight.budget.tokens, 400);
+    assert.equal(tight.budget.maxChars, 1600);
+    assert.equal(tight.budget.exhausted, true);
+    assert.ok(tight.diagrams.omitted > 0, 'tight budget omits diagram cards instead of exceeding the cap');
+    assert.equal(tight.diagrams.included, tight.diagrams.items.length);
+    assert.equal(tight.diagrams.included + tight.diagrams.omitted, tight.diagrams.total);
+    assert.equal(tight.summary.elements, 9, 'skeleton counts stay exact under tight budget');
+    assert.ok(sizeOf(tight) <= 400 * 4, `tight digest honors budget (got ${sizeOf(tight)})`);
+    assertCompact(tight);
+
+    // default budget works without an explicit budgetTokens (auto first scan, no human prompt needed)
+    const byDefault = await callTool('qea_read_model', { workspaceRoot: dir, kind: 'package', detail: 'digest' });
+    assert.equal(byDefault.status, 'passed');
+    assert.equal(byDefault.budget.tokens, 2000);
+    assert.ok(sizeOf(byDefault) <= 2000 * 4);
+
+    // package scope: guid narrows to the package subtree
+    const scoped = await callTool('qea_read_model', { workspaceRoot: dir, kind: 'package', detail: 'digest', guid: pkg.ea_guid });
+    assert.equal(scoped.scope.packageGuid, pkg.ea_guid);
+    assert.equal(scoped.summary.elements, 9);
+
+    await assert.rejects(
+      () => callTool('qea_read_model', { workspaceRoot: dir, kind: 'package', detail: 'digest', budgetTokens: 50 }),
+      /budgetTokens must be a number >= 200/
+    );
+    await assert.rejects(
+      () => callTool('qea_read_model', { workspaceRoot: dir, kind: 'package', detail: 'digest', guid: newGuid() }),
+      /package not found/
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('S8 qea_read_changes includeLayout:false isolates semantic delta and points unknown baseline at budgeted digest', async () => {
+  const { dir, file, pkg } = tmpWorkspace('qea-fast-semantic-delta-');
+  try {
+    const diagram = (await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addDiagram', packageGuid: pkg.ea_guid, diagram: { name: 'Semantic Delta View' } }],
+    })).results[0].diagram;
+    const a = (await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addElement', packageGuid: pkg.ea_guid, diagramGuid: diagram.ea_guid, geometry: { left: 0, top: 80, right: 160, bottom: 0 }, element: { name: 'Semantic A', type: 'Business Object', description: 'before' } }],
+    })).results[0].element;
+    const baseline = await callTool('qea_read_layout', { workspaceRoot: dir, diagramGuid: diagram.ea_guid });
+    const r0 = baseline.draftRevision;
+
+    // human moves a box only: semantic review sees no semantic change and knows layout churn was omitted
+    let db = new DatabaseSync(file);
+    db.prepare('UPDATE t_diagramobjects SET RectLeft=? WHERE Object_ID=(SELECT Object_ID FROM t_object WHERE ea_guid=?)').run(640, a.ea_guid);
+    db.close();
+    const layoutOnly = await callTool('qea_read_changes', { workspaceRoot: dir, since: r0, includeLayout: false });
+    assert.equal(layoutOnly.baselineKnown, true);
+    assert.equal(layoutOnly.unchanged, false, 'revision still advances on layout change');
+    assert.equal(layoutOnly.semanticUnchanged, true);
+    assert.equal(layoutOnly.layoutChangesOmitted, 1);
+    assert.deepEqual(layoutOnly.changes, { added: [], updated: [], removed: [] });
+    const r1 = layoutOnly.draftRevision;
+
+    // default includes layout changes (backward compatible)
+    const withLayout = await callTool('qea_read_changes', { workspaceRoot: dir, since: r0 });
+    assert.equal(withLayout.changes.updated.length, 1);
+    assert.equal(withLayout.changes.updated[0].kind, 'layout-element');
+
+    // human edits a description: semantic review receives the update
+    db = new DatabaseSync(file);
+    db.prepare('UPDATE t_object SET Note=? WHERE ea_guid=?').run('after', a.ea_guid);
+    db.close();
+    const semantic = await callTool('qea_read_changes', { workspaceRoot: dir, since: r1, includeLayout: false });
+    assert.equal(semantic.semanticUnchanged, false);
+    assert.equal(semantic.layoutChangesOmitted, 0);
+    const change = semantic.changes.updated.find((entry) => entry.kind === 'element' && entry.ea_guid === a.ea_guid);
+    assert.ok(change);
+    assert.deepEqual(change.changes.description, { from: 'before', to: 'after' });
+
+    // unknown baseline: no full dump; hint tells the agent to auto-run the budgeted digest (no human prompt)
+    const unknown = await callTool('qea_read_changes', { workspaceRoot: dir, since: 'unknown-revision' });
+    assert.equal(unknown.baselineKnown, false);
+    assert.equal(unknown.reset, true);
+    assert.equal(unknown.changes, null);
+    assert.match(unknown.hint, /detail="digest"/);
+    assert.match(unknown.hint, /no human confirmation needed/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('S6 qea fast limits: 60-node draft — bounded payloads and sub-second round trips', async (t) => {
   const { dir, file, pkg } = tmpWorkspace('qea-fast-limits-');
   try {
@@ -557,6 +726,10 @@ test('S0 schema: the split QEA fast-interface tools are advertised with focused 
   const changes = TOOLS.find((tool) => tool.name === 'qea_read_changes');
   assert.ok(readModel && readLayout && applyLayout && find && changes);
   assert.ok(readModel.inputSchema.properties.detail);
+  assert.ok(readModel.inputSchema.properties.detail.enum.includes('digest'));
+  assert.ok(readModel.inputSchema.properties.budgetTokens);
+  assert.match(readModel.description, /detail:"digest"/);
+  assert.match(readModel.description, /budgetTokens/);
   assert.match(readModel.description, /NO geometry\/routes\/layoutHealth/);
   assert.ok(readLayout.inputSchema.properties.healthOnly);
   assert.ok(readLayout.inputSchema.properties.raw);
@@ -564,4 +737,7 @@ test('S0 schema: the split QEA fast-interface tools are advertised with focused 
   assert.ok(applyLayout.inputSchema.properties.layout);
   assert.ok(find.inputSchema.properties.query);
   assert.ok(changes.inputSchema.properties.since);
+  assert.ok(changes.inputSchema.properties.includeLayout);
+  assert.match(changes.description, /session-only/);
+  assert.match(changes.description, /baselineKnown:false/);
 });

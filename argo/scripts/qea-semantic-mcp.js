@@ -204,11 +204,185 @@ function diagramSemanticFull(db, row, mapping, options = {}) {
     packageGuid: pkg?.ea_guid || null, provenance: isCanonicalDiagram(db,row) ? 'canonical-projection' : 'qea-working-model', elements: objects, relationships, layoutHealth };
 }
 
+// ---- Budgeted first-scan digest (working-model orientation) ----
+const DIGEST_DEFAULT_BUDGET_TOKENS = 2000;
+const DIGEST_MIN_BUDGET_TOKENS = 200;
+const DIGEST_CHARS_PER_TOKEN = 4;
+const DIGEST_WRAPPER_RESERVE_CHARS = 160;
+const DIGEST_DESCRIPTION_MAX = 140;
+const DIGEST_CARD_TOP_ELEMENTS = 4;
+const DIGEST_TYPE_LIMIT = 5;
+const DIGEST_HUB_LIMIT = 5;
+
+function resolveDigestBudgetTokens(value) {
+  if (value === undefined || value === null || value === '') return DIGEST_DEFAULT_BUDGET_TOKENS;
+  const tokens = Number(value);
+  if (!Number.isFinite(tokens) || tokens < DIGEST_MIN_BUDGET_TOKENS) {
+    throw new Error(`budgetTokens must be a number >= ${DIGEST_MIN_BUDGET_TOKENS} (default ${DIGEST_DEFAULT_BUDGET_TOKENS})`);
+  }
+  return Math.floor(tokens);
+}
+function truncateDigestText(value, max) {
+  const raw = text(value);
+  return raw.length <= max ? raw : raw.slice(0, Math.max(0, max - 1)) + '…';
+}
+function digestSubset(snapshot, packageGuid) {
+  if (!packageGuid) {
+    return { packages: snapshot.packages, elements: snapshot.elements, relationships: snapshot.relationships, diagrams: snapshot.diagrams };
+  }
+  if (!snapshot.packages[packageGuid]) throw new Error('package not found for EA GUID: ' + packageGuid);
+  const packageIds = new Set([packageGuid]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const pkg of Object.values(snapshot.packages)) {
+      if (pkg.parentGuid && packageIds.has(pkg.parentGuid) && !packageIds.has(pkg.ea_guid)) {
+        packageIds.add(pkg.ea_guid);
+        grew = true;
+      }
+    }
+  }
+  const packages = {};
+  for (const [key, value] of Object.entries(snapshot.packages)) if (packageIds.has(key)) packages[key] = value;
+  const elements = {};
+  for (const [key, value] of Object.entries(snapshot.elements)) if (value.packageGuid && packageIds.has(value.packageGuid)) elements[key] = value;
+  const elementIds = new Set(Object.keys(elements));
+  const relationships = {};
+  for (const [key, value] of Object.entries(snapshot.relationships)) {
+    if ((value.sourceGuid && elementIds.has(value.sourceGuid)) || (value.targetGuid && elementIds.has(value.targetGuid))) relationships[key] = value;
+  }
+  const diagrams = {};
+  for (const [key, value] of Object.entries(snapshot.diagrams)) if (value.packageGuid && packageIds.has(value.packageGuid)) diagrams[key] = value;
+  return { packages, elements, relationships, diagrams };
+}
+function sortedCounts(items, keyOf, limit) {
+  const counts = new Map();
+  for (const item of items) {
+    const key = text(keyOf(item)) || '(untyped)';
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, limit)
+    .map(([name, count]) => ({ name, count }));
+}
+function buildPackageDigest(snapshot, revision, request = {}) {
+  const packageGuid = text(request.guid).trim() || null;
+  const tokens = resolveDigestBudgetTokens(request.budgetTokens);
+  const maxChars = tokens * DIGEST_CHARS_PER_TOKEN;
+  const contentLimit = Math.max(0, maxChars - DIGEST_WRAPPER_RESERVE_CHARS);
+  const workingLimit = Math.max(0, contentLimit - 24);
+  const subset = digestSubset(snapshot, packageGuid);
+  const elements = Object.values(subset.elements);
+  const relationships = Object.values(subset.relationships);
+  const diagrams = Object.values(subset.diagrams);
+
+  const degree = new Map();
+  let danglingRelationships = 0;
+  for (const rel of relationships) {
+    const source = subset.elements[rel.sourceGuid];
+    const target = subset.elements[rel.targetGuid];
+    if (!snapshot.elements[rel.sourceGuid] || !snapshot.elements[rel.targetGuid]) danglingRelationships += 1;
+    if (source) degree.set(source.ea_guid, (degree.get(source.ea_guid) || 0) + 1);
+    if (target) degree.set(target.ea_guid, (degree.get(target.ea_guid) || 0) + 1);
+  }
+  const orphanElements = elements.filter((element) => !degree.has(element.ea_guid)).length;
+  const duplicateGroups = new Map();
+  for (const element of elements) {
+    const key = text(element.type) + '\u0000' + text(element.name).trim().toLowerCase().replace(/\s+/g, ' ');
+    duplicateGroups.set(key, (duplicateGroups.get(key) || 0) + 1);
+  }
+  const duplicateNameGroups = [...duplicateGroups.values()].filter((count) => count > 1).length;
+  const emptyDiagrams = diagrams.filter((diagram) => !(diagram.members || []).length).length;
+
+  const hubs = elements
+    .map((element) => ({ name: element.name, type: element.type, degree: degree.get(element.ea_guid) || 0 }))
+    .filter((hub) => hub.degree > 0)
+    .sort((a, b) => b.degree - a.degree || text(a.name).localeCompare(text(b.name)))
+    .slice(0, DIGEST_HUB_LIMIT);
+  const elementTypes = sortedCounts(elements, (element) => element.type, DIGEST_TYPE_LIMIT);
+  const relationshipTypes = sortedCounts(relationships, (rel) => rel.type, DIGEST_TYPE_LIMIT);
+
+  const result = {
+    draftRevision: revision,
+    detail: 'digest',
+    scope: { kind: 'working-model', packageGuid },
+    summary: {
+      packages: Object.keys(subset.packages).length,
+      elements: elements.length,
+      relationships: relationships.length,
+      diagrams: diagrams.length,
+    },
+    diagnostics: { orphanElements, danglingRelationships, duplicateNameGroups, emptyDiagrams },
+    budget: { tokens, maxChars, exhausted: false },
+    diagrams: { total: diagrams.length, included: 0, omitted: diagrams.length, items: [] },
+  };
+  let currentLength = JSON.stringify(result).length;
+  let truncated = false;
+  const tryAddField = (key, value) => {
+    if (!value || (Array.isArray(value) && !value.length)) return true;
+    const candidate = { ...result, [key]: value };
+    if (JSON.stringify(candidate).length <= workingLimit) {
+      result[key] = value;
+      currentLength = JSON.stringify(result).length;
+      return true;
+    }
+    truncated = true;
+    return false;
+  };
+  tryAddField('hubs', hubs);
+  tryAddField('elementTypes', elementTypes);
+  tryAddField('relationshipTypes', relationshipTypes);
+
+  const memberNamesByDiagram = (diagram) => (diagram.members || [])
+    .map((memberGuid) => subset.elements[memberGuid] || snapshot.elements[memberGuid])
+    .filter(Boolean)
+    .sort((a, b) => (degree.get(b.ea_guid) || 0) - (degree.get(a.ea_guid) || 0) || text(a.name).localeCompare(text(b.name)));
+  const cards = diagrams
+    .map((diagram) => ({ diagram, memberCount: (diagram.members || []).length }))
+    .sort((a, b) => b.memberCount - a.memberCount || text(a.diagram.name).localeCompare(text(b.diagram.name)) || text(a.diagram.ea_guid).localeCompare(text(b.diagram.ea_guid)));
+  for (const { diagram } of cards) {
+    const description = truncateDigestText(diagram.description, DIGEST_DESCRIPTION_MAX);
+    const topElements = memberNamesByDiagram(diagram).slice(0, DIGEST_CARD_TOP_ELEMENTS).map((element) => element.name);
+    const card = {
+      ea_guid: diagram.ea_guid,
+      name: diagram.name || '',
+      type: diagram.type || '',
+      ...(description ? { description } : {}),
+      elementCount: (diagram.members || []).length,
+      relationshipCount: (diagram.links || []).length,
+      ...(topElements.length ? { topElements } : {}),
+    };
+    const cardJson = JSON.stringify(card);
+    const growth = cardJson.length + (result.diagrams.items.length ? 1 : 0);
+    if (currentLength + growth > workingLimit) { truncated = true; break; }
+    result.diagrams.items.push(card);
+    currentLength += growth;
+  }
+  result.diagrams.included = result.diagrams.items.length;
+  result.diagrams.omitted = result.diagrams.total - result.diagrams.included;
+  result.budget.exhausted = truncated || result.diagrams.omitted > 0;
+  while (JSON.stringify(result).length > contentLimit && result.diagrams.items.length) {
+    result.diagrams.items.pop();
+    result.diagrams.included = result.diagrams.items.length;
+    result.diagrams.omitted = result.diagrams.total - result.diagrams.included;
+    result.budget.exhausted = true;
+  }
+  return result;
+}
+
 function readModel(file, request = {}, options = {}) {
   const kind = text(request.kind);
   const id = text(request.guid);
-  if (!['package','element','relationship','diagram'].includes(kind) || !id) throw new Error('kind (package|element|relationship|diagram) and EA guid are required');
+  if (!['package','element','relationship','diagram'].includes(kind)) throw new Error('kind (package|element|relationship|diagram) and EA guid are required');
   const detail = text(request.detail).trim() || 'index';
+  if (kind === 'package' && detail === 'digest') {
+    return withDb(file, db => {
+      const { revision, snapshot } = snapshotForDb(db, file, options);
+      return json('passed', buildPackageDigest(snapshot, revision, { guid: id, budgetTokens: request.budgetTokens }));
+    });
+  }
+  if (!id) throw new Error('kind (package|element|relationship|diagram) and EA guid are required');
   return withDb(file, db => {
     const revision = snapshotForDb(db, file, options).revision;
     if (kind === 'element') return json('passed', { draftRevision: revision, element: objectSemantic(db, objectByGuid(db,id),options.typeMapping) });
@@ -623,8 +797,24 @@ function snapshotChanges(previous, current) {
   }
   return { added, updated, removed };
 }
+function isLayoutChangeKind(kind) {
+  return kind === 'layout-element' || kind === 'layout-relationship';
+}
+function filterChangesByIncludeLayout(changes, includeLayout) {
+  if (includeLayout) return { changes, layoutChangesOmitted: 0 };
+  const filtered = { added: [], updated: [], removed: [] };
+  let layoutChangesOmitted = 0;
+  for (const bucket of ['added', 'updated', 'removed']) {
+    for (const entry of changes[bucket] || []) {
+      if (isLayoutChangeKind(entry.kind)) layoutChangesOmitted += 1;
+      else filtered[bucket].push(entry);
+    }
+  }
+  return { changes: filtered, layoutChangesOmitted };
+}
 function readChanges(file, request = {}, options = {}) {
   const since = text(request.since).trim();
+  const includeLayout = request.includeLayout !== false;
   return withDb(file, db => {
     const { revision, snapshot } = snapshotForDb(db, file, options);
     const baseline = since ? snapshotCache.get(path.resolve(file) + '|' + since) : null;
@@ -643,7 +833,7 @@ function readChanges(file, request = {}, options = {}) {
         unchanged: false,
         summary,
         changes: null,
-        hint: 'no cached baseline for since; call qea_read_model / qea_read_layout / qea_find to obtain a draftRevision, or read the target directly',
+        hint: 'no cached baseline for since; run a budgeted first scan with qea_read_model(kind="package", detail="digest", budgetTokens=<n>) and adopt its draftRevision as the session cursor (no human confirmation needed)',
       });
     }
     if (since === revision) {
@@ -653,18 +843,25 @@ function readChanges(file, request = {}, options = {}) {
         baselineKnown: true,
         reset: false,
         unchanged: true,
+        semanticUnchanged: true,
+        layoutChangesOmitted: 0,
         summary,
         changes: { added: [], updated: [], removed: [] },
       });
     }
+    const { changes, layoutChangesOmitted } = filterChangesByIncludeLayout(snapshotChanges(baseline, snapshot), includeLayout);
+    const semanticUnchanged = changes.added.length === 0 && changes.updated.length === 0 && changes.removed.length === 0;
     return json('passed', {
       draftRevision: revision,
       since,
       baselineKnown: true,
       reset: false,
       unchanged: false,
+      semanticUnchanged,
+      includeLayout,
+      layoutChangesOmitted,
       summary,
-      changes: snapshotChanges(baseline, snapshot),
+      changes,
     });
   });
 }
