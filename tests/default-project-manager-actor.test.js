@@ -6,6 +6,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
+const ISOLATED_APPDATA = fs.mkdtempSync(path.join(os.tmpdir(), 'default-project-manager-test-appdata-'));
+process.env.APPDATA = ISOLATED_APPDATA;
+process.on('exit', () => { try { fs.rmSync(ISOLATED_APPDATA, { recursive: true, force: true }); } catch { /* best-effort test isolation cleanup */ } });
+
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_GRAPH_SOURCE = path.join(ROOT, 'argo', 'defaults', 'design', 'KG', 'SystemArchitecture.json');
 

@@ -6,6 +6,10 @@ const path = require('node:path');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 
+const ISOLATED_APPDATA = fs.mkdtempSync(path.join(os.tmpdir(), 'argo-workspace-bootstrap-appdata-'));
+process.env.APPDATA = ISOLATED_APPDATA;
+process.on('exit', () => { try { fs.rmSync(ISOLATED_APPDATA, { recursive: true, force: true }); } catch { /* best-effort test isolation cleanup */ } });
+
 const ROOT = path.resolve(__dirname, '..');
 const { initializeWorkspace } = require(path.join(ROOT, 'argo', 'scripts', 'argo-mcp-server.js'));
 
