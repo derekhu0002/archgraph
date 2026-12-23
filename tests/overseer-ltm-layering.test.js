@@ -20,7 +20,7 @@ const LAYERS = ['overseer-rules-001', 'overseer-retrieval-001', 'overseer-produc
 const CORE_REQUIRED = ['overseer-memory-tiers-001', 'overseer-vision-001', 'overseer-wiki-eval-001'];
 const MEMBERS_BY_VIEW = {
   'overseer-ltm-001': [
-    'agent', 'argo-mcp',
+    'agent', 'argo-mcp', 'overseer-analysis-element-subtables-001',
     'overseer-archimate-role-001', 'overseer-default-pm-actor-001', 'overseer-diagram-redraw-dark-001',
     'overseer-doubao-adaptation-001', 'overseer-email-format-ref-001', 'overseer-failure-exp-concept-001',
     'overseer-federation-center-design-001', 'overseer-federation-vision-001', 'overseer-memory-tiers-001',
