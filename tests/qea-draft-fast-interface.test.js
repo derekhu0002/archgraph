@@ -13,10 +13,13 @@
 //       truncation flags, canonical projection excluded, invalid budget rejected
 //   S8  semantic-only change feed: includeLayout:false filters layout-only churn, layoutChangesOmitted reported,
 //       unknown baseline points to the budgeted digest first scan (session-only cursor)
+//   S9  session-scoped baseline across processes: sidecar reload gives exact delta in a new process, session ids
+//       stay isolated, since===revision short-circuits without a baseline, endSession clears memory + sidecar
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { spawnSync } = require('node:child_process');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -638,6 +641,95 @@ test('S8 qea_read_changes includeLayout:false isolates semantic delta and points
   }
 });
 
+test('S9 session-scoped baseline: survives a new process via sidecar, stays isolated, and revision-match needs no baseline', async () => {
+  const { dir, file, pkg } = tmpWorkspace('qea-fast-session-baseline-');
+  try {
+    const diagram = (await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addDiagram', packageGuid: pkg.ea_guid, diagram: { name: 'Session Baseline View' } }],
+    })).results[0].diagram;
+    const element = (await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addElement', packageGuid: pkg.ea_guid, diagramGuid: diagram.ea_guid, element: { name: 'Session Node', type: 'Business Object', description: 'before' } }],
+    })).results[0].element;
+
+    // process A obtains the baseline cursor with a session id -> snapshot persisted to the session sidecar
+    const baseline = await callTool('qea_read_layout', { workspaceRoot: dir, diagramGuid: diagram.ea_guid, sessionId: 'session-A' });
+    const r0 = baseline.draftRevision;
+    assert.ok(r0);
+
+    const db = new DatabaseSync(file);
+    db.prepare('UPDATE t_object SET Note=? WHERE ea_guid=?').run('after', element.ea_guid);
+    db.close();
+    const current = await callTool('qea_read_layout', { workspaceRoot: dir, diagramGuid: diagram.ea_guid });
+    const r1 = current.draftRevision;
+    assert.notEqual(r0, r1);
+
+    const runChild = (args, envOverride = {}) => {
+      const serverPath = path.join(ROOT, 'argo', 'scripts', 'systemarchitecture-mcp-server.js');
+      const script = [
+        `const { callTool } = require(${JSON.stringify(serverPath)});`,
+        `(async () => {`,
+        `  const r = await callTool('qea_read_changes', ${JSON.stringify(args)});`,
+        `  console.log(JSON.stringify({ status: r.status, baselineKnown: r.baselineKnown, baselineSource: r.baselineSource, reset: r.reset, unchanged: r.unchanged, semanticUnchanged: r.semanticUnchanged, changes: r.changes, sessionEnded: r.sessionEnded, cleared: r.cleared }));`,
+        `})().catch((error) => { console.error(error); process.exit(1); });`,
+      ].join('\n');
+      const env = { ...process.env };
+      for (const key of ['ARGO_QEA_SESSION_ID', 'ARGO_SESSION_ID', 'PAPERCLIP_SESSION_ID', 'OPENCODE_SESSION_ID']) delete env[key];
+      Object.assign(env, envOverride);
+      const child = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8', env });
+      assert.equal(child.status, 0, `child process failed: ${child.stderr}`);
+      const lines = child.stdout.trim().split(/\r?\n/).filter(Boolean);
+      return JSON.parse(lines[lines.length - 1]);
+    };
+
+    // a NEW process using the same logical session (env-provided id) reloads the sidecar baseline and computes the exact delta
+    const childSameSession = runChild(
+      { workspaceRoot: dir, since: r0, includeLayout: false },
+      { ARGO_QEA_SESSION_ID: 'session-A' }
+    );
+    assert.equal(childSameSession.status, 'passed');
+    assert.equal(childSameSession.baselineKnown, true);
+    assert.equal(childSameSession.baselineSource, 'session-sidecar');
+    assert.equal(childSameSession.unchanged, false);
+    const descriptionChange = childSameSession.changes.updated.find((entry) => entry.kind === 'element' && entry.ea_guid === element.ea_guid);
+    assert.ok(descriptionChange, 'exact description delta is computed in the new process');
+    assert.deepEqual(descriptionChange.changes.description, { from: 'before', to: 'after' });
+
+    // session isolation: another session id neither hits the in-memory entry nor the sidecar of session-A
+    const otherSessionInProcess = await callTool('qea_read_changes', { workspaceRoot: dir, since: r0, includeLayout: false, sessionId: 'session-B' });
+    assert.equal(otherSessionInProcess.baselineKnown, false);
+    assert.equal(otherSessionInProcess.reset, true);
+    const childOtherSession = runChild({ workspaceRoot: dir, since: r0, includeLayout: false, sessionId: 'session-B' });
+    assert.equal(childOtherSession.baselineKnown, false, 'different session cannot read session-A baseline');
+
+    // unchanged short-circuit: revision equality needs no cached baseline (e.g. fresh process + fresh session)
+    const childRevisionMatch = runChild({ workspaceRoot: dir, since: r1, includeLayout: false, sessionId: 'session-C' });
+    assert.equal(childRevisionMatch.status, 'passed');
+    assert.equal(childRevisionMatch.baselineKnown, true);
+    assert.equal(childRevisionMatch.baselineSource, 'revision-match');
+    assert.equal(childRevisionMatch.unchanged, true);
+    assert.equal(childRevisionMatch.semanticUnchanged, true);
+    assert.deepEqual(childRevisionMatch.changes, { added: [], updated: [], removed: [] });
+
+    // endSession clears both memory and sidecar immediately
+    const ended = await callTool('qea_read_changes', { workspaceRoot: dir, sessionId: 'session-A', endSession: true });
+    assert.equal(ended.status, 'passed');
+    assert.equal(ended.sessionEnded, true);
+    assert.ok(ended.cleared >= 1, 'endSession reports cleared cache entries');
+    const afterEndInProcess = await callTool('qea_read_changes', { workspaceRoot: dir, since: r0, includeLayout: false, sessionId: 'session-A' });
+    assert.equal(afterEndInProcess.baselineKnown, false, 'ended session baseline is gone from memory and sidecar');
+    const childAfterEnd = runChild({ workspaceRoot: dir, since: r0, includeLayout: false, sessionId: 'session-A' });
+    assert.equal(childAfterEnd.baselineKnown, false, 'new process also finds no baseline after endSession');
+    await assert.rejects(
+      () => callTool('qea_read_changes', { workspaceRoot: dir, endSession: true }),
+      /sessionId/
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('S6 qea fast limits: 60-node draft — bounded payloads and sub-second round trips', async (t) => {
   const { dir, file, pkg } = tmpWorkspace('qea-fast-limits-');
   try {
@@ -728,8 +820,10 @@ test('S0 schema: the split QEA fast-interface tools are advertised with focused 
   assert.ok(readModel.inputSchema.properties.detail);
   assert.ok(readModel.inputSchema.properties.detail.enum.includes('digest'));
   assert.ok(readModel.inputSchema.properties.budgetTokens);
+  assert.ok(readModel.inputSchema.properties.sessionId);
   assert.match(readModel.description, /detail:"digest"/);
   assert.match(readModel.description, /budgetTokens/);
+  assert.match(readModel.description, /ARGO_QEA_SESSION_ID/);
   assert.match(readModel.description, /NO geometry\/routes\/layoutHealth/);
   assert.ok(readLayout.inputSchema.properties.healthOnly);
   assert.ok(readLayout.inputSchema.properties.raw);
@@ -738,6 +832,9 @@ test('S0 schema: the split QEA fast-interface tools are advertised with focused 
   assert.ok(find.inputSchema.properties.query);
   assert.ok(changes.inputSchema.properties.since);
   assert.ok(changes.inputSchema.properties.includeLayout);
-  assert.match(changes.description, /session-only/);
+  assert.ok(changes.inputSchema.properties.sessionId);
+  assert.ok(changes.inputSchema.properties.endSession);
+  assert.match(changes.description, /ARGO_QEA_SESSION_ID/);
+  assert.match(changes.description, /endSession/);
   assert.match(changes.description, /baselineKnown:false/);
 });

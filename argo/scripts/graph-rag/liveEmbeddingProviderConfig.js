@@ -99,6 +99,9 @@ const HOST_ONLY_ENV_KEYS = Object.freeze([
   'ARGO_SCHEMA_DIR',
   'ARGO_ACTOR_ELEMENT_TYPE',
   'ARGO_EA_QEA',
+  // QEA draft session-scoped baseline (qea-semantic-mcp.js): injected by the
+  // harness/control plane (or passed as the tool sessionId argument); not a .env setting.
+  'ARGO_QEA_SESSION_ID',
   'ARGO_WORKSPACE_ROOTS',
   'ARGO_SERVER_PATH',
   'GRAPH_MCP_URL',

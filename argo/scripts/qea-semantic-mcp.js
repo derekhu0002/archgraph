@@ -4,6 +4,7 @@
 // identities and model concepts (package, element, relationship, diagram).
 const { DatabaseSync } = require('node:sqlite');
 const crypto = require('node:crypto');
+const fs = require('node:fs');
 const path = require('node:path');
 const { elementObjectType, canonicalArchimateType, relationshipMap, deterministicGuid, parseRoutePoints, parseEdgeToken } = require('./ea-qea-sync-lib.js');
 const losslessWriteGate = require('./lossless-write-gate.js');
@@ -614,13 +615,171 @@ function findModel(file, request = {}, options = {}) {
 // ---- Draft revision + incremental change feed (working-model only) ----
 const snapshotCache = new Map();
 const MAX_CACHED_SNAPSHOTS = 24;
-function rememberSnapshot(file, revision, snapshot) {
-  const cacheKey = path.resolve(file) + '|' + revision;
-  snapshotCache.set(cacheKey, snapshot);
+const MAX_SESSION_CACHE_REVISIONS = 4;
+const MAX_SESSION_CACHE_SESSIONS = 16;
+const SESSION_CACHE_DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
+
+function resolveQeaSessionId(options = {}) {
+  const candidates = [
+    options.sessionId,
+    process.env.ARGO_QEA_SESSION_ID,
+    process.env.PAPERCLIP_SESSION_ID,
+    process.env.OPENCODE_SESSION_ID,
+  ];
+  for (const candidate of candidates) {
+    const value = text(candidate).trim();
+    if (value) return value;
+  }
+  return '';
+}
+function qeaSessionKey(options = {}) {
+  const sessionId = resolveQeaSessionId(options);
+  return sessionId ? crypto.createHash('sha256').update(sessionId).digest('hex').slice(0, 16) : '';
+}
+function snapshotCacheKey(file, revision, sessionKey = '') {
+  return path.resolve(file) + '|' + (sessionKey ? sessionKey + '|' : '') + revision;
+}
+function cacheSnapshot(file, revision, snapshot, sessionKey = '') {
+  snapshotCache.set(snapshotCacheKey(file, revision, sessionKey), snapshot);
   while (snapshotCache.size > MAX_CACHED_SNAPSHOTS) {
     const oldest = snapshotCache.keys().next().value;
     snapshotCache.delete(oldest);
   }
+}
+function sessionCacheRoot(file) {
+  return path.join(path.dirname(path.resolve(file)), '.argo', 'temp', 'qea-session-cache');
+}
+function sessionCacheDir(file, sessionKey) {
+  return path.join(sessionCacheRoot(file), sessionKey);
+}
+function draftCacheDir(file, sessionKey) {
+  const draftKey = crypto.createHash('sha256').update(path.resolve(file)).digest('hex').slice(0, 16);
+  return path.join(sessionCacheDir(file, sessionKey), draftKey);
+}
+function touchDirectory(dir) {
+  try {
+    const now = new Date();
+    fs.utimesSync(dir, now, now);
+  } catch { /* best-effort */ }
+}
+function pruneSessionRevisions(dir, keepName) {
+  const entries = fs.readdirSync(dir)
+    .filter((name) => name.endsWith('.json'))
+    .map((name) => {
+      const full = path.join(dir, name);
+      let mtimeMs = 0;
+      try { mtimeMs = fs.statSync(full).mtimeMs; } catch { /* ignore */ }
+      return { name, full, mtimeMs };
+    })
+    .sort((a, b) => b.mtimeMs - a.mtimeMs || a.name.localeCompare(b.name));
+  const keep = new Set();
+  if (keepName) keep.add(keepName);
+  for (const entry of entries) {
+    if (keep.size >= MAX_SESSION_CACHE_REVISIONS) break;
+    keep.add(entry.name);
+  }
+  for (const entry of entries) {
+    if (!keep.has(entry.name)) {
+      try { fs.rmSync(entry.full, { force: true }); } catch { /* ignore */ }
+    }
+  }
+}
+function pruneSessionCacheSessions(root, currentSessionKey) {
+  const ttlMs = SESSION_CACHE_DEFAULT_TTL_MS;
+  const now = Date.now();
+  let entries = [];
+  try {
+    entries = fs.readdirSync(root)
+      .map((name) => {
+        const full = path.join(root, name);
+        try {
+          const stat = fs.statSync(full);
+          return stat.isDirectory() ? { name, full, mtimeMs: stat.mtimeMs } : null;
+        } catch { return null; }
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.mtimeMs - a.mtimeMs);
+  } catch { return; }
+  entries.forEach((entry, index) => {
+    const expired = now - entry.mtimeMs > ttlMs;
+    const overflow = index >= MAX_SESSION_CACHE_SESSIONS;
+    if (entry.name !== currentSessionKey && (expired || overflow)) {
+      try { fs.rmSync(entry.full, { recursive: true, force: true }); } catch { /* ignore */ }
+    }
+  });
+}
+function persistSessionSnapshot(file, revision, snapshot, sessionKey) {
+  if (!sessionKey) return;
+  try {
+    const root = sessionCacheRoot(file);
+    const dir = draftCacheDir(file, sessionKey);
+    fs.mkdirSync(dir, { recursive: true });
+    const target = path.join(dir, revision + '.json');
+    const now = new Date();
+    if (!fs.existsSync(target)) {
+      const tmp = target + '.tmp-' + process.pid + '-' + crypto.randomBytes(4).toString('hex');
+      fs.writeFileSync(tmp, JSON.stringify(snapshot));
+      fs.renameSync(tmp, target);
+    } else {
+      try { fs.utimesSync(target, now, now); } catch { /* ignore */ }
+    }
+    touchDirectory(sessionCacheDir(file, sessionKey));
+    pruneSessionRevisions(dir, revision + '.json');
+    pruneSessionCacheSessions(root, sessionKey);
+  } catch { /* best-effort sidecar: never break QEA reads */ }
+}
+function loadSessionSnapshot(file, revision, sessionKey) {
+  if (!sessionKey) return null;
+  try {
+    const dir = draftCacheDir(file, sessionKey);
+    const target = path.join(dir, revision + '.json');
+    if (!fs.existsSync(target)) return null;
+    const snapshot = JSON.parse(fs.readFileSync(target, 'utf8'));
+    if (!snapshot || typeof snapshot !== 'object') return null;
+    const now = new Date();
+    try { fs.utimesSync(target, now, now); } catch { /* ignore */ }
+    touchDirectory(sessionCacheDir(file, sessionKey));
+    return snapshot;
+  } catch { return null; }
+}
+function clearSessionCache(file, sessionKey) {
+  if (!sessionKey) throw new Error('sessionId (or ARGO_QEA_SESSION_ID) is required to endSession');
+  let cleared = 0;
+  const dir = sessionCacheDir(file, sessionKey);
+  try {
+    if (fs.existsSync(dir)) {
+      const countFiles = (current) => {
+        let count = 0;
+        for (const name of fs.readdirSync(current)) {
+          const full = path.join(current, name);
+          try {
+            if (fs.statSync(full).isDirectory()) count += countFiles(full);
+            else count += 1;
+          } catch { /* ignore */ }
+        }
+        return count;
+      };
+      cleared += countFiles(dir);
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  } catch { /* ignore */ }
+  for (const key of [...snapshotCache.keys()]) {
+    if (key.includes('|' + sessionKey + '|')) {
+      snapshotCache.delete(key);
+      cleared += 1;
+    }
+  }
+  return cleared;
+}
+function lookupBaseline(file, revision, sessionKey) {
+  const memory = snapshotCache.get(snapshotCacheKey(file, revision, sessionKey));
+  if (memory) return { snapshot: memory, source: 'memory' };
+  const persisted = loadSessionSnapshot(file, revision, sessionKey);
+  if (persisted) {
+    cacheSnapshot(file, revision, persisted, sessionKey);
+    return { snapshot: persisted, source: 'session-sidecar' };
+  }
+  return null;
 }
 function snapshotForDb(db, file, options = {}) {
   const mapping = options.typeMapping;
@@ -712,7 +871,9 @@ function snapshotForDb(db, file, options = {}) {
   }
   const snapshot = { packages, elements, relationships, diagrams, placements, routes };
   const revision = crypto.createHash('sha1').update(JSON.stringify(snapshot)).digest('hex').slice(0, 16);
-  rememberSnapshot(file, revision, snapshot);
+  const sessionKey = qeaSessionKey(options);
+  cacheSnapshot(file, revision, snapshot, sessionKey);
+  persistSessionSnapshot(file, revision, snapshot, sessionKey);
   return { revision, snapshot };
 }
 function diffChangedFields(previous, next) {
@@ -813,17 +974,37 @@ function filterChangesByIncludeLayout(changes, includeLayout) {
   return { changes: filtered, layoutChangesOmitted };
 }
 function readChanges(file, request = {}, options = {}) {
+  const sessionKey = qeaSessionKey(options);
+  if (request.endSession === true) {
+    const cleared = clearSessionCache(file, sessionKey);
+    return json('passed', { sessionEnded: true, cleared });
+  }
   const since = text(request.since).trim();
   const includeLayout = request.includeLayout !== false;
   return withDb(file, db => {
     const { revision, snapshot } = snapshotForDb(db, file, options);
-    const baseline = since ? snapshotCache.get(path.resolve(file) + '|' + since) : null;
     const summary = {
       packages: Object.keys(snapshot.packages).length,
       elements: Object.keys(snapshot.elements).length,
       relationships: Object.keys(snapshot.relationships).length,
       diagrams: Object.keys(snapshot.diagrams).length,
     };
+    if (since && since === revision) {
+      return json('passed', {
+        draftRevision: revision,
+        since,
+        baselineKnown: true,
+        baselineSource: 'revision-match',
+        reset: false,
+        unchanged: true,
+        semanticUnchanged: true,
+        includeLayout,
+        layoutChangesOmitted: 0,
+        summary,
+        changes: { added: [], updated: [], removed: [] },
+      });
+    }
+    const baseline = since ? lookupBaseline(file, since, sessionKey) : null;
     if (!baseline) {
       return json('passed', {
         draftRevision: revision,
@@ -833,28 +1014,16 @@ function readChanges(file, request = {}, options = {}) {
         unchanged: false,
         summary,
         changes: null,
-        hint: 'no cached baseline for since; run a budgeted first scan with qea_read_model(kind="package", detail="digest", budgetTokens=<n>) and adopt its draftRevision as the session cursor (no human confirmation needed)',
+        hint: 'no cached baseline for since; run a budgeted first scan with qea_read_model(kind="package", detail="digest", budgetTokens=<n>) and adopt its draftRevision as the session cursor (no human confirmation needed). For cross-process continuity within one logical session, pass the same sessionId (or set ARGO_QEA_SESSION_ID) on the calls that produce and consume the cursor.',
       });
     }
-    if (since === revision) {
-      return json('passed', {
-        draftRevision: revision,
-        since,
-        baselineKnown: true,
-        reset: false,
-        unchanged: true,
-        semanticUnchanged: true,
-        layoutChangesOmitted: 0,
-        summary,
-        changes: { added: [], updated: [], removed: [] },
-      });
-    }
-    const { changes, layoutChangesOmitted } = filterChangesByIncludeLayout(snapshotChanges(baseline, snapshot), includeLayout);
+    const { changes, layoutChangesOmitted } = filterChangesByIncludeLayout(snapshotChanges(baseline.snapshot, snapshot), includeLayout);
     const semanticUnchanged = changes.added.length === 0 && changes.updated.length === 0 && changes.removed.length === 0;
     return json('passed', {
       draftRevision: revision,
       since,
       baselineKnown: true,
+      baselineSource: baseline.source,
       reset: false,
       unchanged: false,
       semanticUnchanged,
