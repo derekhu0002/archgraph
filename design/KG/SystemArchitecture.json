@@ -4659,7 +4659,7 @@
       "name": "项目总管工作记忆摘要",
       "type": "Business Object",
       "parent": "project-overseer-001",
-      "description": "项目总管工作记忆摘要（会话 · 2026-12-22 · 元素挂载 issue/task 子表需求分析，方案暂停落地）\n\n【本会话】1) 分析需求：在 Canonical KG 元素下挂载 issue/task（遗留问题跟踪），比对 testcases 现状（schema 定义、MCP 写合并/无损门禁、QEA 投影 testcases→t_objecttests）；核对 archgraph.qea：EA 有元素级子表 t_objecttests / t_objectproblems（ProblemType 词表）/ t_objectrisks 等，t_tasks/t_issues 为项目级表（无 Object_ID），element 级无 t_objecttasks。2) 需求经人类伙伴纠正：要 test case 类型——不是独立元素，而是元素挂载的多张子表/词表（任务、缺陷、问题修改等）。3) 给出方案：canonical 可扩展元素子表词表 + MCP 按元素/元素列表读写 + QEA 投影到 EA 元素级子表（如 t_objectproblems + ProblemType），覆盖幂等/清理/全量投影/roundtrip。4) 人类伙伴决定：本次方案暂停落地，会话暂时结束；未改代码、无 commit。详细任务摘要见 T2 元素 overseer-analysis-element-subtables-001。\n\n【待办】后续再与人类伙伴讨论：子表种类首批范围/可扩展词表、字段契约、EA 子表投影口径、element_ids 批量读、EA UI 可见性验证。上一会话遗留（若未完成）：等待重启宿主后正式验证 QEA draft 快接口。",
+      "description": "项目总管工作记忆摘要（会话 · 2026-12-23 · QEA draft 人机共建评审：预算首扫、语义增量、会话级跨进程基线、OpenCode 宿主 sessionID 自动注入）\n\n【会话目标与进展】1) 对照 canonical 意图图谱评审 draft 架构设计：指出 draft 为布局验证副稿非 canonical 基线（15/16 元素对应、描述过时、6 条自加关系、缺写锁/Neo4j 投影/业务层），提出人机共建场景的 token/速度优化：先 draft↔canonical diff，后按“draft 主要从头画、重叠少”改为 draftRevision 游标增量评审 + 首扫预算。2) 实施并发布三版：① 0.30.16（9ec4783）：qea_read_model(kind:package, detail:digest, budgetTokens) 预算首扫（working-model 骨架计数/诊断/hub/类型 + 按规模排序图卡片，~4 字符/token，默认 2000 最小 200，显式 exhausted/included/omitted），qea_read_changes 新增 includeLayout（false 过滤 layout-* 并报 semanticUnchanged/layoutChangesOmitted）；② 0.30.17（5fb3dde）：since===revision 先短路 unchanged（baselineSource:revision-match，无需基线），新增 sessionId 会话作用域把基线快照持久化到 <workspace>/.argo/temp/qea-session-cache/<hash(sessionId)>/<hash(draftPath)>/<revision>.json（会话隔离、每 draft 最近 4 revision、最多 16 会话、24h TTL），新进程重载得 exact delta（baselineSource:session-sidecar），endSession:true 清 memory+sidecar；③ 0.30.18（3cde0dd）：OpenCode 宿主插件 argo-cost-collector.js 的 tool.execute.before 从宿主 i.sessionID 自动写入 o.args.sessionId（argo_qea_* 专用，宿主值为准），彻底解决“无人设置 env”的缺口；env ARGO_QEA_SESSION_ID/PAPERCLIP_SESSION_ID 仅作无插件 harness 回退。\n\n【验证】npm test 933 tests / 931 pass / 0 fail（2 既有浏览器 skip）；validateSystemArchitecture 通过。真实 E2E（WSL 与 Windows OpenCode 均做）：会话 A 改 draft → 新会话 B 首扫 digest 得 revision 并落 sidecar → 退出进程 + 模拟人类改 description → 重启同一 OpenCode 会话（新进程）自动注入同 sessionID，qea_read_changes(since,includeLayout:false) 返回 baselineKnown:true / baselineSource:session-sidecar / 精确 description from→to；Windows 实测 revision 5afe1b0c014e4198 → 452f4df04d57cf41，description win-initial→win-edited-between-processes。\n\n【关键决策与原因】预算只约束进入模型上下文的 digest 载荷（服务端 snapshot 仍全量精确算 revision）；首扫自动不问人类；游标仍在调用方（会话）保存；baseline 仅做会话级 sidecar（不做跨会话全局）；内存 snapshot key 亦含 sessionKey 保证会话隔离；OpenCode sessionID 由宿主钩子掌握并注入，不靠环境变量或模型。\n\n【教训/陷阱】① 模板 EA-model-template.qea 自带 Model/Package1 与一个 package object（t_object），digest 计数预期需含它；② 新增 ARGO_* 环境键会触发 env-key-coverage 守卫，必须分类（已把 ARGO_QEA_SESSION_ID 加入 liveEmbeddingProviderConfig.js HOST_ONLY_ENV_KEYS；其余缓存/TTL 改为常量）；③ readChanges 原先把 baseline 查找放在 revision 相等判断前，重启后误报 baselineKnown:false，已调序；④ OpenCode run 的 MCP home workspace = server cwd，跨项目写被拒（WORKSPACE_WRITE_DENIED），E2E 须在测试工作区 cwd 运行；⑤ OpenCode plugin 的 tool.execute.before 参数在第二参 o.args，可修改 args。\n\n【当前状态/待办】0.30.16/17/18 已 publish 并部署 WSL/Windows，Windows OpenCode 已重启并完成 0.30.18 自动注入 E2E；新会话可直接开始真实业务 draft 共建使用。archgraph.qea 仍有未提交的工作区修改（人类 draft 改动 + 图谱写入投影更新），未纳入提交。TODO：待人类用真实业务触发 QEA draft 正式验证活动（原 pending 计划 overseer-validation-qea-fast-001）；E2E 临时工作区（WSL /root/qea-e2e-ws、/root/qea-e2e-auto；Windows Temp qea-win-e2e）可清理。\n\n【详细 T2 记录】overseer-argo-0-30-16-release-001、overseer-argo-0-30-17-release-001、overseer-argo-0-30-18-release-001；QEA 草稿服务元素 qea-draft-service-001 已更新全部功能描述与测试挂载。",
       "attributes": [
         {
           "name": "memoryTier",
@@ -4681,8 +4681,8 @@
         },
         {
           "name": "lastSummaryAt",
-          "value": "2026-12-18",
-          "description": "QEA draft 快接口交付（85ac486）+ 发布部署 archgraph-argo@0.30.12（c0f910c）；待重启并开展真实业务正式验证"
+          "value": "2026-12-23",
+          "description": "QEA draft 预算首扫/语义增量/会话级跨进程基线/OpenCode 宿主 sessionID 自动注入：发布 0.30.16–0.30.18，WSL+Windows OpenCode 真实 E2E 通过"
         },
         {
           "name": "commit",
@@ -5065,8 +5065,8 @@
         },
         {
           "name": "sessionHook",
-          "value": "await-human-restart-then-real-business-validation",
-          "description": "人类伙伴重启后通知；正式验证活动通过真实业务进行，记录 find/语义读/布局读/布局写/delta 的耗时、载荷、准度与反馈；计划详见 overseer-validation-qea-fast-001"
+          "value": "ready-for-new-session-real-draft-coauthoring",
+          "description": "本会话结束；新会话可开展真实业务 draft 人机共建；QEA 草稿正式验证计划 pending"
         }
       ],
       "testcases": [
