@@ -15854,6 +15854,46 @@
           "description": "WSL OpenCode 真实端到端：会话A改 draft；会话B digest 首扫落 sidecar；进程退出+人类修改后重启同一会话（新进程）读到 baselineSource:session-sidecar 并得到精确 description delta；新 session revision-match unchanged"
         }
       ]
+    },
+    {
+      "id": "overseer-argo-0-30-18-release-001",
+      "name": "里程碑：发布 archgraph-argo@0.30.18（QEA 草稿 sessionId 由 OpenCode 宿主插件自动注入）",
+      "type": "Business Object",
+      "description": "里程碑：发布 archgraph-argo@0.30.18（QEA 草稿 sessionId 由 OpenCode 宿主插件自动注入）。\n结果与证据：解决“真实场景下 sessionId 谁设置”的缺口——不依赖人类/第三者/环境变量：OpenCode 宿主插件 argo-cost-collector.js 的 tool.execute.before 钩子读取宿主 i.sessionID，并在调用 argo_qea_* 工具前自动写入 o.args.sessionId（宿主会话 id 为准，覆盖模型自拟值；非 QEA 工具不受影响；宿主无 sessionID 时不发明）。功能 commit 3cde0dd（argo/plugins/argo-cost-collector.js; tests/agent-cost-log.test.js AT-agent-cost-log-05），图谱登记 commit 98a1f41（design/KG/SystemArchitecture.json：QEA 草稿服务描述 + AT-qea-fast-04），发布 commit 4a55318（package.json 0.30.17→0.30.18）；npm publish 0.30.18 + WSL ocpc 与 Windows 主机部署。验证：npm test 933 tests / 931 pass / 0 fail（2 既有浏览器 skip）；WSL OpenCode 真实自动 E2E（/root/qea-e2e-auto，unset 所有 SESSION 环境变量、prompt 明确不传 sessionId）：qea-auto-A 创建 Auto View + Auto Node(auto-initial)，工具调用中 OpenCode 插件已自动注入 sessionId:ses_d5ca44597ffeVnxfuOyfv21mUf；qea-auto-B digest 首扫工具参数自动注入 sessionId:ses_d5ca4015affeqQk3e1F7JUgjHA，得 revision 27ea21dd0b456960，sidecar 文件落盘（.argo/temp/qea-session-cache/3485d2cac338c549/b50fcfb700173404/27ea21dd0b456960.json）；进程退出后模拟人类修改 description→auto-edited-between-processes；重启同一 OpenCode 会话（opencode run -s ses_d5ca4015affeqQk3e1F7JUgjHA，新进程）调 qea_read_changes(since=27ea21dd0b456960, includeLayout:false)，工具参数自动注入同一 sessionId，返回 baselineKnown:true / baselineSource:session-sidecar / unchanged:false / description auto-initial→auto-edited-between-processes / 新 revision d95799b937c3a661。Windows OpenCode E2E 待重启后执行。\n关键决策：OpenCode 会话 ID 由宿主钩子注入，不靠 env/人类协调；Paperclip 等外部控制面若使用 OpenCode 也自动走宿主 sessionID；ARGO_QEA_SESSION_ID/PAPERCLIP_SESSION_ID 仅保留为无插件 harness 的可选回退。\n目标 T2 元素：overseer-argo-0-30-18-release-001",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "delivered"
+        },
+        {
+          "name": "release",
+          "value": "archgraph-argo@0.30.18"
+        },
+        {
+          "name": "wslOpencodeAutoInjectionE2e",
+          "value": "2026-12-23",
+          "description": "unset all SESSION env and no sessionId in prompt; OpenCode host plugin auto-injected sessionID into argo_qea_* args; resumed same session new process loaded sidecar baseline and returned exact description delta"
+        },
+        {
+          "name": "commit",
+          "value": "3cde0dd",
+          "description": "argo/plugins/argo-cost-collector.js; tests/agent-cost-log.test.js"
+        },
+        {
+          "name": "commit",
+          "value": "98a1f41",
+          "description": "design/KG/SystemArchitecture.json（图谱登记：QEA 草稿服务描述 + AT-qea-fast-04）"
+        },
+        {
+          "name": "commit",
+          "value": "4a55318",
+          "description": "package.json（release 0.30.17→0.30.18）"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -20102,7 +20142,8 @@
         "overseer-argo-0-30-9-release-001",
         "overseer-argo-0-30-12-release-001",
         "overseer-argo-0-30-16-release-001",
-        "overseer-argo-0-30-17-release-001"
+        "overseer-argo-0-30-17-release-001",
+        "overseer-argo-0-30-18-release-001"
       ],
       "included_relationships": []
     },
