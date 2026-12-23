@@ -15,6 +15,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const { DatabaseSync } = require('node:sqlite');
 
+const ISOLATED_APPDATA = fs.mkdtempSync(path.join(os.tmpdir(), 'argo-qea-appdata-'));
+process.env.APPDATA = ISOLATED_APPDATA;
+process.on('exit', () => { try { fs.rmSync(ISOLATED_APPDATA, { recursive: true, force: true }); } catch { /* best-effort test isolation cleanup */ } });
+
 const ROOT = path.resolve(__dirname, '..');
 const QEA_TEMPLATE = path.join(ROOT, 'argo', 'defaults', 'EA-model-template.qea');
 const systemArchitectureMcp = require(path.join(ROOT, 'argo', 'scripts', 'systemarchitecture-mcp-server.js'));

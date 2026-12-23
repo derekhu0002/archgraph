@@ -698,12 +698,16 @@ async function syncCanonicalStructuralProjection(request) {
 }
 
 function resolveWorkspacePath(workspaceRoot, relativePath) {
-  const normalizedPath = normalizeRelativePath(relativePath || DEFAULT_GRAPH_PATH);
-  const absolutePath = path.resolve(workspaceRoot, normalizedPath);
   const normalizedRoot = path.resolve(workspaceRoot);
-  if (!absolutePath.startsWith(normalizedRoot)) {
+  const input = relativePath || DEFAULT_GRAPH_PATH;
+  const absolutePath = path.isAbsolute(input)
+    ? path.resolve(input)
+    : path.resolve(normalizedRoot, normalizeRelativePath(input));
+  const rootWithSep = normalizedRoot.endsWith(path.sep) ? normalizedRoot : normalizedRoot + path.sep;
+  if (absolutePath !== normalizedRoot && !absolutePath.startsWith(rootWithSep)) {
     throw new Error(`Path escapes workspace root: ${relativePath}`);
   }
+  const normalizedPath = normalizeRelativePath(path.relative(normalizedRoot, absolutePath));
   return { absolutePath, relativePath: normalizedPath };
 }
 

@@ -41,6 +41,10 @@ function validateAll(graph, ontology) {
   return errors;
 }
 
+const ISOLATED_APPDATA = fs.mkdtempSync(path.join(os.tmpdir(), 'schema-bundle-appdata-'));
+process.env.APPDATA = ISOLATED_APPDATA;
+process.on('exit', () => { try { fs.rmSync(ISOLATED_APPDATA, { recursive: true, force: true }); } catch { /* best-effort test isolation cleanup */ } });
+
 const ROOT = path.resolve(__dirname, '..');
 const SERVER = path.join(ROOT, 'argo', 'scripts', 'argo-mcp-server.js');
 const DEFAULT_SCHEMA = JSON.parse(
