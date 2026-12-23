@@ -15495,7 +15495,7 @@
       "id": "qea-draft-service-001",
       "type": "Application Service",
       "name": "QEA 草稿服务",
-      "description": "ARGO MCP Interface 暴露的 QEA 草稿服务：提供 qea_read_model 与 qea_apply_mutations，以 .qea 为草稿唯一事实源；复用 canonical 读上下文与无损写门禁，支持 working-model 元素/关系/图与既有 canonical 对象图成员操作，不改写 canonical 原逻辑。 视图排版能力（2026-12-15）：读接口返回元素框几何、关系走线 layout 与 layoutHealth（重叠/缺几何/视图规模告警）；写接口新增 setDiagramLayout（显式元素坐标与关系走线）与 layoutDiagram（确定性分层布局，relayout/placeMissing），无几何的新成员自动落位不再堆在原点；共享布局引擎 ea-diagram-layout.js 同时用于 canonical→.qea 投影（新成员分层布局、既有几何保留、--relayout 显式重排）。canonical 投影对象/图对 QEA 写入仍只读；layout 目标：人类可读——每视图勿堆过多元素，用 composition/aggregation 分层与多视图分解。\nDraft 快接口（2026-12-18，commit 85ac486）：按场景拆分并压缩——新增 qea_find（名称/别名/GUID 快速定位，最小身份载荷）、qea_read_layout（几何/走线/layoutHealth，支持 healthOnly/raw/按名定位）、qea_apply_layout（布局写轻确认 + 结果 layoutHealth）、qea_read_changes（draftRevision 增量变更流：新增/更新/移动/走线/删除，仅 working-model）；qea_read_model 回归语义（diagram 语义读不带 geometry/routes/layoutHealth；package 默认紧凑索引，detail:full 可回退完整形态）；QEA 工具结果改紧凑 JSON 序列化；所有 QEA 响应携带 draftRevision。验收 tests/qea-draft-fast-interface.test.js（S0–S6）。\nDraft 会话内增量评审与预算首扫（2026-12-23，commit 9ec4783）：新增 qea_read_model(kind:\"package\", detail:\"digest\", budgetTokens) 预算首扫——仅处理 working-model，按约 4 字符/token 的预算返回骨架（计数、诊断、高层 hub 与类型分布）和按规模排序的图卡片，显式报告 budget.exhausted 与 diagrams.included/omitted，不静默截断；guid 可选，提供时按包子树限定；默认 2000 tokens、最小 200。qea_read_changes 新增 includeLayout 参数（默认 true；false 过滤 layout-element/layout-relationship 并返回 semanticUnchanged / layoutChangesOmitted）；游标为会话内由调用方保存的 draftRevision，基线仅存进程内存（无跨会话持久化），baselineKnown:false 时提示直接做预算首扫并采纳其 draftRevision（无需人类确认）。验收 tests/qea-draft-fast-interface.test.js（S7/S8 + S0 schema）。\nDraft 会话级基线跨进程（2026-12-23，commit 5fb3dde）：qea_read_changes 在 since===当前 draftRevision 时先短路返回 unchanged:true（无需缓存基线，进程重启后同 revision 仍可判定未变）；新增 sessionId（或环境变量 ARGO_QEA_SESSION_ID）可选会话作用域：带 sessionId 的 QEA 调用把基线快照持久化到执行环境 sidecar <workspace>/.argo/temp/qea-session-cache/<hash(sessionId)>/<hash(draftPath)>/<revision>.json（会话隔离、每 draft 保留最近 4 个 revision、最多 16 会话、24h TTL 过期清理），新进程用同一 sessionId 可精确计算 delta 并在 baselineSource 标注 memory/session-sidecar/revision-match；qea_read_changes endSession:true 立即清理该会话 memory+sidecar。验收 tests/qea-draft-fast-interface.test.js（S9 + S0 schema）。",
+      "description": "ARGO MCP Interface 暴露的 QEA 草稿服务：提供 qea_read_model 与 qea_apply_mutations，以 .qea 为草稿唯一事实源；复用 canonical 读上下文与无损写门禁，支持 working-model 元素/关系/图与既有 canonical 对象图成员操作，不改写 canonical 原逻辑。 视图排版能力（2026-12-15）：读接口返回元素框几何、关系走线 layout 与 layoutHealth（重叠/缺几何/视图规模告警）；写接口新增 setDiagramLayout（显式元素坐标与关系走线）与 layoutDiagram（确定性分层布局，relayout/placeMissing），无几何的新成员自动落位不再堆在原点；共享布局引擎 ea-diagram-layout.js 同时用于 canonical→.qea 投影（新成员分层布局、既有几何保留、--relayout 显式重排）。canonical 投影对象/图对 QEA 写入仍只读；layout 目标：人类可读——每视图勿堆过多元素，用 composition/aggregation 分层与多视图分解。\nDraft 快接口（2026-12-18，commit 85ac486）：按场景拆分并压缩——新增 qea_find（名称/别名/GUID 快速定位，最小身份载荷）、qea_read_layout（几何/走线/layoutHealth，支持 healthOnly/raw/按名定位）、qea_apply_layout（布局写轻确认 + 结果 layoutHealth）、qea_read_changes（draftRevision 增量变更流：新增/更新/移动/走线/删除，仅 working-model）；qea_read_model 回归语义（diagram 语义读不带 geometry/routes/layoutHealth；package 默认紧凑索引，detail:full 可回退完整形态）；QEA 工具结果改紧凑 JSON 序列化；所有 QEA 响应携带 draftRevision。验收 tests/qea-draft-fast-interface.test.js（S0–S6）。\nDraft 会话内增量评审与预算首扫（2026-12-23，commit 9ec4783）：新增 qea_read_model(kind:\"package\", detail:\"digest\", budgetTokens) 预算首扫——仅处理 working-model，按约 4 字符/token 的预算返回骨架（计数、诊断、高层 hub 与类型分布）和按规模排序的图卡片，显式报告 budget.exhausted 与 diagrams.included/omitted，不静默截断；guid 可选，提供时按包子树限定；默认 2000 tokens、最小 200。qea_read_changes 新增 includeLayout 参数（默认 true；false 过滤 layout-element/layout-relationship 并返回 semanticUnchanged / layoutChangesOmitted）；游标为会话内由调用方保存的 draftRevision，基线仅存进程内存（无跨会话持久化），baselineKnown:false 时提示直接做预算首扫并采纳其 draftRevision（无需人类确认）。验收 tests/qea-draft-fast-interface.test.js（S7/S8 + S0 schema）。\nDraft 会话级基线跨进程（2026-12-23，commit 5fb3dde）：qea_read_changes 在 since===当前 draftRevision 时先短路返回 unchanged:true（无需缓存基线，进程重启后同 revision 仍可判定未变）；新增 sessionId（或环境变量 ARGO_QEA_SESSION_ID）可选会话作用域：带 sessionId 的 QEA 调用把基线快照持久化到执行环境 sidecar <workspace>/.argo/temp/qea-session-cache/<hash(sessionId)>/<hash(draftPath)>/<revision>.json（会话隔离、每 draft 保留最近 4 个 revision、最多 16 会话、24h TTL 过期清理），新进程用同一 sessionId 可精确计算 delta 并在 baselineSource 标注 memory/session-sidecar/revision-match；qea_read_changes endSession:true 立即清理该会话 memory+sidecar。验收 tests/qea-draft-fast-interface.test.js（S9 + S0 schema）。\nDraft 会话标识自动注入（2026-12-23，commit 3cde0dd）：真实运行无需人类或第三者设置环境变量——OpenCode 宿主插件 argo-cost-collector.js 的 tool.execute.before 钩子读取宿主 i.sessionID，并在调用 argo_qea_* 工具前自动写入 o.args.sessionId（宿主会话 id 为准，覆盖模型自拟值；非 QEA 工具不受影响）；同一 OpenCode 会话跨进程恢复时自动复用同一 sidecar 基线；ARGO_QEA_SESSION_ID/PAPERCLIP_SESSION_ID 仅作为无该插件的 harness 的可选回退。验收 tests/agent-cost-log.test.js（AT-agent-cost-log-05）+ tests/qea-draft-fast-interface.test.js（S9）。",
       "attributes": [
         {
           "name": "commit",
@@ -15531,6 +15531,11 @@
           "name": "commit",
           "value": "5fb3dde",
           "description": "argo/scripts/qea-semantic-mcp.js; argo/scripts/systemarchitecture-mcp-server.js; argo/scripts/graph-rag/liveEmbeddingProviderConfig.js; tests/qea-draft-fast-interface.test.js"
+        },
+        {
+          "name": "commit",
+          "value": "3cde0dd",
+          "description": "argo/plugins/argo-cost-collector.js; tests/agent-cost-log.test.js"
         }
       ],
       "testcases": [
@@ -15561,6 +15566,13 @@
           "description": "GIVEN a QEA working-model draft with per-revision snapshots; WHEN the agent passes sessionId (or ARGO_QEA_SESSION_ID) and a new process later calls qea_read_changes(since=oldRevision) after the draft changed, or since equals the current revision without a cached baseline, or ends the session; THEN the sidecar baseline reloads in the new process to compute the exact delta, a different session id cannot read another session baseline, since===revision short-circuits to unchanged:true without any baseline, endSession clears memory+sidecar, and no session id is available when required.",
           "Input": "tests/qea-draft-fast-interface.test.js",
           "acceptanceCriteria": "tests/qea-draft-fast-interface.test.js"
+        },
+        {
+          "name": "AT-qea-fast-04",
+          "type": "Acceptance Test",
+          "description": "GIVEN an OpenCode host session invoking QEA draft tools; WHEN the host plugin tool.execute.before fires; THEN the host input.sessionID is automatically written to o.args.sessionId for argo_qea_* tools (authoritative over a model-supplied value), non-QEA tools are untouched, and no session id is invented when the host provides none.",
+          "Input": "tests/agent-cost-log.test.js",
+          "acceptanceCriteria": "tests/agent-cost-log.test.js"
         }
       ]
     },
