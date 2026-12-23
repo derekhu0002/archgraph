@@ -15802,6 +15802,41 @@
           "description": "Windows opencode 重启后 live MCP 验证通过（digest 600/200 tokens、read_changes includeLayout:false unchanged、unknown baseline hint）"
         }
       ]
+    },
+    {
+      "id": "overseer-argo-0-30-17-release-001",
+      "name": "里程碑：发布 archgraph-argo@0.30.17（QEA draft 会话级基线跨进程 sidecar + revision-match 短路）",
+      "type": "Business Object",
+      "description": "里程碑：发布 archgraph-argo@0.30.17（QEA draft 会话级基线跨进程 sidecar + revision-match 短路）。\n结果与证据：① since===当前 draftRevision 先短路返回 unchanged:true（baselineSource:revision-match），进程重启后即使无缓存基线也能判定未变；② 新增可选 sessionId（或环境变量 ARGO_QEA_SESSION_ID）会话作用域：带 sessionId 的 QEA 调用把基线快照持久化到执行环境 sidecar <workspace>/.argo/temp/qea-session-cache/<hash(sessionId)>/<hash(draftPath)>/<revision>.json，会话隔离（内存 key 亦含 sessionKey）、每 draft 保留最近 4 个 revision、最多 16 会话、24h TTL 过期清理；新进程同 sessionId 可直接从 sidecar 重载基线并给出 exact field-level delta（baselineSource:session-sidecar）；qea_read_changes endSession:true + sessionId 立即清理该会话的 memory+sidecar。功能 commit 5fb3dde（argo/scripts/qea-semantic-mcp.js; argo/scripts/systemarchitecture-mcp-server.js; argo/scripts/graph-rag/liveEmbeddingProviderConfig.js（ARGO_QEA_SESSION_ID host-only 分类）; tests/qea-draft-fast-interface.test.js（S9 + S0 schema）），图谱登记 commit 13735d5（design/KG/SystemArchitecture.json：QEA 草稿服务描述 + AT-qea-fast-03），发布 commit 43ccbe4（package.json 0.30.16→0.30.17）。验证：npm test 932 tests / 930 pass / 0 fail（2 个既有浏览器环境 skip）；S9 用真实新 Node 进程验证 sidecar 重载精确 delta、会话隔离、revision-match 无基线短路、endSession 清理；WSL ocpc 部署实测 baselineKnown:true/baselineSource:session-sidecar、descriptionDelta before→after、revision-match unchanged:true、endSession cleared:3；validateSystemArchitecture passed；WSL ocpc 与 Windows 主机均已部署 0.30.17，Windows 待人类重启 opencode 后 live MCP 验证。\n关键决策：基线持久化是 session-scoped 而非跨会话全局——按 sessionId 哈希分目录，不同 session 互相不可读；默认无 sessionId 时保持纯进程内存行为；缓存目录与 TTL/容量为常量（不新增多余 env 面）；ARGO_QEA_SESSION_ID 仅作为 host-only 环境键分类。\n陷阱与修复：新增 ARGO_* 环境键首次触发 env-key-coverage 测试失败（ARGO_QEA_SESSION_CACHE_DIR/ARGO_QEA_SESSION_TTL_MS/ARGO_QEA_SESSION_ID/ARGO_SESSION_ID 未分类）；改为常量去掉不必要的 env，只保留 ARGO_QEA_SESSION_ID 并在 liveEmbeddingProviderConfig.js 的 HOST_ONLY_ENV_KEYS 中分类。\n目标 T2 元素：overseer-argo-0-30-17-release-001",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "delivered"
+        },
+        {
+          "name": "release",
+          "value": "archgraph-argo@0.30.17"
+        },
+        {
+          "name": "commit",
+          "value": "5fb3dde",
+          "description": "argo/scripts/qea-semantic-mcp.js; argo/scripts/systemarchitecture-mcp-server.js; argo/scripts/graph-rag/liveEmbeddingProviderConfig.js; tests/qea-draft-fast-interface.test.js"
+        },
+        {
+          "name": "commit",
+          "value": "13735d5",
+          "description": "design/KG/SystemArchitecture.json（图谱登记：QEA 草稿服务描述 + AT-qea-fast-03）"
+        },
+        {
+          "name": "commit",
+          "value": "43ccbe4",
+          "description": "package.json（release 0.30.16→0.30.17）"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -20049,7 +20084,8 @@
         "overseer-argo-0-30-8-release-001",
         "overseer-argo-0-30-9-release-001",
         "overseer-argo-0-30-12-release-001",
-        "overseer-argo-0-30-16-release-001"
+        "overseer-argo-0-30-16-release-001",
+        "overseer-argo-0-30-17-release-001"
       ],
       "included_relationships": []
     },
