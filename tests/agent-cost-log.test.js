@@ -148,3 +148,31 @@ test('AT-agent-cost-log-04: the MCP server is NOT instrumented; the plugin ships
   const installer = fs.readFileSync(path.join(ROOT, 'install-argo.ps1'), 'utf8');
   assert.match(installer, /argo-cost-collector\.js/, 'installer must register the collector plugin');
 });
+
+test('AT-agent-cost-log-05: host plugin injects the OpenCode session id into QEA draft tool args automatically', async () => {
+  const pluginPath = path.join(ROOT, 'argo', 'plugins', 'argo-cost-collector.js');
+  const mod = await import(require('node:url').pathToFileURL(pluginPath).href);
+  const hooks = await mod.default({ directory: path.dirname(pluginPath) });
+  const before = hooks['tool.execute.before'];
+
+  // QEA tools receive the host sessionID as sessionId (the model never sets it)
+  const qeaOutput = { args: { query: 'Draft' } };
+  await before({ tool: 'argo_qea_find', sessionID: 'ses_host_123', callID: 'c1' }, qeaOutput);
+  assert.equal(qeaOutput.args.sessionId, 'ses_host_123');
+  const readOutput = { args: { kind: 'package', detail: 'digest', sessionId: 'model-guess' } };
+  await before({ tool: 'argo_qea_read_model', sessionID: 'ses_host_123', callID: 'c2' }, readOutput);
+  assert.equal(readOutput.args.sessionId, 'ses_host_123', 'host session id is authoritative');
+  const bareOutput = { args: { since: 'abc' } };
+  await before({ tool: 'qea_read_changes', sessionID: 'ses_host_456', callID: 'c3' }, bareOutput);
+  assert.equal(bareOutput.args.sessionId, 'ses_host_456');
+
+  // non-QEA tools are untouched
+  const graphOutput = { args: { query: { intent: 'x' } } };
+  await before({ tool: 'argo_getSystemArchitecture', sessionID: 'ses_host_123', callID: 'c4' }, graphOutput);
+  assert.equal(graphOutput.args.sessionId, undefined);
+
+  // no sessionID -> no injection (never invents one)
+  const noSessionOutput = { args: { query: 'Draft' } };
+  await before({ tool: 'argo_qea_find', callID: 'c5' }, noSessionOutput);
+  assert.equal(noSessionOutput.args.sessionId, undefined);
+});

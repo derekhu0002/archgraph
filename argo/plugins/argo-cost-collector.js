@@ -23,6 +23,21 @@ try {
   log = null;
 }
 
+const QEA_TOOL_NAMES = new Set([
+  'qea_read_model',
+  'qea_apply_mutations',
+  'qea_read_layout',
+  'qea_apply_layout',
+  'qea_find',
+  'qea_read_changes',
+]);
+function isQeaToolName(tool) {
+  const name = String(tool || '');
+  const marker = name.indexOf('_qea_');
+  const bare = marker >= 0 ? name.slice(marker + 1) : name;
+  return QEA_TOOL_NAMES.has(bare);
+}
+
 export default async function argoCostCollector(input) {
   if (!log) return {};
   const workspaceRoot = (input && (input.directory || input.worktree)) || process.cwd();
@@ -31,7 +46,17 @@ export default async function argoCostCollector(input) {
     // OpenCode delivers tool arguments as the SECOND argument of
     // tool.execute.before ({ args }); passing it through is what makes the
     // logged args.keys usable (e.g. telling a schema read from a graph query).
-    "tool.execute.before": async (i, o) => { try { hooks.before(i, o); } catch { /* best-effort */ } },
+    "tool.execute.before": async (i, o) => {
+      // Host-owned session identity for QEA draft baseline caches: the host
+      // session id is already delivered by OpenCode in the hook input, so the
+      // model never has to set it (no env var or third-party coordination).
+      try {
+        if (i && i.sessionID && o && o.args && typeof o.args === 'object' && !Array.isArray(o.args) && isQeaToolName(i.tool)) {
+          o.args.sessionId = i.sessionID;
+        }
+      } catch { /* best-effort */ }
+      try { hooks.before(i, o); } catch { /* best-effort */ }
+    },
     "tool.execute.after": async (i, o) => { try { hooks.after(i, o); } catch { /* best-effort */ } },
     event: async (payload) => { try { hooks.event(payload); } catch { /* best-effort */ } },
   };
