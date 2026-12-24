@@ -47,12 +47,16 @@ export default async function argoCostCollector(input) {
     // tool.execute.before ({ args }); passing it through is what makes the
     // logged args.keys usable (e.g. telling a schema read from a graph query).
     "tool.execute.before": async (i, o) => {
-      // Host-owned session identity for QEA draft baseline caches: the host
-      // session id is already delivered by OpenCode in the hook input, so the
-      // model never has to set it (no env var or third-party coordination).
+      // Host-owned session identity for QEA draft baseline caches, stable across
+      // wakes: explicit ARGO_QEA_SESSION_ID > PAPERCLIP_TASK_ID > host sessionID.
+      // The model never has to set it.
       try {
-        if (i && i.sessionID && o && o.args && typeof o.args === 'object' && !Array.isArray(o.args) && isQeaToolName(i.tool)) {
-          o.args.sessionId = i.sessionID;
+        if (i && o && o.args && typeof o.args === 'object' && !Array.isArray(o.args) && isQeaToolName(i.tool)) {
+          const sessionId =
+            (process.env.ARGO_QEA_SESSION_ID || '').trim() ||
+            (process.env.PAPERCLIP_TASK_ID || '').trim() ||
+            (i.sessionID || '');
+          if (sessionId) o.args.sessionId = sessionId;
         }
       } catch { /* best-effort */ }
       try { hooks.before(i, o); } catch { /* best-effort */ }

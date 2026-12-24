@@ -154,25 +154,63 @@ test('AT-agent-cost-log-05: host plugin injects the OpenCode session id into QEA
   const mod = await import(require('node:url').pathToFileURL(pluginPath).href);
   const hooks = await mod.default({ directory: path.dirname(pluginPath) });
   const before = hooks['tool.execute.before'];
+  const savedEnv = {
+    ARGO_QEA_SESSION_ID: process.env.ARGO_QEA_SESSION_ID,
+    PAPERCLIP_TASK_ID: process.env.PAPERCLIP_TASK_ID,
+  };
+  const setEnv = (values) => {
+    for (const key of ['ARGO_QEA_SESSION_ID', 'PAPERCLIP_TASK_ID']) {
+      if (values[key] === undefined) delete process.env[key];
+      else process.env[key] = values[key];
+    }
+  };
+  try {
+    // no env override: QEA tools receive the host sessionID as sessionId (the model never sets it)
+    setEnv({});
+    const qeaOutput = { args: { query: 'Draft' } };
+    await before({ tool: 'argo_qea_find', sessionID: 'ses_host_123', callID: 'c1' }, qeaOutput);
+    assert.equal(qeaOutput.args.sessionId, 'ses_host_123');
+    const readOutput = { args: { kind: 'package', detail: 'digest', sessionId: 'model-guess' } };
+    await before({ tool: 'argo_qea_read_model', sessionID: 'ses_host_123', callID: 'c2' }, readOutput);
+    assert.equal(readOutput.args.sessionId, 'ses_host_123', 'host session id is authoritative');
+    const bareOutput = { args: { since: 'abc' } };
+    await before({ tool: 'qea_read_changes', sessionID: 'ses_host_456', callID: 'c3' }, bareOutput);
+    assert.equal(bareOutput.args.sessionId, 'ses_host_456');
 
-  // QEA tools receive the host sessionID as sessionId (the model never sets it)
-  const qeaOutput = { args: { query: 'Draft' } };
-  await before({ tool: 'argo_qea_find', sessionID: 'ses_host_123', callID: 'c1' }, qeaOutput);
-  assert.equal(qeaOutput.args.sessionId, 'ses_host_123');
-  const readOutput = { args: { kind: 'package', detail: 'digest', sessionId: 'model-guess' } };
-  await before({ tool: 'argo_qea_read_model', sessionID: 'ses_host_123', callID: 'c2' }, readOutput);
-  assert.equal(readOutput.args.sessionId, 'ses_host_123', 'host session id is authoritative');
-  const bareOutput = { args: { since: 'abc' } };
-  await before({ tool: 'qea_read_changes', sessionID: 'ses_host_456', callID: 'c3' }, bareOutput);
-  assert.equal(bareOutput.args.sessionId, 'ses_host_456');
+    // non-QEA tools are untouched
+    const graphOutput = { args: { query: { intent: 'x' } } };
+    await before({ tool: 'argo_getSystemArchitecture', sessionID: 'ses_host_123', callID: 'c4' }, graphOutput);
+    assert.equal(graphOutput.args.sessionId, undefined);
 
-  // non-QEA tools are untouched
-  const graphOutput = { args: { query: { intent: 'x' } } };
-  await before({ tool: 'argo_getSystemArchitecture', sessionID: 'ses_host_123', callID: 'c4' }, graphOutput);
-  assert.equal(graphOutput.args.sessionId, undefined);
+    // no sessionID and no env -> no injection (never invents one)
+    const noSessionOutput = { args: { query: 'Draft' } };
+    await before({ tool: 'argo_qea_find', callID: 'c5' }, noSessionOutput);
+    assert.equal(noSessionOutput.args.sessionId, undefined);
 
-  // no sessionID -> no injection (never invents one)
-  const noSessionOutput = { args: { query: 'Draft' } };
-  await before({ tool: 'argo_qea_find', callID: 'c5' }, noSessionOutput);
-  assert.equal(noSessionOutput.args.sessionId, undefined);
+    // PAPERCLIP_TASK_ID is a stable logical-session key across wakes (no host sessionID needed)
+    setEnv({ PAPERCLIP_TASK_ID: 'task_abc' });
+    const taskOutput = { args: { since: 'rev1' } };
+    await before({ tool: 'qea_read_changes', sessionID: 'ses_wake_2', callID: 'c6' }, taskOutput);
+    assert.equal(taskOutput.args.sessionId, 'task_abc', 'task id outranks the per-wake host session id');
+    const taskNoHostOutput = { args: { query: 'Draft' } };
+    await before({ tool: 'argo_qea_find', callID: 'c7' }, taskNoHostOutput);
+    assert.equal(taskNoHostOutput.args.sessionId, 'task_abc', 'task id needs no host sessionID');
+
+    // ARGO_QEA_SESSION_ID outranks PAPERCLIP_TASK_ID
+    setEnv({ ARGO_QEA_SESSION_ID: 'logical-session-1', PAPERCLIP_TASK_ID: 'task_abc' });
+    const envOutput = { args: { query: 'Draft' } };
+    await before({ tool: 'argo_qea_find', sessionID: 'ses_wake_3', callID: 'c8' }, envOutput);
+    assert.equal(envOutput.args.sessionId, 'logical-session-1', 'explicit ARGO_QEA_SESSION_ID wins');
+
+    // blank values are ignored and fall through
+    setEnv({ ARGO_QEA_SESSION_ID: '   ', PAPERCLIP_TASK_ID: 'task_blank_test' });
+    const blankOutput = { args: { query: 'Draft' } };
+    await before({ tool: 'argo_qea_find', sessionID: 'ses_wake_4', callID: 'c9' }, blankOutput);
+    assert.equal(blankOutput.args.sessionId, 'task_blank_test', 'blank env values fall through');
+  } finally {
+    for (const key of ['ARGO_QEA_SESSION_ID', 'PAPERCLIP_TASK_ID']) {
+      if (savedEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = savedEnv[key];
+    }
+  }
 });
