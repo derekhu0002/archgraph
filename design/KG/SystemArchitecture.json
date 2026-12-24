@@ -5067,6 +5067,11 @@
           "name": "sessionHook",
           "value": "paused-pending-canonical-qea-draft-guard",
           "description": "本次会话结束；讨论内容已暂存至 T2 元素 canonical-qea-draft；开工前读该元素与 write 路径代码（ea-qea-sync-lib.js / systemarchitecture-mcp-server.js / qea-semantic-mcp.js）"
+        },
+        {
+          "name": "commit",
+          "value": "5fd4368",
+          "description": "design/KG/SystemArchitecture.json; archgraph.qea（2026-12-24 T1 摘要覆盖写：canonical 删除对 QEA draft 引用保护需求与范围暂存，未实施）"
         }
       ],
       "testcases": [
@@ -15969,6 +15974,11 @@
         {
           "name": "status",
           "value": "PENDING"
+        },
+        {
+          "name": "commit",
+          "value": "5fd4368",
+          "description": "design/KG/SystemArchitecture.json; archgraph.qea（暂存讨论：T2 元素 canonical-qea-draft + T1 摘要覆盖写）"
         }
       ],
       "id": "canonical-qea-draft"
