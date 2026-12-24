@@ -15911,6 +15911,46 @@
           "description": "Windows OpenCode 重启后真实自动 E2E：无 env、prompt 不传 sessionId；插件自动注入 host sessionID；同会话新进程读 sidecar 得 baselineSource:session-sidecar 与精确 description delta win-initial→win-edited-between-processes"
         }
       ]
+    },
+    {
+      "type": "Business Object",
+      "name": "里程碑：发布 archgraph-argo@0.30.20（QEA draft 图构造型修复 + WSL 验证）",
+      "description": "里程碑（2026-12-24，项目总管）：修复 EA 中 draft 图构造型缺失并发布部署 + WSL 验证。\n【根因】qea_apply_mutations 的 addDiagram 写 t_diagram 省略 Stereotype 列，导致 EA 中 draft 图无工作区 MDG 的 diagramStereotype（SchemaView），表现为普通 Logical 图、构造型/ArchGraph 工具箱缺失。\n【改动 commit e52a35d】argo/scripts/qea-semantic-mcp.js：addDiagram 写入 t_diagram.Stereotype = diagram.stereotype || typeMapping.diagramStereotype；updateDiagram 支持 patch.stereotype 修复历史草稿图；diagramSummary/diagramSemantic/diagramSemanticFull 与 working-model snapshot 暴露 stereotype。tests/qea-semantic-mcp.test.js 新增 AT-qea-fast-05。\n【验证】npm test 934 tests/932 pass/0 fail（2 个既有浏览器环境 skip）；validateSystemArchitecture passed；图谱登记 commit 6809994（qea-draft-service-001 描述 + AT-qea-fast-05 + commit e52a35d）。\n【发布/部署】release commit e835772（package.json 0.30.19→0.30.20）；npm publish --tag latest → archgraph-argo@0.30.20（shasum 7eed9390289641d519214bcd9cba99641645874e，116 files）；registry 可见 0.30.20/latest；Windows npm i -g + argo-deploy -SkipEnv 完成（部署 qea-semantic-mcp.js sha256 b9803f44bf4785965d1a66e531f1a60b89481e50ac940dfbc954733aff5b14c5 与仓库一致）；WSL ocpc npm i -g 0.30.20 + OPENCODE_SYSTEM_CONFIG_PATH=/etc/opencode/opencode.json argo-deploy -SkipEnv 完成（/root/.argo/scripts、全局包、仓库三处 sha256 一致）。\n【WSL 验证】孤立工作区经部署后的 callTool：addDiagram 后 t_diagram.Stereotype=default_263C88_SchemaView、qea_read_model 返回 stereotype、updateDiagram 修复 NULL 构造型成功；真实 archgraph.qea 副本：draft 图 #96（「ArchGraph 应用架构（布局验证）」）修复为 archgraph_A3D01C_SchemaView，新建 draft 图自动带 archgraph_A3D01C_SchemaView；WSL VERIFY PASSED。\n【决策】updateDiagram 增加 patch.stereotype（仅草稿图，canonical 只读保护不变）以修复存量草稿图；未直接改用户 live archgraph.qea（外部 EA 会话可能占用），存量图 #96 留待用户关闭 EA 后经 qea_apply_mutations updateDiagram patch.stereotype 修复。\n【陷阱】PowerShell 管道向 WSL 传含中文脚本会乱码，改用 Diagram_ID 等 ASCII 标识查询。",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "delivered"
+        },
+        {
+          "name": "release",
+          "value": "archgraph-argo@0.30.20"
+        },
+        {
+          "name": "commit",
+          "value": "e52a35d",
+          "description": "argo/scripts/qea-semantic-mcp.js; tests/qea-semantic-mcp.test.js"
+        },
+        {
+          "name": "commit",
+          "value": "6809994",
+          "description": "design/KG/SystemArchitecture.json（图谱登记 qea-draft-service-001 + AT-qea-fast-05）"
+        },
+        {
+          "name": "commit",
+          "value": "e835772",
+          "description": "package.json（release 0.30.19→0.30.20）"
+        },
+        {
+          "name": "wslVerified",
+          "value": "2026-12-24",
+          "description": "WSL ocpc 0.30.20 deployed; addDiagram/updateDiagram/readModel stereotype verified; real qea copy draft diagram 96 repair verified"
+        }
+      ],
+      "id": "archgraph-argo-0-30-20-qea-draft-wsl"
     }
   ],
   "relationships": [
@@ -19873,7 +19913,8 @@
         "argo-mcp",
         "agent",
         "schema-ea-mdg-qea",
-        "overseer-analysis-element-subtables-001"
+        "overseer-analysis-element-subtables-001",
+        "archgraph-argo-0-30-20-qea-draft-wsl"
       ],
       "included_relationships": [
         "overseer-wiki-eval-rel-001",
