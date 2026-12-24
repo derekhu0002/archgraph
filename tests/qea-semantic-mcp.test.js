@@ -355,3 +355,49 @@ test('AT-2791-21: working-model Composition and Aggregation set EA aggregate fla
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('AT-qea-fast-05: QEA draft diagrams keep the ArchGraph MDG diagram stereotype', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qea-diagram-stereotype-'));
+  const file = path.join(dir, 'isolated.qea');
+  fs.copyFileSync(TEMPLATE, file);
+  try {
+    const mdg = require(path.join(ROOT, 'argo', 'scripts', 'ea-mdg.js'));
+    const mapping = mdg.writeMdgTechnology(dir, { writeTechnology: false }).mapping;
+    assert.match(mapping.diagramStereotype, /_SchemaView$/, 'the workspace MDG declares a namespaced diagram stereotype');
+    const seed = new DatabaseSync(file);
+    const pkg = seed.prepare('SELECT Package_ID, ea_guid FROM t_package WHERE Parent_ID=0 ORDER BY Package_ID LIMIT 1').get();
+    const legacyGuid = '{LEGACY-DRAFT-DIAGRAM}';
+    seed.prepare("INSERT INTO t_diagram (Package_ID, Diagram_Type, Name, Notes, Stereotype, ea_guid) VALUES (?, 'Logical', 'Legacy draft view', '', NULL, ?)").run(Number(pkg.Package_ID), legacyGuid);
+    seed.close();
+
+    // WHEN the agent creates a draft diagram through the semantic QEA interface
+    const created = await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addDiagram', packageGuid: pkg.ea_guid, diagram: { name: 'Typed draft view' } }],
+    });
+    const diagramGuid = created.results[0].diagram.ea_guid;
+    assert.equal(created.results[0].diagram.stereotype, mapping.diagramStereotype);
+    const db = new DatabaseSync(file, { readOnly: true });
+    const createdRow = db.prepare('SELECT Stereotype FROM t_diagram WHERE ea_guid=?').get(diagramGuid);
+    const legacyRow = db.prepare('SELECT Stereotype FROM t_diagram WHERE ea_guid=?').get(legacyGuid);
+    db.close();
+    assert.equal(createdRow.Stereotype, mapping.diagramStereotype, 'EA must receive the MDG diagram stereotype so the draft diagram keeps its ArchGraph type/stereotype');
+    assert.equal(legacyRow.Stereotype, null, 'the legacy fixture starts without a stereotype');
+
+    // THEN the diagram reads back with its stereotype and a legacy draft diagram can be repaired
+    const readCreated = await callTool('qea_read_model', { workspaceRoot: dir, kind: 'diagram', guid: diagramGuid });
+    assert.equal(readCreated.diagram.stereotype, mapping.diagramStereotype);
+    await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'updateDiagram', guid: legacyGuid, patch: { stereotype: mapping.diagramStereotype } }],
+    });
+    const readLegacy = await callTool('qea_read_model', { workspaceRoot: dir, kind: 'diagram', guid: legacyGuid });
+    assert.equal(readLegacy.diagram.stereotype, mapping.diagramStereotype, 'updateDiagram must repair a draft diagram stereotype');
+    const check = new DatabaseSync(file, { readOnly: true });
+    const repaired = check.prepare('SELECT Stereotype FROM t_diagram WHERE ea_guid=?').get(legacyGuid);
+    check.close();
+    assert.equal(repaired.Stereotype, mapping.diagramStereotype);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

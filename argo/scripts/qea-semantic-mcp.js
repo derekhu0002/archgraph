@@ -160,6 +160,7 @@ function diagramSummary(db, row, mapping) {
     ea_guid: row.ea_guid,
     name: row.Name,
     type: row.Diagram_Type,
+    stereotype: row.Stereotype || '',
     description: row.Notes || '',
     packageGuid: pkg?.ea_guid || null,
     provenance: isCanonicalDiagram(db, row) ? 'canonical-projection' : 'qea-working-model',
@@ -175,7 +176,7 @@ function diagramSemantic(db, row, mapping, options = {}) {
   const relationships = db.prepare(
     'SELECT c.* FROM t_diagramlinks dl JOIN t_connector c ON c.Connector_ID=dl.ConnectorID WHERE dl.DiagramID=? ORDER BY c.Name'
   ).all(row.Diagram_ID).map(r => relationshipSemantic(db, r, mapping));
-  return { ea_guid: row.ea_guid, name: row.Name, type: row.Diagram_Type, description: row.Notes || '',
+  return { ea_guid: row.ea_guid, name: row.Name, type: row.Diagram_Type, stereotype: row.Stereotype || '', description: row.Notes || '',
     packageGuid: pkg?.ea_guid || null, provenance: isCanonicalDiagram(db,row) ? 'canonical-projection' : 'qea-working-model', elements: objects, relationships };
 }
 
@@ -201,7 +202,7 @@ function diagramSemanticFull(db, row, mapping, options = {}) {
     relationshipCount: relationships.length,
     maxElementsPerView,
   });
-  return { ea_guid: row.ea_guid, name: row.Name, type: row.Diagram_Type, description: row.Notes || '',
+  return { ea_guid: row.ea_guid, name: row.Name, type: row.Diagram_Type, stereotype: row.Stereotype || '', description: row.Notes || '',
     packageGuid: pkg?.ea_guid || null, provenance: isCanonicalDiagram(db,row) ? 'canonical-projection' : 'qea-working-model', elements: objects, relationships, layoutHealth };
 }
 
@@ -842,6 +843,7 @@ function snapshotForDb(db, file, options = {}) {
       ea_guid: row.ea_guid,
       name: row.Name || '',
       type: row.Diagram_Type || '',
+      stereotype: row.Stereotype || '',
       description: row.Notes || '',
       packageGuid: row.Package_ID ? (pkgGuidById.get(Number(row.Package_ID)) || null) : null,
       members: [...new Set(memberRows.map((r) => r.guid))],
@@ -1194,18 +1196,19 @@ function addDiagram(db, mutation) {
   const pkg=packageByGuid(db,mutation.packageGuid), d=mutation.diagram||{};
   if(!text(d.name)) throw new Error('addDiagram requires diagram.name');
   const id=guid();
-  const result=db.prepare('INSERT INTO t_diagram (Package_ID,Diagram_Type,Name,Notes,ea_guid) VALUES (?,?,?,?,?)').run(pkg.Package_ID,text(d.type)||'Logical',text(d.name),text(d.description),id);
-  return {diagram:{ea_guid:id,name:text(d.name),type:text(d.type)||'Logical',description:text(d.description),packageGuid:pkg.ea_guid,provenance:'qea-working-model',elements:[],relationships:[]}};
+  const stereotype=text(d.stereotype)||text(mutation.typeMapping?.diagramStereotype);
+  const result=db.prepare('INSERT INTO t_diagram (Package_ID,Diagram_Type,Name,Notes,Stereotype,ea_guid) VALUES (?,?,?,?,?,?)').run(pkg.Package_ID,text(d.type)||'Logical',text(d.name),text(d.description),stereotype,id);
+  return {diagram:{ea_guid:id,name:text(d.name),type:text(d.type)||'Logical',stereotype,description:text(d.description),packageGuid:pkg.ea_guid,provenance:'qea-working-model',elements:[],relationships:[]}};
 }
 function updateDiagram(db, mutation) {
   const row=requireDiagramTarget(db,mutation,'updateDiagram');
   ensureDraftDiagram(db, row);
-  const allowed={name:'Name',description:'Notes',type:'Diagram_Type'};const set=[],args=[];
+  const allowed={name:'Name',description:'Notes',type:'Diagram_Type',stereotype:'Stereotype'};const set=[],args=[];
   for(const [key,column] of Object.entries(allowed)) if(Object.hasOwn(mutation.patch||{},key)){
     if(key==='name'||key==='description') assertLosslessText(row[column],mutation.patch[key],mutation,'diagram.'+key);
     set.push(column+'=?');args.push(text(mutation.patch[key]));
   }
-  if(!set.length) throw new Error('updateDiagram patch must include name, description, or type');
+  if(!set.length) throw new Error('updateDiagram patch must include name, description, type, or stereotype');
   db.prepare('UPDATE t_diagram SET '+set.join(',')+' WHERE Diagram_ID=?').run(...args,row.Diagram_ID);
   return {diagram:diagramSemantic(db,diagramByGuid(db,row.ea_guid),mutation.typeMapping)};
 }
