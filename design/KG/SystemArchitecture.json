@@ -16057,6 +16057,10 @@
           "name": "p0Status",
           "value": "implemented",
           "description": "人类在 ARG-35 问题卡片 2e9feb46 选择 implement_p0；P0 图 members/links diff 改 added/removed 已交付（commit ce61860）。full harness 86/86 门禁；syn40 写后 delta 1902→286 tok(-85%)；syn60 多轮 3192→756(-76%)；syn200 8446→270(-96.8%)；定向回归 57 pass 0 fail。待人类选择下一项 P1（B 缓存 / C 工具 schema 精简）。"
+        },
+        {
+          "name": "wslDeployVerification",
+          "value": "2026-12-25 ARG-35: archgraph-argo@0.30.21 WSL 部署复测通过 — 仓库/全局npm/~/.argo 三处 sha256 一致(qea-semantic-mcp.js 055ee1e1…, systemarchitecture-mcp-server.js d5be68e7…)；新进程全量 harness 17 场景 86/86 门禁通过（write_then_analyze delta 286 tok, multi_turn 增量合计 756 tok, syn200 delta 270 tok, locate 408 tok, digest 468/327/328）；定向回归 27 pass 0 fail；部署运行时直测 real draft digest 469 tok / healthOnly 99 tok，workspace archgraph.qea 未改动；临时副本写入后新进程 delta 285 tok, baselineSource session-sidecar, diagram members/links 为紧凑 added/removed。报告 doc rev 66827457。"
         }
       ]
     }
