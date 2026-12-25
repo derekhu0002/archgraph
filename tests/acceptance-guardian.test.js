@@ -102,6 +102,7 @@ const DELIVERABLE_GUARDS = [
   ['FEATURE: schema-generated EA MDG types and QEA projection', 'tests/ea-mdg.test.js'],
   ['FEATURE: QEA diagram layout (readable draft layout + layered canonical QEA projection)', 'tests/qea-diagram-layout.test.js'],
   ['FEATURE: QEA draft fast interface (semantic/layout split, index, find, change feed, compact payloads)', 'tests/qea-draft-fast-interface.test.js'],
+  ['FEATURE: QEA draft performance evaluation harness (token/duration scenarios, recall guards, Paperclip process/session model)', 'tests/qea-draft-perf-eval.test.js'],
   ['FEATURE: schema bundle per-type attribute contracts (attributesByElementType)', 'tests/schema-attribute-contracts.test.js'],
   ['FEATURE: schema bundle extends inheritance (base + delta)', 'tests/schema-bundle-extends.test.js'],
   ['FEATURE: agent-discoverable ontology authoring (schema:true contract + skill + Tier 3 guardrail)', 'tests/ontology-authoring-skill.test.js'],
