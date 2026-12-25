@@ -878,6 +878,20 @@ function snapshotForDb(db, file, options = {}) {
   persistSessionSnapshot(file, revision, snapshot, sessionKey);
   return { revision, snapshot };
 }
+function diffArrayField(previous, next) {
+  const before = Array.isArray(previous) ? previous : [];
+  const after = Array.isArray(next) ? next : [];
+  const keyOf = (item) => JSON.stringify(item);
+  const beforeKeys = new Set(before.map(keyOf));
+  const afterKeys = new Set(after.map(keyOf));
+  const added = after.filter((item) => !beforeKeys.has(keyOf(item)));
+  const removed = before.filter((item) => !afterKeys.has(keyOf(item)));
+  const commonBefore = before.filter((item) => afterKeys.has(keyOf(item))).map(keyOf);
+  const commonAfter = after.filter((item) => beforeKeys.has(keyOf(item))).map(keyOf);
+  const delta = { added, removed };
+  if (JSON.stringify(commonBefore) !== JSON.stringify(commonAfter)) delta.order = after;
+  return delta;
+}
 function diffChangedFields(previous, next) {
   const changes = {};
   const keys = new Set([...Object.keys(previous || {}), ...Object.keys(next || {})]);
@@ -886,10 +900,12 @@ function diffChangedFields(previous, next) {
     const before = previous ? previous[key] : undefined;
     const after = next ? next[key] : undefined;
     if (JSON.stringify(before) !== JSON.stringify(after)) {
-      changes[key] = {
-        from: before === undefined ? null : before,
-        to: after === undefined ? null : after,
-      };
+      changes[key] = Array.isArray(before) || Array.isArray(after)
+        ? diffArrayField(before, after)
+        : {
+            from: before === undefined ? null : before,
+            to: after === undefined ? null : after,
+          };
     }
   }
   return changes;

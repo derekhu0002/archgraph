@@ -15,6 +15,8 @@
 //       unknown baseline points to the budgeted digest first scan (session-only cursor)
 //   S9  session-scoped baseline across processes: sidecar reload gives exact delta in a new process, session ids
 //       stay isolated, since===revision short-circuits without a baseline, endSession clears memory + sidecar
+//   S10 compact array deltas: diagram membership/link updates report added/removed (plus order only when reordered),
+//       never full before/after arrays, and the delta still reconstructs exact membership
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -805,6 +807,96 @@ test('S6 qea fast limits: 60-node draft — bounded payloads and sub-second roun
     const laid = await measure('qea_apply_layout relayout', () => callTool('qea_apply_layout', { workspaceRoot: dir, diagramGuid, mode: 'relayout' }), 3000, 2500);
     assert.equal(laid.layoutHealth.overlapCount, 0);
     assert.equal(laid.elements, undefined);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('S10 qea_read_changes: diagram membership/link diffs are compact added/removed deltas, not full arrays', async () => {
+  const { dir, file, pkg } = tmpWorkspace('qea-fast-diagram-delta-');
+  try {
+    const diagram = (await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addDiagram', packageGuid: pkg.ea_guid, diagram: { name: 'Compact Delta View' } }],
+    })).results[0].diagram;
+    const a = (await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addElement', packageGuid: pkg.ea_guid, diagramGuid: diagram.ea_guid, geometry: { left: 0, top: 80, right: 160, bottom: 0 }, element: { name: 'Compact A', type: 'Business Object' } }],
+    })).results[0].element;
+    const b = (await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addElement', packageGuid: pkg.ea_guid, diagramGuid: diagram.ea_guid, geometry: { left: 220, top: 80, right: 380, bottom: 0 }, element: { name: 'Compact B', type: 'Business Object' } }],
+    })).results[0].element;
+    const rel = (await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addRelationship', diagramGuid: diagram.ea_guid, relationship: { name: 'compact link', type: 'Association', sourceGuid: a.ea_guid, targetGuid: b.ea_guid } }],
+    })).results[0].relationship;
+    const baseline = await callTool('qea_read_layout', { workspaceRoot: dir, diagramGuid: diagram.ea_guid });
+    const r0 = baseline.draftRevision;
+
+    // human adds an existing-style object + membership + a linked relationship directly in the working model
+    const addedGuid = newGuid();
+    const addedRelGuid = newGuid();
+    let db = new DatabaseSync(file);
+    const diagramId = db.prepare('SELECT Diagram_ID FROM t_diagram WHERE ea_guid=?').get(diagram.ea_guid).Diagram_ID;
+    const rootPkgId = db.prepare('SELECT Package_ID FROM t_package WHERE ea_guid=?').get(pkg.ea_guid).Package_ID;
+    const newObjectId = Number(db.prepare('INSERT INTO t_object (Object_Type,Name,Alias,Note,Package_ID,Stereotype,Status,ea_guid) VALUES (?,?,?,?,?,?,?,?)')
+      .run('Class', 'Human Member', '', 'member added by human', rootPkgId, 'BusinessObject', 'Proposed', addedGuid).lastInsertRowid);
+    const aObjectId = db.prepare('SELECT Object_ID FROM t_object WHERE ea_guid=?').get(a.ea_guid).Object_ID;
+    db.close();
+    db = new DatabaseSync(file);
+    db.prepare('INSERT INTO t_diagramobjects (Diagram_ID,Object_ID,RectLeft,RectTop,RectRight,RectBottom,Sequence) VALUES (?,?,?,?,?,?,?)')
+      .run(diagramId, newObjectId, 440, 80, 600, 0, 50);
+    const newConnId = Number(db.prepare('INSERT INTO t_connector (Name,Direction,Notes,Connector_Type,Stereotype,Start_Object_ID,End_Object_ID,SourceIsAggregate,DestIsAggregate,ea_guid) VALUES (?,?,?,?,?,?,?,?,?,?)')
+      .run('human compact link', 'Source -> Destination', '', 'Association', 'Association', aObjectId, newObjectId, 0, 0, addedRelGuid).lastInsertRowid);
+    db.prepare('INSERT INTO t_diagramlinks (DiagramID,ConnectorID,Geometry,Style,Hidden,Path) VALUES (?,?,?,?,0,?)')
+      .run(diagramId, newConnId, '', '', '');
+    db.close();
+
+    const delta1 = await callTool('qea_read_changes', { workspaceRoot: dir, since: r0, includeLayout: false });
+    const diagramChange1 = delta1.changes.updated.find((c) => c.kind === 'diagram' && c.ea_guid === diagram.ea_guid);
+    assert.ok(diagramChange1, 'diagram membership update appears in the semantic delta');
+    assert.deepEqual(Object.keys(diagramChange1.changes.members).sort(), ['added', 'removed']);
+    assert.deepEqual(diagramChange1.changes.members.added, [addedGuid]);
+    assert.deepEqual(diagramChange1.changes.members.removed, []);
+    assert.deepEqual(Object.keys(diagramChange1.changes.links).sort(), ['added', 'removed']);
+    assert.deepEqual(diagramChange1.changes.links.added, [addedRelGuid]);
+    assert.deepEqual(diagramChange1.changes.links.removed, []);
+    assert.ok(delta1.changes.added.some((c) => c.kind === 'element' && c.ea_guid === addedGuid && c.name === 'Human Member'), 'added element still recalled exactly');
+    assert.ok(delta1.changes.added.some((c) => c.kind === 'relationship' && c.ea_guid === addedRelGuid && c.name === 'human compact link'), 'added relationship still recalled exactly');
+    assert.ok(!JSON.stringify(diagramChange1).includes(a.ea_guid) && !JSON.stringify(diagramChange1).includes(b.ea_guid), 'existing members are not re-serialized');
+    assert.ok(sizeOf(delta1) < 1600, `compact membership delta stays small (got ${sizeOf(delta1)})`);
+    const r1 = delta1.draftRevision;
+
+    // human removes a member from the diagram: the delta reports only the removed guid
+    db = new DatabaseSync(file);
+    db.prepare('DELETE FROM t_diagramobjects WHERE Diagram_ID=? AND Object_ID=(SELECT Object_ID FROM t_object WHERE ea_guid=?)').run(diagramId, a.ea_guid);
+    db.close();
+    const delta2 = await callTool('qea_read_changes', { workspaceRoot: dir, since: r1, includeLayout: false });
+    const diagramChange2 = delta2.changes.updated.find((c) => c.kind === 'diagram' && c.ea_guid === diagram.ea_guid);
+    assert.ok(diagramChange2, 'diagram membership removal appears in the semantic delta');
+    assert.deepEqual(diagramChange2.changes.members.added, []);
+    assert.deepEqual(diagramChange2.changes.members.removed, [a.ea_guid]);
+    assert.ok(!('links' in diagramChange2.changes), 'unchanged links are not re-sent');
+    assert.ok(diagramChange2.changes.members.added.length + diagramChange2.changes.members.removed.length === 1, 'membership removal is exact');
+    const r2 = delta2.draftRevision;
+
+    // membership set unchanged, only order changes: compact order carry keeps the sequence exact
+    db = new DatabaseSync(file);
+    const remaining = db.prepare('SELECT o.ea_guid AS guid FROM t_diagramobjects d JOIN t_object o ON o.Object_ID=d.Object_ID WHERE d.Diagram_ID=? ORDER BY d.Sequence').all(diagramId).map((row) => row.guid);
+    const reversed = [...remaining].reverse();
+    reversed.forEach((guid, index) => {
+      db.prepare('UPDATE t_diagramobjects SET Sequence=? WHERE Diagram_ID=? AND Object_ID=(SELECT Object_ID FROM t_object WHERE ea_guid=?)').run(index + 1, diagramId, guid);
+    });
+    db.close();
+    const delta3 = await callTool('qea_read_changes', { workspaceRoot: dir, since: r2, includeLayout: false });
+    const diagramChange3 = delta3.changes.updated.find((c) => c.kind === 'diagram' && c.ea_guid === diagram.ea_guid);
+    assert.ok(diagramChange3, 'member reorder appears in the semantic delta');
+    assert.deepEqual(diagramChange3.changes.members.added, []);
+    assert.deepEqual(diagramChange3.changes.members.removed, []);
+    assert.deepEqual(diagramChange3.changes.members.order, reversed, 'reorder carries the exact sequence');
+    const semantic = await callTool('qea_read_model', { workspaceRoot: dir, kind: 'diagram', guid: diagram.ea_guid });
+    assert.deepEqual(semantic.diagram.elements.map((e) => e.ea_guid), reversed, 'semantic read matches the reconstructible order');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

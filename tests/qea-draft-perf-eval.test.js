@@ -96,7 +96,8 @@ test('AT-qea-draft-perf-03: Paperclip multi-process/multi-turn session keeps exa
   assert.equal(multi.checks.every((check) => check.passed), true, 'every semantic edit is recalled exactly across process turns');
   assert.ok(multi.comparisons.incrementalTurnsTokens < multi.comparisons.naiveIndexEveryTurnTokens, 'change feed beats re-reading the whole package every turn');
   assert.ok(multi.comparisons.turn2DeltaTokens > 0);
-  assert.ok(multi.comparisons.turn2DiagramSharePct >= 40, 'diagram membership diff bloat remains measurable');
+  assert.ok(multi.comparisons.turn2DeltaTokens < 700, `compact multi-turn delta stays bounded (got ${multi.comparisons.turn2DeltaTokens})`);
+  assert.ok(multi.comparisons.turn2DiagramSharePct < 30, `diagram membership delta is compact (got ${multi.comparisons.turn2DiagramSharePct}%)`);
   assert.ok(multi.comparisons.relayoutSemanticDeltaTokens <= multi.comparisons.relayoutFullDeltaTokens, 'includeLayout:false strips layout churn without losing semantics');
   assert.ok(multi.sidecar.files >= 1 && multi.sidecar.bytes > 0, 'task-scoped session baseline persists to the sidecar');
 
@@ -108,14 +109,16 @@ test('AT-qea-draft-perf-03: Paperclip multi-process/multi-turn session keeps exa
 
   const scaling = scenario(report, 'delta_scaling:');
   assert.equal(scaling.checks.every((check) => check.passed), true);
-  assert.ok(scaling.comparisons.diagramSharePct >= 40);
+  assert.ok(scaling.comparisons.diagramSharePct < 30, `large-draft diagram delta is compact (got ${scaling.comparisons.diagramSharePct}%)`);
+  assert.ok(scaling.comparisons.deltaTokens < 700, `large-draft compact delta stays bounded (got ${scaling.comparisons.deltaTokens})`);
   assert.ok(scaling.comparisons.deltaByKind.element > 0 && scaling.comparisons.deltaByKind.relationship > 0);
 
   const overhead = scenario(report, 'server_overhead:real-');
   assert.equal(overhead.checks.every((check) => check.passed), true);
   assert.ok(overhead.profile.overheadPerCallMs > 0 && overhead.profile.avgDigestMs > 0);
 
-  assert.ok(report.summary.findings.some((finding) => finding.id === 'diagram-membership-diff-bloat'));
+  assert.ok(report.summary.findings.some((finding) => finding.id === 'diagram-membership-diff-compact'));
+  assert.ok(!report.summary.findings.some((finding) => finding.id === 'diagram-membership-diff-bloat'), 'full-array membership diff bloat stays fixed');
   assert.ok(report.summary.findings.some((finding) => finding.id === 'qea-per-call-schema-mdg-overhead'));
 });
 

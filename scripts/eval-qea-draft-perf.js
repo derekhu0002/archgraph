@@ -702,11 +702,16 @@ async function runDraftPerfEval(options = {}) {
         const delta = turn2.calls[0].payload;
         const addedElement = findChange(delta && delta.changes, 'added', 'element', writtenElement.ea_guid);
         const addedRelationship = findChange(delta && delta.changes, 'added', 'relationship', writtenRelationship.ea_guid);
+        const diagramUpdate = findChange(delta && delta.changes, 'updated', 'diagram', fx.diagram.guid);
+        const membersDelta = diagramUpdate && diagramUpdate.changes && diagramUpdate.changes.members;
+        const linksDelta = diagramUpdate && diagramUpdate.changes && diagramUpdate.changes.links;
         checks.check('write turn created the Q1 element', writtenElement && writtenElement.ea_guid && turn1.calls[0].ok, JSON.stringify(turn1.calls[0].status));
         checks.check('write turn created the Q1 relationship', writtenRelationship && writtenRelationship.ea_guid && turn1b.calls[0].ok, JSON.stringify(turn1b.calls[0].status));
         checks.check('new-process delta is exact for the written element', addedElement && addedElement.name === 'Q1 订单服务', JSON.stringify(addedElement && addedElement.name));
         checks.check('new-process delta carries the written description', addedElement && JSON.stringify(addedElement).includes('Q1 草稿写入'), 'description present');
         checks.check('new-process delta is exact for the written relationship', addedRelationship && addedRelationship.name === 'Q1 依赖', JSON.stringify(addedRelationship && addedRelationship.name));
+        checks.check('diagram membership diff is compact added/removed with exact added member', Boolean(membersDelta && Array.isArray(membersDelta.added) && membersDelta.added.includes(writtenElement.ea_guid) && Array.isArray(membersDelta.removed) && membersDelta.removed.length === 0 && !('from' in membersDelta) && !('to' in membersDelta)), JSON.stringify(membersDelta));
+        checks.check('diagram link diff is compact added/removed with exact added link', Boolean(linksDelta && Array.isArray(linksDelta.added) && linksDelta.added.includes(writtenRelationship.ea_guid) && Array.isArray(linksDelta.removed) && linksDelta.removed.length === 0 && !('from' in linksDelta) && !('to' in linksDelta)), JSON.stringify(linksDelta));
         checks.check('new-process delta reports sidecar baseline continuity', delta && delta.baselineKnown === true && delta.baselineSource === 'session-sidecar', JSON.stringify(delta && { baselineKnown: delta.baselineKnown, baselineSource: delta.baselineSource }));
         const turn3 = await runInProcessTurn(fx.dir, sessionId, [
           { tool: 'qea_read_changes', label: 'noop-read', args: { since: r1, includeLayout: false } },
@@ -775,8 +780,13 @@ async function runDraftPerfEval(options = {}) {
         const delta2 = turn2.calls[0].payload;
         const addedEl = findChange(delta2 && delta2.changes, 'added', 'element', humanAdded.elementGuid);
         const addedRel = findChange(delta2 && delta2.changes, 'added', 'relationship', humanAdded.relationshipGuid);
+        const diagramUpdate2 = findChange(delta2 && delta2.changes, 'updated', 'diagram', fx.diagram.guid);
+        const membersDelta2 = diagramUpdate2 && diagramUpdate2.changes && diagramUpdate2.changes.members;
+        const linksDelta2 = diagramUpdate2 && diagramUpdate2.changes && diagramUpdate2.changes.links;
         checks.check('turn2 detects human-added element', addedEl && addedEl.name === humanAdded.elementName, JSON.stringify(addedEl && addedEl.name));
         checks.check('turn2 detects human-added relationship', addedRel && addedRel.name === humanAdded.relationshipName, JSON.stringify(addedRel && addedRel.name));
+        checks.check('turn2 diagram membership diff is compact and exact', Boolean(membersDelta2 && Array.isArray(membersDelta2.added) && membersDelta2.added.includes(humanAdded.elementGuid) && Array.isArray(membersDelta2.removed) && membersDelta2.removed.length === 0 && !('from' in membersDelta2) && !('to' in membersDelta2)), JSON.stringify(membersDelta2));
+        checks.check('turn2 diagram link diff is compact and exact', Boolean(linksDelta2 && Array.isArray(linksDelta2.added) && linksDelta2.added.includes(humanAdded.relationshipGuid) && Array.isArray(linksDelta2.removed) && linksDelta2.removed.length === 0 && !('from' in linksDelta2) && !('to' in linksDelta2)), JSON.stringify(linksDelta2));
         const r2 = delta2.draftRevision;
 
         humanMoveElement(fx.file, fx.diagram.guid, element1.guid, 37);
@@ -1003,7 +1013,12 @@ async function runDraftPerfEval(options = {}) {
         const delta = turn2.calls[0].payload;
         const addedElement = findChange(delta && delta.changes, 'added', 'element', element.ea_guid);
         const addedRelationship = findChange(delta && delta.changes, 'added', 'relationship', relationship.ea_guid);
+        const diagramUpdate = findChange(delta && delta.changes, 'updated', 'diagram', fx.diagram.guid);
+        const membersDelta = diagramUpdate && diagramUpdate.changes && diagramUpdate.changes.members;
+        const linksDelta = diagramUpdate && diagramUpdate.changes && diagramUpdate.changes.links;
         checks.check('large-draft delta includes the added element and relationship', Boolean(addedElement && addedElement.name === 'Scale Add Node' && addedRelationship && addedRelationship.name === 'Scale Add Link'), JSON.stringify({ element: Boolean(addedElement), relationship: Boolean(addedRelationship) }));
+        checks.check('large-draft diagram membership diff is compact added/removed', Boolean(membersDelta && Array.isArray(membersDelta.added) && membersDelta.added.includes(element.ea_guid) && Array.isArray(membersDelta.removed) && membersDelta.removed.length === 0 && !('from' in membersDelta) && !('to' in membersDelta)), JSON.stringify(membersDelta));
+        checks.check('large-draft diagram link diff is compact added/removed', Boolean(linksDelta && Array.isArray(linksDelta.added) && linksDelta.added.includes(relationship.ea_guid) && Array.isArray(linksDelta.removed) && linksDelta.removed.length === 0 && !('from' in linksDelta) && !('to' in linksDelta)), JSON.stringify(linksDelta));
         const deltaSource = delta && delta.baselineSource;
         const deltaSourceOk = delta && delta.baselineKnown === true && (quick ? (deltaSource === 'memory' || deltaSource === 'session-sidecar') : deltaSource === 'session-sidecar');
         checks.check('large-draft delta uses a valid task-session baseline', deltaSourceOk, JSON.stringify(deltaSource));
@@ -1011,16 +1026,25 @@ async function runDraftPerfEval(options = {}) {
           { tool: 'qea_read_changes', label: 'noop-delta', args: { since: delta.draftRevision, includeLayout: false } },
         ]);
         checks.check('large-draft no-op read short-circuits unchanged', noopTurn.calls[0].payload && noopTurn.calls[0].payload.unchanged === true, JSON.stringify(noopTurn.calls[0].payload && noopTurn.calls[0].payload.unchanged));
+        const semanticView = await (quick ? runInProcessTurn : runProcessTurn)(fx.dir, sessionId, [
+          { tool: 'qea_read_model', label: 'diagram-semantic', args: { kind: 'diagram', guid: fx.diagram.guid } },
+        ]);
+        const diagramSemantic = semanticView.calls[0].payload;
+        const reconstructedMembers = fx.diagramCounts.elements + (membersDelta && membersDelta.added ? membersDelta.added.length : 0) - (membersDelta && membersDelta.removed ? membersDelta.removed.length : 0);
+        const reconstructedLinks = fx.diagramCounts.relationships + (linksDelta && linksDelta.added ? linksDelta.added.length : 0) - (linksDelta && linksDelta.removed ? linksDelta.removed.length : 0);
+        checks.check('compact membership delta reconstructs the exact diagram membership', Boolean(diagramSemantic && diagramSemantic.diagram && diagramSemantic.diagram.elements.length === reconstructedMembers && diagramSemantic.diagram.relationships.length === reconstructedLinks), JSON.stringify({ reconstructedMembers, reconstructedLinks, semanticElements: diagramSemantic && diagramSemantic.diagram && diagramSemantic.diagram.elements.length }));
         const breakdown = tokenBreakdownByKind(delta);
         const deltaTokens = turn2.calls[0].tokens;
         const share = breakdown.diagram ? round1(breakdown.diagram / deltaTokens * 100) : null;
         if (share != null && share >= 40) {
           report.summary.findings.push({ id: 'diagram-membership-diff-bloat', detail: `${fx.tag}: a 2-item add produced a ${deltaTokens}-token delta of which diagram membership updates are ${breakdown.diagram} tokens (${share}%); diagram members/links diffs serialize full before/after arrays instead of added/removed entries` });
+        } else if (share != null) {
+          report.summary.findings.push({ id: 'diagram-membership-diff-compact', detail: `${fx.tag}: a 2-item add produced a ${deltaTokens}-token delta of which diagram membership updates are ${breakdown.diagram} tokens (${share}%); diagram members/links diffs serialize added/removed entries only` });
         }
         pushScenario({
           id: `delta_scaling:${fx.tag}`, fixture: fx.tag,
-          title: 'Large-draft incremental delta after a small write (diagram membership diff cost)',
-          turns: [{ label: 't0 baseline digest', ...compactTurn(turn0) }, { label: 't1 write element', ...compactTurn(turn1) }, { label: 't1b write relationship', ...compactTurn(turn1b) }, { label: 't2 fresh delta', ...compactTurn(turn2) }, { label: 't3 no-op delta', ...compactTurn(noopTurn) }],
+          title: 'Large-draft incremental delta after a small write (compact diagram membership diff)',
+          turns: [{ label: 't0 baseline digest', ...compactTurn(turn0) }, { label: 't1 write element', ...compactTurn(turn1) }, { label: 't1b write relationship', ...compactTurn(turn1b) }, { label: 't2 fresh delta', ...compactTurn(turn2) }, { label: 't2b diagram semantic recall check', ...compactTurn(semanticView) }, { label: 't3 no-op delta', ...compactTurn(noopTurn) }],
           comparisons: { deltaTokens, deltaByKind: breakdown, diagramSharePct: share, diagramElements: fx.diagramCounts.elements, noopTokens: noopTurn.calls[0].tokens, noopDurationMs: round1(noopTurn.calls[0].durationMs), deltaDurationMs: round1(turn2.calls[0].durationMs) },
           sidecar: sidecarStats(fx),
           checks: checks.items,
