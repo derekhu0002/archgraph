@@ -4659,7 +4659,7 @@
       "name": "项目总管工作记忆摘要",
       "type": "Business Object",
       "parent": "project-overseer-001",
-      "description": "项目总管工作记忆摘要（会话 · 2026-12-24 · QEA draft 与 canonical 写入冲突评审：引用保护需求确认 + 实施范围汇总，暂停未实施）\n\n【会话目标与进展】评审人类伙伴对 QEA draft 与 canonical graph 写入关系的担心：draft 引用 canonical 元素/关系是否会被 canonical 写入清空。查证后给出机制结论并确认一项新需求，形成实施范围后人类暂停（未改代码，仅暂存讨论到 T2 canonical-qea-draft）。\n【关键结论】① 日常 canonical 写后投影为增量 sync -y（原地更新 canonical 行，Object_ID 稳定），不碰 working-model；full 投影（issue #26/0.30.13）只删 canonical 投影行并保留 working-model+重映射 draft 引用；full 仅在 argo-init 或手工 --mode full 触发。② 真正风险：canonical 删除元素时增量投影级联删掉 draft connector/摆放/diagramlink（静默）；full 对已删 canonical 元素的 draft 引用留悬空（与增量不一致）。③ canonical→draft 不支持，方向不对称；canonical-owned 对象 QEA 接口只读，拖动 canonical connector 端点会被投影恢复。\n【已确认需求与范围（Tier 3，待实施）】canonical 删除 element/relationship/view 前检测 .qea draft 引用（connector 端点双向、draft 图摆放、ParentID、diagramlink、canonical view 草稿摆放），命中未确认则阻断并返回 DRAFT_REFERENCE_CONFLICT+draftImpact 清单要求向人类请示；新增 confirmDraftImpact 参数；preview 只报告；full 悬空报告；补 addExisting* 的 ensureDraftDiagram；先补 AT 再实现；更新 qea-draft-service-001 并 commit 登记；不含发布/部署。详见 T2 元素 canonical-qea-draft。\n【当前状态/待办】本次会话暂停，未实施；下一会话人类确认后按 T2 canonical-qea-draft 的范围先补验收测试再实现。上一会话 QEA draft 快读（0.30.16–0.30.18）详情见 T2 overseer-argo-0-30-16/17/18-release-001；原待办（真实业务触发 QEA draft 正式验证）仍 pending。",
+      "description": "项目总管工作记忆摘要（会话 · 2026-12-25 · QEA draft 性能验证：token/时长评测 harness + Paperclip 多进程会话场景 + 优化点）\n\n【会话目标与进展】人类伙伴通过 Paperclip 控制面下发 ARG-35（先读草稿，后派发 QEA draft 性能验证）：在 token 消耗与分析时长两维度、覆盖 Paperclip「每 run 新进程 + 任务维度会话」场景下全面测试草稿协作，寻找优化点且不牺牲召回/完整性。交付可复用确定性评测 harness（scripts/eval-qea-draft-perf.js + tests/qea-draft-perf-eval.test.js + acceptance guardian 注册；commit 82a1a0f；AT-qea-draft-perf-01 挂 qea-draft-service-001）；全量运行 17 场景、79/79 质量门禁通过（真实 archgraph.qea 副本 + syn60/200 + CJK120 + syn40 等；fixture 全在临时副本，不污染工作区草稿）。\n\n【关键测量】**读模式 token 谱**（real18/syn60/syn200）：digest 468/327/328（O(1) 有界）；package index 2244/5960/19473；full 8362/24322/80935；layout full 2498/7134/23710 vs healthOnly 98/133/134（省 96–99%）；diagram semantic 3495/11192/37355；real locate(f+FIND+element+health) 408 tok。**写后增量**：syn40 Q1 写 2 项后新进程 delta 1902 tok（其中 diagram 成员/连接整数组前后对比 1681=88.4%）；syn60 人机 add delta 2720（diagram 2501=91.9%）；syn200 小改 delta 8446（diagram 8241=97.6%）。多轮 5 turns 增量 3192 tok vs 每轮 index 30370（省 89.5%）但比每轮 digest 1635 更贵（因图数组膨胀）；修掉图 diff 后预计 ≈691（比 digest 省 58%）。relayout：includeLayout:false 101 vs true 4662（61 节点移动）。会话/进程：task-scoped sidecar 基线跨新进程精确 delta（baselineSource session-sidecar）、会话隔离、revision-match、endSession 清理均验证；unknown-baseline 160 tok 提示→恢复 digest 327（恢复 turn 488）；syn200 sidecar 6 文件 1.17MB（≈190KB/revision）。耗时：单次进程+模块启动基线 ~0.5–0.6s；每 QEA 调用固定 schema bundle (~30–45ms)+EA MDG mapping (~30–55ms) 远超实际 QEA op（digest/find ~6–20ms，占 450–700%）；新进程单 turn 墙钟 ~0.35–0.85s。固定开销：QEA 6 工具 schema 5097 tok（read_model 1631、apply_mutations 1410、read_changes 685、apply_layout 618、read_layout 414、find 339）；全部 22 工具 13180 tok/turn，主导每 turn 上下文。CJK 预算：budgetTokens 按 4 chars/token 计，CJK 重草稿 budget 400 实测估 419 tok 超预算。\n\n【关键决策与被否】仅做性能验证与优化点识别，不擅自改生产行为；harness 以 recall/completeness 检查为硬门禁（79/79），省 token/降时不得牺牲信息完整；token 用 agentCostLog.estimateTokens（CJK≈1/char），时长测工具墙钟+新进程 turn；临时副本隔离真实草稿。\n\n【优化建议（待人类裁决）】P0 qea_read_changes diagram members/links 改增量 added/removed（预估 syn200 delta 8446→~205, -97%；multi-turn 3192→~691）；P1 同进程缓存 schema bundle+EA MDG mapping（每调用省 ~60–90ms，5–7× op）；P1 精简 QEA 工具 schema/描述（固定每 turn 数千 token，保持契约与召回）；P2 digest 预算改 CJK-aware token 估算；P2 会话级默认游标（since 可省略）。\n\n【当前状态/待办】验证报告已交付（commit 82a1a0f；T2 详情 overseer-qea-draft-perf-validation-001；报告 results/qea-draft-perf-report.{json,md} 在本机 results/（gitignored）；ARG-35 待人类决定实施哪些优化）。上一会话 pending：canonical 删除对 QEA draft 引用保护（T2 canonical-qea-draft，待人类确认后实施）；原真实业务 QEA draft 验证计划 overseer-validation-qea-fast-001 仍 pending。",
       "attributes": [
         {
           "name": "memoryTier",
@@ -4681,8 +4681,8 @@
         },
         {
           "name": "lastSummaryAt",
-          "value": "2026-12-24",
-          "description": "会话暫停：canonical 删除对 QEA draft 引用的保护需求与实施范围已确认并暂存（T2 canonical-qea-draft），未实施"
+          "value": "2026-12-25",
+          "description": "QEA draft 性能验证 harness + Paperclip 多进程场景实测（79/79 checks；commit 82a1a0f）；优化点待裁决"
         },
         {
           "name": "commit",
@@ -5060,18 +5060,23 @@
         },
         {
           "name": "nextAction",
-          "value": "await-human-confirm-canonical-delete-draft-guard-implementation",
-          "description": "人类伙伴确认后按 T2 canonical-qea-draft 范围先补验收测试再实现 canonical 删除 draft 引用门禁"
+          "value": "await-human-decision-on-qea-draft-perf-optimizations",
+          "description": "人类伙伴在 ARG-35 查看性能验证结果后裁决要实施的优化（P0 图 diff 增量 / P1 缓存 schema+MDG / P1 精简工具 schema / P2 CJK 预算 / P2 会话默认游标）；实施前先补验收测试"
         },
         {
           "name": "sessionHook",
-          "value": "paused-pending-canonical-qea-draft-guard",
-          "description": "本次会话结束；讨论内容已暂存至 T2 元素 canonical-qea-draft；开工前读该元素与 write 路径代码（ea-qea-sync-lib.js / systemarchitecture-mcp-server.js / qea-semantic-mcp.js）"
+          "value": "ready-qea-draft-perf-optimizations-pending-decision",
+          "description": "T2 详情 overseer-qea-draft-perf-validation-001；原 canonical-qea-draft 删除保护仍待确认"
         },
         {
           "name": "commit",
           "value": "5fd4368",
           "description": "design/KG/SystemArchitecture.json; archgraph.qea（2026-12-24 T1 摘要覆盖写：canonical 删除对 QEA draft 引用保护需求与范围暂存，未实施）"
+        },
+        {
+          "name": "commit",
+          "value": "82a1a0f",
+          "description": "scripts/eval-qea-draft-perf.js; tests/qea-draft-perf-eval.test.js; tests/acceptance-guardian.test.js（QEA draft 性能评测 harness + 验收）"
         }
       ],
       "testcases": [
@@ -15546,6 +15551,11 @@
           "name": "commit",
           "value": "e52a35d",
           "description": "argo/scripts/qea-semantic-mcp.js; tests/qea-semantic-mcp.test.js"
+        },
+        {
+          "name": "commit",
+          "value": "82a1a0f",
+          "description": "scripts/eval-qea-draft-perf.js; tests/qea-draft-perf-eval.test.js; tests/acceptance-guardian.test.js"
         }
       ],
       "testcases": [
@@ -15590,6 +15600,13 @@
           "Input": "tests/qea-semantic-mcp.test.js",
           "name": "AT-qea-fast-05",
           "type": "Acceptance Test"
+        },
+        {
+          "name": "AT-qea-draft-perf-01",
+          "type": "Acceptance Test",
+          "description": "GIVEN the QEA draft fast interface and real/synthetic .qea drafts; WHEN the performance harness runs Paperclip-style scenarios (cold digest first scan, locate/element/layout reads, write-then-analyze delta, multi-turn editing with a fresh process every turn and task-scoped session baseline, stale-baseline recovery, session isolation, large-draft delta scaling, CJK budget sweep); THEN token estimates and wall-clock durations are measured per call/turn, recall/completeness checks stay green (exact deltas, bounded-but-complete digest, real-draft description truth, explicit reset hint), and the workspace draft is never mutated because every fixture is an isolated temp copy.",
+          "Input": "tests/qea-draft-perf-eval.test.js",
+          "acceptanceCriteria": "tests/qea-draft-perf-eval.test.js"
         }
       ]
     },
@@ -15982,6 +15999,39 @@
         }
       ],
       "id": "canonical-qea-draft"
+    },
+    {
+      "id": "overseer-qea-draft-perf-validation-001",
+      "name": "验证：QEA draft 性能评测（token/时长 + Paperclip 多进程会话场景 + 优化点）",
+      "type": "Business Object",
+      "description": "任务记录（2026-12-25 · ARG-35 · 项目总管 / 项目经理）：QEA draft 性能验证（token 消耗与分析时长），覆盖 Paperclip 控制面「每 run 新进程 + task 维度会话」的人机草稿协作场景，寻找优化点且不牺牲召回/完整性。\n\n【结果与证据】交付确定性评测 harness：scripts/eval-qea-draft-perf.js + tests/qea-draft-perf-eval.test.js + tests/acceptance-guardian.test.js 注册（commit 82a1a0f；验收 AT-qea-draft-perf-01 挂 qea-draft-service-001）。全量运行 17 场景、79/79 质量门禁通过（真实 archgraph.qea 副本 + syn60/200 + CJK120 + syn40 等；fixture 全在临时副本，不修改工作区草稿）。报告产物：results/qea-draft-perf-report.json 与 .md（本机 results/，gitignored；摘要随 ARG-35 交付）。相关定向回归：qea-draft-fast-interface / qea-draft-perf-eval / acceptance-guardian / qea-semantic-mcp 共 26 pass 0 fail；validateSystemArchitecture passed。\n\n【关键测量】① 读模式 token（real18/syn60/syn200）：digest 468/327/328（O(1) 有界）；package index 2244/5960/19473；full 8362/24322/80935；layout full 2498/7134/23710 vs healthOnly 98/133/134（省 96–99%）；diagram semantic 3495/11192/37355；locate 链路（find+element+health）real 408 tok。② 写后增量：syn40 Q1 写 2 项后新进程 delta 1902 tok（diagram 成员/连接整数组前后对比 1681 tok=88.4%，element 65、relationship 56）；syn60 人机新增 delta 2720（diagram 2501=91.9%）；syn200 小改 delta 8446（diagram 8241=97.6%）。③ 多轮 5 turns 增量 3192 tok vs 每轮 index 30370（省 89.5%），但因图数组膨胀反而比每轮 digest 1635 贵 95%；修图 diff 后预计 ≈691（比 digest 省 58%）。④ relayout 61 节点：includeLayout:false 101 tok vs true 4662。⑤ 会话/进程：task-scoped sidecar 基线跨新进程精确 delta（baselineSource session-sidecar）、不同会话隔离、revision-match 无需基线、unknown-baseline 160 tok 提示→恢复 digest 327（恢复 turn 488）、endSession 清理均通过；syn200 sidecar 6 文件 1.17MB（≈190KB/revision）。⑥ 耗时：每进程 spawn+模块加载基线 ~0.5–0.6s；每 QEA 调用固定 schema bundle (~30–45ms)+EA MDG mapping (~30–55ms) 远超实际 QEA op（digest/find ~6–20ms，占 450–700%）；新进程单 turn 墙钟 ~0.35–0.85s，工具内耗 ~80–250ms。⑦ 固定上下文开销：QEA 6 工具 schema 5097 tok（read_model 1631、apply_mutations 1410、read_changes 685、apply_layout 618、read_layout 414、find 339）；全部 22 工具 13180 tok/turn（若全量下发，主导每 turn token）。⑧ CJK 预算：budgetTokens 按 4 chars/token 计，CJK 重草稿 budget 400 实测估 419 tok > 预算（chars 1277）。\n\n【关键决策与被否方案】仅做性能验证与优化点识别，不擅自修改生产行为（优化待人类裁决后先补验收测试再实施）；harness 把 recall/completeness 检查设为硬门禁（79/79），任何省 token/降时不得牺牲信息完整；token 估算复用 agentCostLog.estimateTokens（CJK≈1/char，非 CJK≈1/4 char）；duration 测工具墙钟 + 新进程 turn 墙钟（含 Node spawn/module load）；模拟 Paperclip：每次 run 新进程（spawnSync 子进程）+ task 级 sessionId 注入（等同插件 ARGO_QEA_SESSION_ID>PAPERCLIP_TASK_ID>host sessionID）。被否：用真实工作区草稿跑写场景（会污染人类草稿）；只看平均 token 不看逐 turn 召回（会漏质量回退）；直接实现优化（超出验证范围且需行为回归）。\n\n【坑与修复】① 编辑 tests/acceptance-guardian.test.js 时工具把整个文件转成 CRLF（diff 204 行）→ 归一化回 LF，diff 仅 1 行；② 真实 agent-cost-log.ndjson 中 QEA MCP 调用的 resultTokens=0（after() 取 output.output，宿主返回形状不同）→ 不能用实时日志度量 QEA 载荷，必须用确定性 harness（实时日志仍可看 duration：78 次 QEA 调用 p50 40–80ms、max 5–7s 冷启动）；③ readModel(package index) 是包作用域（real draft 包 16/17）而 digest 是全局 working-model（18/17）→ 检查按包作用域期望值修正；④ digest 预算按字符而非 CJK-aware token → CJK 紧预算可超预算（记录为 finding，不改行为）。\n\n【优化点（按优先级，待人类裁决）】P0 qea_read_changes 的 diagram members/links 差异改为 added/removed 增量（预估 syn200 8446→~205 tok -97%、syn60 2720→~220、multi-turn 3192→~690，使增量显著优于 digest，同时保持成员变化可召回）；P1 同进程按 workspace 缓存 schema bundle + EA MDG type mapping（每调用省 ~60–90ms，是 QEA op 的 5–7 倍；bundle 变更失效）；P1 精简 QEA 工具 description/inputSchema（read_model 1631、apply_mutations 1410 等，固定每 turn 数千 token；保留契约与召回要点，细节交给 rules/skill）；P2 digest budgetTokens 改 CJK-aware token 估算（或返回 estimatedTokens 并用它约束）；P2 会话级默认游标（session 已记录的上一 revision 作为 since 默认值，减少 prompt 中游标依赖并在上下文丢失时自愈）；备注：unchanged 短路仍重建全量快照（no-op ~80–125ms/~100 tok）、sidecar 每 revision 写全量快照（200 节点 ≈190KB/rev），可后续按需优化但不得伤召回。\n\n【本次 T2 记录目标】overseer-qea-draft-perf-validation-001（挂 overseer-validation-001）。相关：T1 摘要已覆盖写；qea-draft-service-001 已登记 commit 82a1a0f + AT-qea-draft-perf-01。",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "ACTIVE"
+        },
+        {
+          "name": "kind",
+          "value": "validation-record"
+        },
+        {
+          "name": "commit",
+          "value": "82a1a0f",
+          "description": "scripts/eval-qea-draft-perf.js; tests/qea-draft-perf-eval.test.js; tests/acceptance-guardian.test.js"
+        },
+        {
+          "name": "sessionDate",
+          "value": "2026-12-25"
+        },
+        {
+          "name": "issue",
+          "value": "ARG-35"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -21125,7 +21175,8 @@
       "parent_element_name": "项目总管",
       "description": "项目总管 T2 长期记忆分层子视图：QEA draft 快接口的正式验证活动（真实业务验证记录、反馈与后续待办）。id 不含 -ltm- 以避免与 T2 召回视图（按 /-ltm-/ 解析）冲突。",
       "included_elements": [
-        "overseer-validation-qea-fast-001"
+        "overseer-validation-qea-fast-001",
+        "overseer-qea-draft-perf-validation-001"
       ],
       "included_relationships": []
     }
