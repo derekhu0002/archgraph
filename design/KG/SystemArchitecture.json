@@ -4659,7 +4659,7 @@
       "name": "项目总管工作记忆摘要",
       "type": "Business Object",
       "parent": "project-overseer-001",
-      "description": "项目总管工作记忆摘要（会话 · 2026-12-25 · QEA draft 性能验证：token/时长评测 harness + Paperclip 多进程会话场景 + 优化点）\n\n【会话目标与进展】人类伙伴通过 Paperclip 控制面下发 ARG-35（先读草稿，后派发 QEA draft 性能验证）：在 token 消耗与分析时长两维度、覆盖 Paperclip「每 run 新进程 + 任务维度会话」场景下全面测试草稿协作，寻找优化点且不牺牲召回/完整性。交付可复用确定性评测 harness（scripts/eval-qea-draft-perf.js + tests/qea-draft-perf-eval.test.js + acceptance guardian 注册；commit 82a1a0f；AT-qea-draft-perf-01 挂 qea-draft-service-001）；全量运行 17 场景、79/79 质量门禁通过（真实 archgraph.qea 副本 + syn60/200 + CJK120 + syn40 等；fixture 全在临时副本，不污染工作区草稿）。\n\n【关键测量】**读模式 token 谱**（real18/syn60/syn200）：digest 468/327/328（O(1) 有界）；package index 2244/5960/19473；full 8362/24322/80935；layout full 2498/7134/23710 vs healthOnly 98/133/134（省 96–99%）；diagram semantic 3495/11192/37355；real locate(f+FIND+element+health) 408 tok。**写后增量**：syn40 Q1 写 2 项后新进程 delta 1902 tok（其中 diagram 成员/连接整数组前后对比 1681=88.4%）；syn60 人机 add delta 2720（diagram 2501=91.9%）；syn200 小改 delta 8446（diagram 8241=97.6%）。多轮 5 turns 增量 3192 tok vs 每轮 index 30370（省 89.5%）但比每轮 digest 1635 更贵（因图数组膨胀）；修掉图 diff 后预计 ≈691（比 digest 省 58%）。relayout：includeLayout:false 101 vs true 4662（61 节点移动）。会话/进程：task-scoped sidecar 基线跨新进程精确 delta（baselineSource session-sidecar）、会话隔离、revision-match、endSession 清理均验证；unknown-baseline 160 tok 提示→恢复 digest 327（恢复 turn 488）；syn200 sidecar 6 文件 1.17MB（≈190KB/revision）。耗时：单次进程+模块启动基线 ~0.5–0.6s；每 QEA 调用固定 schema bundle (~30–45ms)+EA MDG mapping (~30–55ms) 远超实际 QEA op（digest/find ~6–20ms，占 450–700%）；新进程单 turn 墙钟 ~0.35–0.85s。固定开销：QEA 6 工具 schema 5097 tok（read_model 1631、apply_mutations 1410、read_changes 685、apply_layout 618、read_layout 414、find 339）；全部 22 工具 13180 tok/turn，主导每 turn 上下文。CJK 预算：budgetTokens 按 4 chars/token 计，CJK 重草稿 budget 400 实测估 419 tok 超预算。\n\n【关键决策与被否】仅做性能验证与优化点识别，不擅自改生产行为；harness 以 recall/completeness 检查为硬门禁（79/79），省 token/降时不得牺牲信息完整；token 用 agentCostLog.estimateTokens（CJK≈1/char），时长测工具墙钟+新进程 turn；临时副本隔离真实草稿。\n\n【优化建议（待人类裁决）】P0 qea_read_changes diagram members/links 改增量 added/removed（预估 syn200 delta 8446→~205, -97%；multi-turn 3192→~691）；P1 同进程缓存 schema bundle+EA MDG mapping（每调用省 ~60–90ms，5–7× op）；P1 精简 QEA 工具 schema/描述（固定每 turn 数千 token，保持契约与召回）；P2 digest 预算改 CJK-aware token 估算；P2 会话级默认游标（since 可省略）。\n\n【当前状态/待办】验证报告已交付（commit 82a1a0f；T2 详情 overseer-qea-draft-perf-validation-001；报告 results/qea-draft-perf-report.{json,md} 在本机 results/（gitignored）；ARG-35 待人类决定实施哪些优化）。上一会话 pending：canonical 删除对 QEA draft 引用保护（T2 canonical-qea-draft，待人类确认后实施）；原真实业务 QEA draft 验证计划 overseer-validation-qea-fast-001 仍 pending。",
+      "description": "项目总管工作记忆摘要（会话 · 2026-12-25 · ARG-35 QEA draft 性能验证 + P0 差量优化落地）\n\n【会话目标与进展】人类伙伴通过 Paperclip 控制面下发 ARG-35：先读草稿，后派发 QEA draft 性能验证（token/时长 + Paperclip 每 run 新进程 / task 会话），并批准实施性价比最高的 P0。已交付确定性评测 harness（scripts/eval-qea-draft-perf.js + tests/qea-draft-perf-eval.test.js + acceptance guardian；commit 82a1a0f；AT-qea-draft-perf-01 挂 qea-draft-service-001）。P0 已实现（commit ce61860）：qea_read_changes 图 members/links 数组差异改为 added/removed（共同顺序变化才附 order），新增 S10 验收与 compact/重建召回门禁；full harness 86/86 门禁通过；定向回归 57 pass 0 fail；validateSystemArchitecture passed。\n\n【关键测量】**读模式**：digest 468/327/328 tok（real18/syn60/syn200，O(1)）；package index 2244/5960/19473；layout healthOnly 省 96–99%；locate 链路 real 408 tok。**写后/多轮增量（P0 前→后）**：syn40 写后 delta 1902→286 tok（-85%）；多轮 5-turn 增量 3192→756（-76%，比每轮 digest 1635 省 54%）；syn200 两项新增 8446→270（-96.8%）。**会话/进程**：task 级 sidecar 基线跨新进程精确 delta、会话隔离、revision-match、unknown→digest 恢复、endSession 清理均验证通过。**耗时**：每 QEA 调用固定 bundle 解析 ~20–45ms + EA MDG mapping ~23–55ms，QEA 操作本身 6–20ms。**固定开销**：QEA 6 工具 schema 5106 tok/turn；全部 22 工具 13189 tok/turn。**CJK 预算**：budgetTokens 按 4 chars/token 对中文低估（budget 400 实测 419）。\n\n【决策】P0 性价比最高（信息等价、仅呈现层 diff、不降召回；原则 overseer-retrieval-recall-first-001、framework-optimization-cross-scenario-001）；C schema 精简绝对量更大但动行为契约需先补工具选择评测；B 只省时延；D/E 边缘。\n\n【当前状态/待办】P0 已交付并登记（qea-draft-service-001 commit ce61860 + AT-qea-fast-06；T2 详情 overseer-qea-draft-perf-validation-001 含 p0Status 属性）。待人类选择下一项：B（同进程缓存 bundle+MDG）/ C（工具 schema 精简专项）/ 其他。旧 pending：canonical 删除对 QEA draft 引用保护仍待确认；原真实业务 QEA draft 验证计划 overseer-validation-qea-fast-001 仍 pending。报告产物 results/qea-draft-perf-report.{json,md}（本机 gitignored）。",
       "attributes": [
         {
           "name": "memoryTier",
@@ -4682,7 +4682,7 @@
         {
           "name": "lastSummaryAt",
           "value": "2026-12-25",
-          "description": "QEA draft 性能验证 harness + Paperclip 多进程场景实测（79/79 checks；commit 82a1a0f）；优化点待裁决"
+          "description": "ARG-35: P0 compact diagram diff implemented (ce61860); harness 86/86; pending P1 choice"
         },
         {
           "name": "commit",
@@ -5060,12 +5060,12 @@
         },
         {
           "name": "nextAction",
-          "value": "await-human-decision-on-qea-draft-perf-optimizations",
-          "description": "人类伙伴在 ARG-35 查看性能验证结果后裁决要实施的优化（P0 图 diff 增量 / P1 缓存 schema+MDG / P1 精简工具 schema / P2 CJK 预算 / P2 会话默认游标）；实施前先补验收测试"
+          "value": "await-human-choice-next-qea-draft-perf-optimization",
+          "description": "P0 done; choose B cache / C tool schema slim / other"
         },
         {
           "name": "sessionHook",
-          "value": "ready-qea-draft-perf-optimizations-pending-decision",
+          "value": "p0-delivered-next-p1-pending",
           "description": "T2 详情 overseer-qea-draft-perf-validation-001；原 canonical-qea-draft 删除保护仍待确认"
         },
         {
@@ -5077,6 +5077,11 @@
           "name": "commit",
           "value": "82a1a0f",
           "description": "scripts/eval-qea-draft-perf.js; tests/qea-draft-perf-eval.test.js; tests/acceptance-guardian.test.js（QEA draft 性能评测 harness + 验收）"
+        },
+        {
+          "name": "commit",
+          "value": "ce61860",
+          "description": "argo/scripts/qea-semantic-mcp.js; argo/scripts/systemarchitecture-mcp-server.js; scripts/eval-qea-draft-perf.js; tests/qea-draft-fast-interface.test.js; tests/qea-draft-perf-eval.test.js"
         }
       ],
       "testcases": [
@@ -15556,6 +15561,11 @@
           "name": "commit",
           "value": "82a1a0f",
           "description": "scripts/eval-qea-draft-perf.js; tests/qea-draft-perf-eval.test.js; tests/acceptance-guardian.test.js"
+        },
+        {
+          "name": "commit",
+          "value": "ce61860",
+          "description": "argo/scripts/qea-semantic-mcp.js; argo/scripts/systemarchitecture-mcp-server.js; scripts/eval-qea-draft-perf.js; tests/qea-draft-fast-interface.test.js; tests/qea-draft-perf-eval.test.js"
         }
       ],
       "testcases": [
@@ -15607,6 +15617,13 @@
           "description": "GIVEN the QEA draft fast interface and real/synthetic .qea drafts; WHEN the performance harness runs Paperclip-style scenarios (cold digest first scan, locate/element/layout reads, write-then-analyze delta, multi-turn editing with a fresh process every turn and task-scoped session baseline, stale-baseline recovery, session isolation, large-draft delta scaling, CJK budget sweep); THEN token estimates and wall-clock durations are measured per call/turn, recall/completeness checks stay green (exact deltas, bounded-but-complete digest, real-draft description truth, explicit reset hint), and the workspace draft is never mutated because every fixture is an isolated temp copy.",
           "Input": "tests/qea-draft-perf-eval.test.js",
           "acceptanceCriteria": "tests/qea-draft-perf-eval.test.js"
+        },
+        {
+          "name": "AT-qea-fast-06",
+          "type": "Acceptance Test",
+          "description": "GIVEN a QEA working-model draft whose diagram membership or links change (agent write or human edit); WHEN qea_read_changes returns the delta since a known revision; THEN diagram members/links changes are reported as compact added/removed arrays (plus order only when the common sequence changes), never as full from/to arrays; added elements/relationships are still recalled exactly; and baseline members plus added minus removed reconstructs the exact current diagram membership.",
+          "Input": "tests/qea-draft-fast-interface.test.js",
+          "acceptanceCriteria": "tests/qea-draft-fast-interface.test.js"
         }
       ]
     },
@@ -16030,6 +16047,16 @@
         {
           "name": "issue",
           "value": "ARG-35"
+        },
+        {
+          "name": "commit",
+          "value": "ce61860",
+          "description": "argo/scripts/qea-semantic-mcp.js; argo/scripts/systemarchitecture-mcp-server.js; scripts/eval-qea-draft-perf.js; tests/qea-draft-fast-interface.test.js; tests/qea-draft-perf-eval.test.js"
+        },
+        {
+          "name": "p0Status",
+          "value": "implemented",
+          "description": "人类在 ARG-35 问题卡片 2e9feb46 选择 implement_p0；P0 图 members/links diff 改 added/removed 已交付（commit ce61860）。full harness 86/86 门禁；syn40 写后 delta 1902→286 tok(-85%)；syn60 多轮 3192→756(-76%)；syn200 8446→270(-96.8%)；定向回归 57 pass 0 fail。待人类选择下一项 P1（B 缓存 / C 工具 schema 精简）。"
         }
       ]
     }
