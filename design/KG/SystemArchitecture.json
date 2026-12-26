@@ -16440,6 +16440,11 @@
           "name": "commit",
           "value": "cbc8a33",
           "description": "archgraph.qea（draft 模型补全查询 embedding 与 hybrid 向量+词法通道澄清）"
+        },
+        {
+          "name": "commit",
+          "value": "a70c509",
+          "description": "design/KG/SystemArchitecture.json; archgraph.qea（ARG-22 draft 澄清记忆登记与 canonical 投影）"
         }
       ]
     }
