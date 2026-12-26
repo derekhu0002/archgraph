@@ -16233,6 +16233,11 @@
           "name": "commit",
           "value": "93af981",
           "description": "design/KG/SystemArchitecture.json; archgraph.qea（追加 draft model 被回退事故复盘证据与恢复线索）"
+        },
+        {
+          "name": "commit",
+          "value": "3a0d27b",
+          "description": "archgraph.qea; AGENTS.md（从备份选择性恢复人类 working-model 编辑：EA tool / EA TOOL / Access 关系 / 图 96 几何与走线；新增禁止对 .qea 执行 git checkout/restore 的项目规则）"
         }
       ]
     },
