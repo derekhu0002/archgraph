@@ -4659,7 +4659,7 @@
       "name": "项目总管工作记忆摘要",
       "type": "Business Object",
       "parent": "project-overseer-001",
-      "description": "项目总管工作记忆摘要（会话 · 2026-12-26 · ARG-38 QEA draft 语义+混合检索交付）\n\n【会话目标与进展】人类伙伴经 Paperclip 在 ARG-37 解除阻塞后下发 ARG-38：在 QEA draft 语义索引之上提供 draft 语义+全文混合检索，复用 canonical 纯件且不改 canonical 检索代码。已交付 argo/scripts/graph-rag/qeaDraftSemanticRetrieval.js（createQeaDraftSemanticRetrieval / searchQeaDraftSemantic / createQeaDraftSemanticSearchStore）、MCP 只读工具 qea_semantic_search（systemarchitecture-mcp-server + argo-mcp-server 白名单 + cost collector + sandbox verify-all）、离线金标评测 scripts/eval-qea-draft-retrieval.js、验收 tests/qea-draft-semantic-retrieval.test.js（AT-qea-draft-retrieval-01..08）+ acceptance guardian 登记（commit 36f2661；T2 详情 overseer-qea-draft-semantic-retrieval-001）。定向回归：新测试 8/8、既有 QEA 索引/快接口/工具面/写守卫/perf harness/agent-cost 均 pass；validateSystemArchitecture passed。\n\n【关键决策】复用 canonical hybridRetrieval（RRF/权重/开关/sanitize）、rerankRetrieval（env 门控可回退）、semanticRecordText、buildDraftQueryEmbeddingInput/composeQueryEmbeddingInput；draft 只薄编排。范围按 package 子树/diagram 在 Neo4j 投影与快照两侧过滤（结构扩展同样受 scope 约束）；默认混合检索复用 canonical 权重 3:1，rerank 仅 ARGO_SEMANTIC_RERANK=1 生效；阈值沿用 canonical purpose 语义（memory 0.55/audit 0.8，可覆写）。seed 后做结构化扩展（1-2 跳关系/composition-aggregation 父子/所在图示成员）并显式 coverage/truncated（topK/maxCards/maxBytes）；embedding 或索引不可用时降级 snapshot lexical+结构并标注，不抛错；freshness 对比 current draftRevision 与 indexedRevision（fresh/stale/not-indexed/unknown）；布局几何不进结果。\n\n【当前状态/待办】ARG-38 已完成并待人类验收；旧 pending：canonical 删除对 QEA draft 引用保护（canonical-qea-draft）仍待确认；原真实业务 QEA draft 验证计划 overseer-validation-qea-fast-001 仍 pending。",
+      "description": "项目总管工作记忆摘要（会话 · 2026-12-27 · ARG-39 QEA draft 读写语义化：全链路忽略 layout）\n\n【会话目标与进展】人类伙伴经 Paperclip 下发 ARG-39：QEA draft 读写全链路忽略 layout（几何/走线/layoutHealth/自动落位与重排），Agent 只感知语义；canonical 与 .qea 底层几何数据不动。已交付：移除 qea_read_layout/qea_apply_layout 工具面及全部接线；qea_apply_mutations 移除布局操作与 geometry/layout/mode；所有 draft 读（含 context）不带布局字段并移除 includeEaGeometry；qea_read_changes 仅语义增量（无 includeLayout/layout-* 类别）；draftRevision 仅由语义快照计算（纯 Rect*/Path/Sequence 改动不改 revision、不触发变更、不使语义索引 freshness 变 stale）；语义写忽略 geometry、新成员仅中性占位 (0,0,0,0)、既有 Rect*/Path 逐字节不变；图示成员集合语义无 order。新增验收 tests/qea-draft-semantic-only.test.js（AT-qea-semantic-only-01..05），更新 fast-interface/diagram-layout/semantic-mcp/semantic-retrieval(AT-09 freshness)/perf-eval/tool counts/write-guard/guardian/verify-all；qea-draft-service-001 描述+AT 更新并新增 AT-qea-semantic-only-01（commit be4ab68 功能 + 67b82fa 图谱登记；T2 详情 overseer-qea-draft-semantic-only-001）。定向测试全绿、validateSystemArchitecture passed；全量 npm test 915 pass/34 既有环境性 fail/2 skip；Docker e2e 因基础镜像仓库 403 未运行。\n\n【关键决策】保留 .qea 几何列不动、仅 Agent 工具面/实现忽略布局；revision/change feed 纯语义快照且成员集合无 order；新成员中性占位不自动布局；canonical 检索/工具与外部布局/投影（ea-diagram-layout.js、canonical→.qea 布局）零改动。\n\n【当前状态/待办】ARG-39 已完成待人类验收（nextAction await-human-review-arg-39）；旧 pending：canonical 删除对 QEA draft 引用保护（canonical-qea-draft）待确认；真实业务 QEA draft 验证计划 overseer-validation-qea-fast-001 pending。",
       "attributes": [
         {
           "name": "memoryTier",
@@ -4681,8 +4681,8 @@
         },
         {
           "name": "lastSummaryAt",
-          "value": "2026-12-26",
-          "description": "ARG-38: QEA draft semantic+hybrid retrieval delivered (36f2661); AT-qea-draft-retrieval-01..08"
+          "value": "2026-12-27",
+          "description": "ARG-39: QEA draft semantic-only read/write (layout ignored end-to-end) delivered (be4ab68); AT-qea-semantic-only-01..05"
         },
         {
           "name": "commit",
@@ -5060,13 +5060,13 @@
         },
         {
           "name": "nextAction",
-          "value": "await-human-review-arg-38",
-          "description": "ARG-38 delivered; ready for human acceptance / next task"
+          "value": "await-human-review-arg-39",
+          "description": "ARG-39 delivered; ready for human acceptance / next task"
         },
         {
           "name": "sessionHook",
-          "value": "qea-draft-semantic-retrieval-delivered",
-          "description": "T2 详情 overseer-qea-draft-semantic-retrieval-001"
+          "value": "qea-draft-semantic-only-delivered",
+          "description": "T2 详情 overseer-qea-draft-semantic-only-001"
         },
         {
           "name": "commit",
@@ -5087,6 +5087,16 @@
           "name": "commit",
           "value": "1c38f69",
           "description": "argo/scripts/graph-rag/qeaDraftSemanticIndex.js; tests/qea-draft-semantic-index.test.js; tests/acceptance-guardian.test.js（QEA draft 语义索引 + 验收）"
+        },
+        {
+          "name": "commit",
+          "value": "be4ab68",
+          "description": "design/KG/SystemArchitecture.json; argo/scripts/qea-semantic-mcp.js; argo/scripts/systemarchitecture-mcp-server.js; tests/qea-draft-semantic-only.test.js（QEA draft 读写语义化忽略 layout）"
+        },
+        {
+          "name": "commit",
+          "value": "67b82fa",
+          "description": "design/KG/SystemArchitecture.json（登记 be4ab68 + AT-qea-semantic-only-01）"
         }
       ],
       "testcases": [
@@ -15581,6 +15591,16 @@
           "name": "commit",
           "value": "36f2661",
           "description": "argo/scripts/graph-rag/qeaDraftSemanticRetrieval.js; scripts/eval-qea-draft-retrieval.js; argo/scripts/qea-semantic-mcp.js; argo/scripts/systemarchitecture-mcp-server.js; argo/scripts/argo-mcp-server.js; argo/plugins/argo-cost-collector.js; sandbox/schema-decoupling/verify-all.js; tests/qea-draft-semantic-retrieval.test.js; tests/acceptance-guardian.test.js; tests/argo-mcp-tools.test.js; tests/workspace-write-guard.test.js; tests/qea-draft-perf-eval.test.js（QEA draft 语义+混合检索 + qea_semantic_search + 离线金标评测）"
+        },
+        {
+          "name": "commit",
+          "value": "be4ab68",
+          "description": "argo/scripts/qea-semantic-mcp.js; argo/scripts/systemarchitecture-mcp-server.js; argo/scripts/argo-mcp-server.js; argo/scripts/cursor-argo-workspace-hook.js; argo/scripts/workspace-write-guard.js; argo/plugins/argo-cost-collector.js; sandbox/schema-decoupling/verify-all.js; scripts/eval-qea-draft-perf.js; tests/qea-draft-semantic-only.test.js; tests/qea-draft-fast-interface.test.js; tests/qea-diagram-layout.test.js; tests/qea-semantic-mcp.test.js; tests/qea-draft-semantic-retrieval.test.js; tests/qea-draft-perf-eval.test.js; tests/argo-mcp-tools.test.js; tests/workspace-write-guard.test.js; tests/acceptance-guardian.test.js（QEA draft 读写语义化：全链路忽略 layout）"
+        },
+        {
+          "name": "commit",
+          "value": "67b82fa",
+          "description": "design/KG/SystemArchitecture.json（QEA 草稿服务描述/AT 更新 + AT-qea-semantic-only-01）"
         }
       ],
       "testcases": [
@@ -16155,6 +16175,40 @@
           "name": "commit",
           "value": "36f2661",
           "description": "argo/scripts/graph-rag/qeaDraftSemanticRetrieval.js; scripts/eval-qea-draft-retrieval.js; argo/scripts/qea-semantic-mcp.js; argo/scripts/systemarchitecture-mcp-server.js; argo/scripts/argo-mcp-server.js; argo/plugins/argo-cost-collector.js; sandbox/schema-decoupling/verify-all.js; tests/qea-draft-semantic-retrieval.test.js; tests/acceptance-guardian.test.js; tests/argo-mcp-tools.test.js; tests/workspace-write-guard.test.js; tests/qea-draft-perf-eval.test.js"
+        }
+      ]
+    },
+    {
+      "id": "overseer-qea-draft-semantic-only-001",
+      "type": "Business Object",
+      "name": "任务总结：QEA draft 读写语义化（全链路忽略 layout，ARG-39）",
+      "description": "任务记录（2026-12-27 · ARG-39 · 项目经理/项目总管）：QEA draft 读写语义化——全链路忽略 layout。\n\n【结果与证据】功能 commit be4ab68、图谱/AT 登记 commit 67b82fa。移除 qea_read_layout/qea_apply_layout 工具面与全部接线（systemarchitecture-mcp-server/argo-mcp-server/cost-collector/cursor-hook/write-guard/sandbox verify-all）；qea_apply_mutations 移除 setDiagramLayout/layoutDiagram 与 geometry/layout/mode 字段；qea_read_model 全形态（语义/index/digest/diagram/detail:full/context）不返回 geometry/routes/layoutHealth/EA 几何并移除 includeEaGeometry；qea_read_changes 移除 includeLayout 与 layout-element/layout-relationship。draftRevision 仅由语义快照（packages/elements/relationships/diagrams）计算；纯布局改动（Rect*/Path/Sequence）不改 revision、不触发变更、不使语义索引 freshness 变 stale；图示成员按集合处理（sorted，added/removed，无 order）。语义写不感知布局：addElement/addExistingElementToDiagram 忽略 geometry、不调用布局引擎、新成员行仅写中性占位 (0,0,0,0)、重复加入已在图成员为 no-op、既有 Rect* 与 t_diagramlinks.Path/Geometry 逐字节不变。canonical 检索/工具与外部布局/投影（ea-diagram-layout.js、canonical→.qea 布局）零改动。新增验收 tests/qea-draft-semantic-only.test.js（AT-qea-semantic-only-01..05）+ 更新 qea-draft-fast-interface/qea-diagram-layout/qea-semantic-mcp/qea-draft-semantic-retrieval（AT-09 freshness）/qea-draft-perf-eval/argo-mcp-tools/workspace-write-guard/acceptance-guardian/verify-all/perf harness；qea-draft-service-001 描述与 AT 更新并新增 AT-qea-semantic-only-01。验证：定向测试 qea-draft-fast-interface(11)、qea-semantic-mcp(8)、qea-diagram-layout(5)、qea-draft-semantic-only(5)、qea-draft-semantic-retrieval(9+)、qea-draft-semantic-index(8)、qea-draft-perf-eval(4)、argo-mcp-tools/workspace-write-guard/acceptance-guardian(20) 全绿；全量 npm test 915 pass/34 fail/2 skip，34 项均为既有环境性失败（PowerShell 脚本缺失、PPTX 工具缺失、图谱记忆 membership 漂移、bundle 缓存 mtime 分辨率），与本次改动无关；validateSystemArchitecture passed。Docker e2e（npm run acceptance）因基础镜像 opencode-sandbox:1.18.29 拉取被 docker.m.daocloud.io 403 拒绝而未能运行，verify-all.js 已同步新工具面（21 工具）。\n\n【关键决策与被否】layout 数据保留在 .qea 几何列不动、仅 Agent 工具面/实现忽略布局（删数据/迁移被否）；revision/change feed 只基于语义快照，图示成员集合语义无 order（保留 Sequence 顺序被否）；新成员行写中性占位而非自动布局（调用 computeDiagramPlacement/布局引擎被否）；canonical includeEaGeometry 与外部布局/投影保持原样（一并移除被否）。\n\n【陷阱与修复】工具描述断言改用词边界正则避免 'model' 命中 'mode'；S8/S10 移除依赖 includeLayout/order 的旧断言；perf harness 原 7 QEA/23 总工具与布局场景改为 5/21 与 diagram semantic 场景；ARGO 写入经 MCP 完成并过无损写门禁。\n\n【本次 T2 目标】overseer-qea-draft-semantic-only-001\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-qea-draft-semantic-only-001",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "ACTIVE"
+        },
+        {
+          "name": "sessionDate",
+          "value": "2026-12-27"
+        },
+        {
+          "name": "issue",
+          "value": "ARG-39"
+        },
+        {
+          "name": "commit",
+          "value": "be4ab68",
+          "description": "argo/scripts/qea-semantic-mcp.js; argo/scripts/systemarchitecture-mcp-server.js; argo/scripts/argo-mcp-server.js; argo/scripts/cursor-argo-workspace-hook.js; argo/scripts/workspace-write-guard.js; argo/plugins/argo-cost-collector.js; sandbox/schema-decoupling/verify-all.js; scripts/eval-qea-draft-perf.js; tests/qea-draft-semantic-only.test.js; tests/qea-draft-fast-interface.test.js; tests/qea-diagram-layout.test.js; tests/qea-semantic-mcp.test.js; tests/qea-draft-semantic-retrieval.test.js; tests/qea-draft-perf-eval.test.js; tests/argo-mcp-tools.test.js; tests/workspace-write-guard.test.js; tests/acceptance-guardian.test.js"
+        },
+        {
+          "name": "commit",
+          "value": "67b82fa",
+          "description": "design/KG/SystemArchitecture.json（qea-draft-service-001 描述/AT 更新 + 新增 AT-qea-semantic-only-01）"
         }
       ]
     }
@@ -20452,7 +20506,8 @@
         "overseer-rerank-native-qwen-transport-001",
         "overseer-recall-before-acting-001",
         "overseer-qea-draft-semantic-index-001",
-        "overseer-qea-draft-semantic-retrieval-001"
+        "overseer-qea-draft-semantic-retrieval-001",
+        "overseer-qea-draft-semantic-only-001"
       ],
       "included_relationships": []
     },
