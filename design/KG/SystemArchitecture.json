@@ -16297,6 +16297,82 @@
           "description": "design/KG/SystemArchitecture.json（新增验证记录 overseer-verify-0-30-22-release-001）"
         }
       ]
+    },
+    {
+      "id": "overseer-argo-0-30-23-release-001",
+      "type": "Business Object",
+      "name": "里程碑：修复并发布 archgraph-argo@0.30.23（QEA draft 语义检索自动接线 + 草稿级 freshness）",
+      "description": "发布里程碑（2026-12-27，项目总管/项目经理 · ARG-22）：修复 0.30.22 验证发现的 P1 缺陷并重新发布部署 archgraph-argo@0.30.23。\n【内容 commit fc4ca48】① 生产接线：qea_semantic_search 搜索前自动增量同步 draft-only Neo4j 语义索引（createQeaDraftSemanticIndex/sync），首次搜索即嵌入 working-model 记录，无需单独触发；响应新增 indexSync 摘要（status/embedded/unchanged/removed/counts）。② 草稿级 freshness：新增 ArgoQeaDraftSemanticState（draftRevision/profileKey/updatedAt），仅在完整成功的 sync 后推进；检索 freshness 优先比较草稿级 revision，增量同步后保持 fresh，degraded sync 不推进。③ canonical qea-draft-service-001 描述移除过时 layout 段落并补充自动同步/freshness 契约（修复 32KB 上下文预算）。④ Docker verify-all 强化：custom 场景真实写入 working-model 元素后断言 indexSync=passed、freshness=fresh、vector=used、返回该卡片。⑤ 测试与脚本可移植性：schema-bundle 指纹使用原始大小写路径；PowerShell 测试解析 pwsh/powershell；deck/pptx 测试可移植 Python zipfile；Copy-Tree 对并发 Copy-Item 共享错误重试；LTM 成员精确断言更新。\n【发布 commit ee07f2f】package.json 0.30.22→0.30.23；Windows npm publish --tag latest → archgraph-argo@0.30.23（shasum 7dc8a11d4d8c9bd8fb5505fc14de53740d8c19b7，118 files）；registry 轮询可见 0.30.23/latest。\n【部署与清理】WSL（/opt/node24）与 Windows（remoteadmin，npm C:\\Users\\remoteadmin\\AppData\\Roaming\\npm）均 npm i -g archgraph-argo@0.30.23 并 argo-deploy -SkipEnv 成功；双端 ~/.argo/scripts 与仓库 argo/scripts 逐文件一致（diff 为空）、plugins 一致；清理 copy-overlay 遗留文件（WSL 8 项；Windows 额外 session-board.js/thin-mcp-server.js/test-executors/vitest.js 等）；终止 12-21 启动的旧 argo-mcp-server 进程（PID 17375），保留当前会话进程待宿主重启加载新代码。\n【验证】npm test：963 tests，961 pass，0 fail，2 skip（仅 playwright chromium 缺失，CDN 下载被环境阻断；与本改动无关）。Docker e2e（npm run acceptance，真 Neo4j + 真 embedding）：10/10 checks passed、23/23 tools，custom 场景 QEA semanticSearch=1/freshness=fresh/autoIndex=passed。真 Neo4j+真 embedding 隔离副本实测（部署后 /root/.argo/scripts）：首次搜索自动嵌入 36 working-model（跳过 894 canonical），fresh/无降级/vector=used；纯布局编辑后增量嵌入 0 且 fresh；改 1 条元素描述后增量嵌入 1/未变 35，freshness 仍 fresh，Neo4j 中 state revision 匹配当前 revision 而记录 indexedRevision 混合（证明草稿级状态生效）；临时命名空间与索引已清理。validateSystemArchitecture passed。\nmemory-capture: none: 本元素为发布里程碑；任务总结见 overseer-verify-0-30-23-release-001",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "delivered"
+        },
+        {
+          "name": "release",
+          "value": "archgraph-argo@0.30.23"
+        },
+        {
+          "name": "commit",
+          "value": "fc4ca48",
+          "description": "argo/scripts/graph-rag/qeaDraftSemanticIndex.js; argo/scripts/graph-rag/qeaDraftSemanticRetrieval.js; argo/scripts/systemarchitecture-mcp-server.js; argo/scripts/schema-bundle.js; install-argo.ps1; sandbox/schema-decoupling/verify-all.js; tests/*（QEA 自动索引/草稿级 freshness + 可移植性修复）"
+        },
+        {
+          "name": "commit",
+          "value": "ee07f2f",
+          "description": "package.json（release 0.30.22→0.30.23）"
+        }
+      ]
+    },
+    {
+      "id": "overseer-verify-0-30-23-release-001",
+      "type": "Business Object",
+      "name": "任务总结与验证记录：修复并发布 archgraph-argo@0.30.23（P1 自动索引接线 + 草稿级 freshness）",
+      "description": "任务记录与验证记录（2026-12-27，项目总管/项目经理 · ARG-22）：人类伙伴要求修正 0.30.22 验证发现的全部问题后重新发布部署并再触发验证。\n【结果与证据】修复 commit fc4ca48；图谱注册 commit 2315b45；发布 commit ee07f2f；发布 archgraph-argo@0.30.23（registry shasum 7dc8a11d4d8c9bd8fb5505fc14de53740d8c19b7，118 files，WSL/Windows latest 均可见）；WSL 与 Windows 均全局安装 0.30.23 并 argo-deploy -SkipEnv 成功；双端 ~/.argo/scripts 与仓库逐文件一致（diff 为空）、plugins 一致，copy-overlay 遗留文件清理完毕；旧 12-21 进程 PID 17375 已终止。验证：① npm test 963 tests / 961 pass / 0 fail / 2 skip（仅 chromium 浏览器缺失，CDN 下载被环境阻断）；② Docker e2e npm run acceptance 10/10 checks、23/23 tools，custom 场景 QEA semanticSearch=1、freshness=fresh、autoIndex=passed；③ 部署后 /root/.argo/scripts 隔离副本 + 真 Neo4j + 真 embedding 实测：首次搜索自动嵌入 36 working-model（跳过 894 canonical）、fresh、无降级、vector=used、cards=5；纯布局编辑 0 重嵌且 fresh；改 1 条语义后重嵌 1/未变 35、freshness 仍 fresh、Neo4j state revision 匹配当前 revision 且记录 indexedRevision 混合（dd2a…/2646…），临时命名空间/索引已清理；④ 新部署 MCP tools/list 23 工具、qea_semantic_search 描述含自动刷新、无 layout 工具；⑤ validateSystemArchitecture passed。\n【关键决策与被否】① 采用搜索时懒加载自动增量索引（qea_semantic_search 前同步，best-effort，不新增工具/CLI 入口），被否：新增独立 sync 工具（增加工具面且需 Agent 记得调用）；② freshness 使用草稿级状态节点 ArgoQeaDraftSemanticState 仅完整成功 sync 推进，被否：要求所有记录 indexedRevision==当前 revision（增量同步只更新重嵌记录，会永久 stale）或重写全部记录元数据（违反 AT-01 幂等 0 重写）；③ 强化 Docker verify-all 用真实 working-model 写入后断言 fresh/vector/card，防止只做形状断言漏检。\n【陷阱与修复】增量 sync 只给变化记录写 indexedRevision 导致旧 freshness 判据永久 stale → 引入 draft-level state；schema-bundle fingerprint 使用小写路径在大小写敏感 Linux 读不到 stat → 改用 chainDirsOriginal；pwsh 并发 Copy-Item 共享源文件报 being used by another process → Copy-Tree 重试；测试硬编码 powershell.exe/Windows python/tar → 可移植解析；Windows 专属测试在 Linux 需显式 OS=Windows_NT；0.30.22/0.30.20 记忆记录使 LTM 精确成员断言漂移 → 更新期望；chromium CDN 下载失败 → 2 skip 保留为环境限制。\n【遗留】常驻 MCP 进程（含当前会话 PID 76595，加载的是 0.30.22 代码）需人类伙伴重启宿主（OpenCode/Codex/VS Code/Cursor 等）以加载 0.30.23；部署后新进程与 Docker 验收已验证新代码可用。\n【本次 T2 目标】overseer-verify-0-30-23-release-001（挂 overseer-validation-001）。\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-verify-0-30-23-release-001",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "ACTIVE"
+        },
+        {
+          "name": "kind",
+          "value": "validation-record"
+        },
+        {
+          "name": "sessionDate",
+          "value": "2026-12-27"
+        },
+        {
+          "name": "issue",
+          "value": "ARG-22"
+        },
+        {
+          "name": "release",
+          "value": "archgraph-argo@0.30.23"
+        },
+        {
+          "name": "verificationStatus",
+          "value": "passed"
+        },
+        {
+          "name": "commit",
+          "value": "fc4ca48",
+          "description": "design/KG/SystemArchitecture.json; argo/scripts/graph-rag/qeaDraftSemanticIndex.js; argo/scripts/graph-rag/qeaDraftSemanticRetrieval.js; argo/scripts/systemarchitecture-mcp-server.js; argo/scripts/schema-bundle.js; install-argo.ps1; sandbox/schema-decoupling/verify-all.js; tests/*（QEA 自动索引 + 草稿级 freshness 修复）"
+        },
+        {
+          "name": "commit",
+          "value": "ee07f2f",
+          "description": "package.json（release 0.30.22→0.30.23）"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -20548,7 +20624,8 @@
         "overseer-argo-0-30-12-release-001",
         "overseer-argo-0-30-16-release-001",
         "overseer-argo-0-30-17-release-001",
-        "overseer-argo-0-30-18-release-001"
+        "overseer-argo-0-30-18-release-001",
+        "overseer-argo-0-30-23-release-001"
       ],
       "included_relationships": []
     },
@@ -21446,7 +21523,8 @@
       "included_elements": [
         "overseer-validation-qea-fast-001",
         "overseer-qea-draft-perf-validation-001",
-        "overseer-verify-0-30-22-release-001"
+        "overseer-verify-0-30-22-release-001",
+        "overseer-verify-0-30-23-release-001"
       ],
       "included_relationships": []
     }
