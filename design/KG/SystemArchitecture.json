@@ -16325,6 +16325,11 @@
           "name": "commit",
           "value": "ee07f2f",
           "description": "package.json（release 0.30.22→0.30.23）"
+        },
+        {
+          "name": "commit",
+          "value": "a194b5f",
+          "description": "design/KG/SystemArchitecture.json; archgraph.qea（发布里程碑与验证记录登记）"
         }
       ]
     },
@@ -16371,6 +16376,11 @@
           "name": "commit",
           "value": "ee07f2f",
           "description": "package.json（release 0.30.22→0.30.23）"
+        },
+        {
+          "name": "commit",
+          "value": "a194b5f",
+          "description": "design/KG/SystemArchitecture.json; archgraph.qea（验证记录与任务总结登记）"
         }
       ]
     }
