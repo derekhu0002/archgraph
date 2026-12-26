@@ -16211,6 +16211,32 @@
           "description": "design/KG/SystemArchitecture.json（qea-draft-service-001 描述/AT 更新 + 新增 AT-qea-semantic-only-01）"
         }
       ]
+    },
+    {
+      "attributes": [
+        {
+          "description": "npm publish shasum ef4940e44de7675761862f53bc77e918d210e2a8 + WSL/Windows npm i -g + argo-deploy -SkipEnv",
+          "name": "release",
+          "value": "archgraph-argo@0.30.22"
+        },
+        {
+          "description": "package.json（release 0.30.21→0.30.22）",
+          "name": "commit",
+          "value": "8a217d0"
+        },
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "delivered"
+        }
+      ],
+      "description": "发布里程碑（2026-12-26，项目总管）：发布并部署 archgraph-argo@0.30.22（QEA draft 读写语义化：全链路忽略 layout，移除布局感知，聚焦语义）。\n【内容 commit be4ab68】QEA draft 工具面移除 qea_read_layout/qea_apply_layout，qea_apply_mutations 去掉 setDiagramLayout/layoutDiagram 与 geometry/layout/mode，所有 draft 读不返回 geometry/routes/layoutHealth；draftRevision 与 change feed 仅基于语义快照（纯布局改动不改 revision）；语义写不读/不写/不计算几何，既有 Rect*/Path 不动；图示成员集合语义。新增 AT-qea-semantic-only-01..05；canonical 检索与工具零改动。\n【发布】release commit 8a217d0（package.json 0.30.21→0.30.22）；Windows npm publish --tag latest → archgraph-argo@0.30.22（shasum ef4940e44de7675761862f53bc77e918d210e2a8，118 files）；registry 约 18 次轮询可见 0.30.22/latest。\n【部署】WSL（ocpc/root，node /opt/node24）：npm i -g archgraph-argo@0.30.22；OPENCODE_SYSTEM_CONFIG_PATH=/etc/opencode/opencode.json argo-deploy -SkipEnv 成功。Windows（remoteadmin，npm C:\\Users\\remoteadmin\\AppData\\Roaming\\npm）：npm i -g archgraph-argo@0.30.22；argo-deploy -SkipEnv 成功。\n【核验】双端 ~/.argo/scripts 下 qea-semantic-mcp.js / systemarchitecture-mcp-server.js / argo-mcp-server.js / workspace-write-guard.js / cursor-argo-workspace-hook.js 与 argo/plugins/argo-cost-collector.js SHA256 与仓库一致；部署后工具面已无 qea_read_layout/qea_apply_layout。定向测试 23/23 pass。\n【待办】人类伙伴重启宿主（OpenCode/Codex/VS Code/Cursor 等）加载新常驻 MCP 后开新会话验证语义读写与 change feed。\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-argo-0-30-22-release-001",
+      "id": "overseer-argo-0-30-22-release-001",
+      "name": "里程碑：发布 archgraph-argo@0.30.22（QEA draft 读写语义化忽略 layout）",
+      "type": "Business Object"
     }
   ],
   "relationships": [
@@ -20174,7 +20200,8 @@
         "agent",
         "schema-ea-mdg-qea",
         "overseer-analysis-element-subtables-001",
-        "archgraph-argo-0-30-20-qea-draft-wsl"
+        "archgraph-argo-0-30-20-qea-draft-wsl",
+        "overseer-argo-0-30-22-release-001"
       ],
       "included_relationships": [
         "overseer-wiki-eval-rel-001",
