@@ -52,14 +52,17 @@ test('AT-2791-21: semantic QEA MCP reads and writes by EA GUID without exposing 
     const dbAttrs=new DatabaseSync(file);
     const secondId=dbAttrs.prepare('SELECT Object_ID FROM t_object WHERE ea_guid=?').get(secondGuid).Object_ID;
     dbAttrs.prepare('INSERT INTO t_attribute (Object_ID,Name,Scope,Type,"Default",Notes,Pos,ea_guid) VALUES (?,?,?,?,?,?,?,?)').run(secondId,'owner','Public','String','operations','responsible team',16,'{TEST-ATTRIBUTE-GUID}');
+    const placedRow=dbAttrs.prepare('SELECT RectLeft,RectTop,RectRight,RectBottom FROM t_diagramobjects WHERE Diagram_ID=(SELECT Diagram_ID FROM t_diagram WHERE ea_guid=?) AND Object_ID=?').get(diagramGuid, secondId);
     dbAttrs.close();
+    assert.equal(placedRow.RectLeft,0,'semantic addElement ignores geometry payload');
+    assert.equal(placedRow.RectTop,0);
+    assert.equal(placedRow.RectRight,0);
+    assert.equal(placedRow.RectBottom,0);
     await callTool('qea_apply_mutations',{workspaceRoot:dir,mutations:[{type:'addRelationship',diagramGuid,relationship:{name:'uses',type:'Serving',sourceGuid:secondGuid,targetGuid:guid}}]});
     const diagram=(await callTool('qea_read_model',{workspaceRoot:dir,kind:'diagram',guid:diagramGuid})).diagram;
     assert.deepEqual(diagram.elements.find(e=>e.ea_guid===secondGuid).attributes[0],{ea_guid:'{TEST-ATTRIBUTE-GUID}',name:'owner',type:'String',value:'operations',description:'responsible team',scope:'Public',lowerBound:'',upperBound:'',static:false,collection:false,ordered:false});
     assert.equal(diagram.relationships.length,1);
     assert.equal(diagram.elements.find(e=>e.ea_guid===secondGuid).geometry, undefined, 'semantic diagram read carries no geometry');
-    const layoutView=await callTool('qea_read_layout',{workspaceRoot:dir,diagramGuid});
-    assert.equal(layoutView.elements.find(e=>e.ea_guid===secondGuid).geometry.left,120);
     const relationshipGuid=diagram.relationships[0].ea_guid;
     await assert.rejects(()=>callTool('qea_apply_mutations',{workspaceRoot:dir,mutations:[{type:'removeElement',guid:secondGuid,acknowledgeLoss:true}]}),/still has relationships/);
     await assert.rejects(()=>callTool('qea_apply_mutations',{workspaceRoot:dir,mutations:[{type:'removeRelationship',guid:relationshipGuid}]}),/acknowledgeLoss/);
@@ -135,7 +138,7 @@ test('AT-2791-21: draft context reads reuse the canonical graph context traversa
     const diagramGuid = diagram.results[0].diagram.ea_guid;
     const parent = await callTool('qea_apply_mutations', {
       workspaceRoot: dir,
-      mutations: [{ type: 'addElement', packageGuid: pkg.ea_guid, diagramGuid, element: { name: 'Draft Parent Node', type: 'Business Object', description: 'parent draft element' }, geometry: { left: 10, top: 10, right: 120, bottom: 70 } }],
+      mutations: [{ type: 'addElement', packageGuid: pkg.ea_guid, diagramGuid, element: { name: 'Draft Parent Node', type: 'Business Object', description: 'parent draft element' } }],
     });
     const child = await callTool('qea_apply_mutations', {
       workspaceRoot: dir,
@@ -214,8 +217,10 @@ test('AT-2791-21: diagram membership mutations place/remove existing elements an
     assert.deepEqual(placed.diagram.elements.map((element) => element.ea_guid).sort(), [guidA, guidB].sort());
     assert.equal(placed.diagram.relationships.length, 1);
     assert.equal(placed.diagram.relationships[0].ea_guid, relGuid);
-    const placedLayout = await callTool('qea_read_layout', { workspaceRoot: dir, diagramGuid });
-    assert.equal(placedLayout.elements.find((element) => element.ea_guid === guidA).geometry.left, 10);
+    const placedDb = new DatabaseSync(file, { readOnly: true });
+    const placedRects = placedDb.prepare('SELECT o.ea_guid AS guid, d.RectLeft AS left FROM t_diagramobjects d JOIN t_object o ON o.Object_ID=d.Object_ID WHERE d.Diagram_ID=(SELECT Diagram_ID FROM t_diagram WHERE ea_guid=?)').all(diagramGuid);
+    placedDb.close();
+    for (const row of placedRects) assert.equal(row.left, 0, 'semantic membership write uses neutral placeholder geometry');
 
     await assert.rejects(() => callTool('qea_apply_mutations', { workspaceRoot: dir, mutations: [{ type: 'removeExistingRelationshipFromDiagram', diagramGuid, guid: relGuid }] }), /acknowledgeLoss/);
     await callTool('qea_apply_mutations', { workspaceRoot: dir, mutations: [{ type: 'removeExistingRelationshipFromDiagram', diagramGuid, guid: relGuid, acknowledgeLoss: true }] });

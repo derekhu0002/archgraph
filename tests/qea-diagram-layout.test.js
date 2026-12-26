@@ -76,166 +76,67 @@ test('QEA layout engine: preserve mode keeps pinned boxes and places new nodes i
   assert.equal(layout.rectsOverlap(result.positions.a, result.positions.b), false, 'new node avoids pinned box');
 });
 
-test('QEA diagram layout: setDiagramLayout/layoutDiagram give readable geometry, read back routes, and keep canonical-projection diagrams read-only', async () => {
-  const { dir, file } = tmpWorkspace('qea-layout-');
+test('QEA draft semantics ignore layout: removed layout mutations are rejected and existing boxes/routes are preserved', async () => {
+  const { dir, file } = tmpWorkspace('qea-layout-ignored-');
   try {
     const pkg = rootPackageGuid(file);
     const diagram = await callTool('qea_apply_mutations', {
       workspaceRoot: dir,
-      mutations: [{ type: 'addDiagram', packageGuid: pkg, diagram: { name: 'Layout View' } }],
+      mutations: [{ type: 'addDiagram', packageGuid: pkg, diagram: { name: 'Layout Ignore View' } }],
     });
     const diagramGuid = diagram.results[0].diagram.ea_guid;
-    const guids = [];
-    for (const name of ['Alpha', 'Beta', 'Gamma']) {
-      const created = await callTool('qea_apply_mutations', {
-        workspaceRoot: dir,
-        mutations: [{
-          type: 'addElement', packageGuid: pkg, diagramGuid,
-          geometry: { left: 0, top: 0, right: 160, bottom: 80 },
-          element: { name, type: 'Business Object' },
-        }],
-      });
-      guids.push(created.results[0].element.ea_guid);
+    const created = await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [
+        { type: 'addElement', packageGuid: pkg, diagramGuid, geometry: { left: 0, top: 0, right: 160, bottom: 80 }, element: { name: 'Alpha', type: 'Business Object' } },
+        { type: 'addElement', packageGuid: pkg, diagramGuid, element: { name: 'Beta', type: 'Business Object' } },
+      ],
+    });
+    const [alphaGuid, betaGuid] = created.results.map((result) => result.element.ea_guid);
+    const rel = await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addRelationship', diagramGuid, relationship: { name: 'links', type: 'Association', sourceGuid: alphaGuid, targetGuid: betaGuid } }],
+    });
+    const relGuid = rel.results[0].relationship.ea_guid;
+
+    // setDiagramLayout / layoutDiagram are no longer semantic mutations
+    for (const mutation of [
+      { type: 'layoutDiagram', diagramGuid },
+      { type: 'setDiagramLayout', diagramGuid, layout: { elements: [{ guid: alphaGuid, geometry: { left: 500, top: 500, right: 660, bottom: 420 } }] } },
+    ]) {
+      await assert.rejects(
+        () => callTool('qea_apply_mutations', { workspaceRoot: dir, mutations: [mutation] }),
+        /unsupported semantic QEA mutation/,
+      );
     }
-    const rels = [];
-    for (const [sourceIndex, targetIndex] of [[0, 1], [1, 2]]) {
-      const rel = await callTool('qea_apply_mutations', {
-        workspaceRoot: dir,
-        mutations: [{
-          type: 'addRelationship', diagramGuid,
-          relationship: { name: 'links', type: 'Association', sourceGuid: guids[sourceIndex], targetGuid: guids[targetIndex] },
-        }],
-      });
-      rels.push(rel.results[0].relationship.ea_guid);
-    }
 
-    const before = await callTool('qea_read_layout', { workspaceRoot: dir, diagramGuid });
-    assert.ok(before.layoutHealth.overlapCount >= 1, 'colliding geometry is diagnosed');
-    assert.ok(before.layoutHealth.warnings.some((warning) => /overlap/i.test(warning)));
-    assert.ok(before.relationships.every((relationship) => relationship.route && Array.isArray(relationship.route.points)), 'connector layout is readable');
-
-    const laid = await callTool('qea_apply_mutations', {
-      workspaceRoot: dir,
-      mutations: [{ type: 'layoutDiagram', diagramGuid }],
-    });
-    assert.equal(laid.results[0].mode, 'relayout');
-    assert.equal(laid.results[0].layoutHealth.overlapCount, 0);
-    const after = await callTool('qea_read_layout', { workspaceRoot: dir, diagramGuid });
-    const boxOf = (guid) => after.elements.find((element) => element.ea_guid === guid).geometry;
-    assert.ok(boxOf(guids[0]).top > boxOf(guids[1]).top);
-    assert.ok(boxOf(guids[1]).top > boxOf(guids[2]).top);
-    for (const guid of guids) {
-      const box = boxOf(guid);
-      assert.ok(box.left < box.right && box.top > box.bottom);
-    }
-    assertNoOverlaps(guids.map(boxOf), 'layoutDiagram relayout');
-
-    const laidAgain = await callTool('qea_apply_mutations', {
-      workspaceRoot: dir,
-      mutations: [{ type: 'layoutDiagram', diagramGuid }],
-    });
-    assert.equal(laidAgain.results[0].moved, 0, 'relayout is deterministic and idempotent');
-
-    const preview = await callTool('qea_apply_mutations', {
-      workspaceRoot: dir,
-      dryRun: true,
-      mutations: [{
-        type: 'setDiagramLayout', diagramGuid,
-        layout: { elements: [{ guid: guids[0], geometry: { left: 500, top: 500, right: 700, bottom: 400 } }] },
-      }],
-    });
-    assert.equal(preview.written, false);
-    assert.equal(preview.results[0].elements[0].geometry.top, 500, 'geometry normalized in preview');
-    assert.notEqual(
-      (await callTool('qea_read_layout', { workspaceRoot: dir, diagramGuid })).elements.find((element) => element.ea_guid === guids[0]).geometry.left,
-      500,
-      'dryRun does not write',
-    );
-
-    await callTool('qea_apply_mutations', {
-      workspaceRoot: dir,
-      mutations: [{
-        type: 'setDiagramLayout', diagramGuid,
-        layout: {
-          elements: [{ guid: guids[0], geometry: { left: 500, top: 500, right: 700, bottom: 400 } }],
-          relationships: [{ guid: rels[0], points: [{ x: 10, y: 20 }, { x: 30, y: 40 }], geometry: 'EDGE=2;' }],
-        },
-      }],
-    });
-    const explicit = await callTool('qea_read_layout', { workspaceRoot: dir, diagramGuid, raw: true });
-    assert.deepEqual(
-      explicit.elements.find((element) => element.ea_guid === guids[0]).geometry,
-      { left: 500, top: 500, right: 700, bottom: 400 },
-      'explicit box stored with the EA convention (top>bottom)',
-    );
-    const routed = explicit.relationships.find((relationship) => relationship.ea_guid === rels[0]);
-    assert.equal(routed.route.path, '10:20;30:40');
-    assert.deepEqual(routed.route.points, [{ x: 10, y: 20 }, { x: 30, y: 40 }]);
-    assert.equal(routed.route.edge, 2);
-    assert.equal(routed.route.geometry, 'EDGE=2;');
-    const explicitNoRaw = await callTool('qea_read_layout', { workspaceRoot: dir, diagramGuid });
-    assert.equal(explicitNoRaw.relationships.find((relationship) => relationship.ea_guid === rels[0]).route.geometry, undefined, 'raw EA geometry is opt-in');
-
-    const placeMissing = await callTool('qea_apply_mutations', {
-      workspaceRoot: dir,
-      mutations: [{ type: 'layoutDiagram', diagramGuid, mode: 'placeMissing' }],
-    });
-    assert.equal(placeMissing.results[0].moved, 0, 'placeMissing never moves existing boxes');
-
-    await assert.rejects(
-      () => callTool('qea_apply_mutations', {
-        workspaceRoot: dir,
-        mutations: [{
-          type: 'setDiagramLayout', diagramGuid,
-          layout: { elements: [{ guid: guids[0], geometry: { left: 10, top: 10, right: 10, bottom: 50 } }] },
-        }],
-      }),
-      /positive width/,
-    );
-
+    // semantic writes preserve existing Rect*/Path and insert neutral placeholders for new members
     const db = new DatabaseSync(file);
-    db.prepare('UPDATE t_diagram SET StyleEx=? WHERE ea_guid=?').run('schema_view_id=canonical-view-x;', diagramGuid);
+    const diagramId = db.prepare('SELECT Diagram_ID FROM t_diagram WHERE ea_guid=?').get(diagramGuid).Diagram_ID;
+    db.prepare('UPDATE t_diagramobjects SET RectLeft=?,RectTop=?,RectRight=?,RectBottom=? WHERE Diagram_ID=? AND Object_ID=(SELECT Object_ID FROM t_object WHERE ea_guid=?)').run(111, 222, 333, 44, diagramId, alphaGuid);
+    db.prepare('UPDATE t_diagramlinks SET Path=?, Geometry=? WHERE DiagramID=? AND ConnectorID=(SELECT Connector_ID FROM t_connector WHERE ea_guid=?)').run('5:6;7:8', 'EDGE=9;', diagramId, relGuid);
     db.close();
-    await assert.rejects(
-      () => callTool('qea_apply_mutations', { workspaceRoot: dir, mutations: [{ type: 'layoutDiagram', diagramGuid }] }),
-      /canonical-owned/,
-    );
-    await assert.rejects(
-      () => callTool('qea_apply_mutations', {
-        workspaceRoot: dir,
-        mutations: [{
-          type: 'setDiagramLayout', diagramGuid,
-          layout: { elements: [{ guid: guids[0], geometry: { left: 1, top: 1, right: 10, bottom: 10 } }] },
-        }],
-      }),
-      /canonical-owned/,
-    );
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test('QEA layout health: auto-placed members avoid overlaps and advise splitting oversized views', () => {
-  const { dir, file } = tmpWorkspace('qea-health-');
-  try {
-    const pkg = rootPackageGuid(file);
-    const diagram = qea.applyMutations(file, [
-      { type: 'addDiagram', packageGuid: pkg, diagram: { name: 'Big View' } },
-    ]).results[0].diagram;
-    qea.applyMutations(file, [
-      { type: 'addElement', packageGuid: pkg, diagramGuid: diagram.ea_guid, element: { name: 'A', type: 'Business Object' } },
-      { type: 'addElement', packageGuid: pkg, diagramGuid: diagram.ea_guid, element: { name: 'B', type: 'Business Object' } },
-    ]);
-    const read = qea.readLayout(
-      file,
-      { guid: diagram.ea_guid },
-      { ontology: { invariants: { maxElementsPerView: 1 } } },
-    );
-    assert.equal(read.layoutHealth.overlapCount, 0, 'new members without geometry do not stack at the origin');
-    assert.ok(
-      read.layoutHealth.warnings.some((warning) => /split into layered sub-views/i.test(warning)),
-      'oversized view gets a readability advisory',
-    );
+    const readPlacement = (guid) => {
+      const readDb = new DatabaseSync(file, { readOnly: true });
+      const row = readDb.prepare('SELECT d.RectLeft AS left, d.RectTop AS top, d.RectRight AS right, d.RectBottom AS bottom FROM t_diagramobjects d JOIN t_object o ON o.Object_ID=d.Object_ID WHERE d.Diagram_ID=? AND o.ea_guid=?').get(diagramId, guid);
+      readDb.close();
+      return { ...row };
+    };
+    const readLink = () => {
+      const readDb = new DatabaseSync(file, { readOnly: true });
+      const link = readDb.prepare('SELECT dl.Path AS path, dl.Geometry AS geometry FROM t_diagramlinks dl JOIN t_connector c ON c.Connector_ID=dl.ConnectorID WHERE dl.DiagramID=? AND c.ea_guid=?').get(diagramId, relGuid);
+      readDb.close();
+      return { ...link };
+    };
+    assert.deepEqual(readPlacement(alphaGuid), { left: 111, top: 222, right: 333, bottom: 44 });
+    assert.deepEqual(readPlacement(betaGuid), { left: 0, top: 0, right: 0, bottom: 0 }, 'new member without geometry gets neutral placeholder');
+    const afterSemanticWrite = await callTool('qea_apply_mutations', {
+      workspaceRoot: dir,
+      mutations: [{ type: 'addElement', packageGuid: pkg, diagramGuid, element: { name: 'Gamma', type: 'Business Object' } }],
+    });
+    assert.equal(afterSemanticWrite.status, 'passed');
+    assert.deepEqual(readPlacement(alphaGuid), { left: 111, top: 222, right: 333, bottom: 44 }, 'existing box untouched');
+    assert.deepEqual(readLink(), { path: '5:6;7:8', geometry: 'EDGE=9;' }, 'existing route untouched');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -323,23 +224,17 @@ test('canonical QEA projection: new members get deterministic layered layout, ex
   }
 });
 
-test('QEA layout tools: schema advertises explicit layout mutations and readability guidance', () => {
+test('QEA draft tool surface: no layout tools or layout schema fields are advertised', () => {
   const applyTool = TOOLS.find((tool) => tool.name === 'qea_apply_mutations');
   const readTool = TOOLS.find((tool) => tool.name === 'qea_read_model');
-  const layoutReadTool = TOOLS.find((tool) => tool.name === 'qea_read_layout');
-  const layoutApplyTool = TOOLS.find((tool) => tool.name === 'qea_apply_layout');
   const enumValues = applyTool.inputSchema.properties.mutations.items.properties.type.enum;
-  assert.ok(enumValues.includes('setDiagramLayout'));
-  assert.ok(enumValues.includes('layoutDiagram'));
-  assert.match(applyTool.description, /setDiagramLayout/);
-  assert.match(applyTool.description, /layoutDiagram/);
-  assert.match(applyTool.description, /readable/i);
+  assert.equal(enumValues.includes('setDiagramLayout'), false);
+  assert.equal(enumValues.includes('layoutDiagram'), false);
+  assert.equal(Object.hasOwn(applyTool.inputSchema.properties.mutations.items.properties, 'geometry'), false);
+  assert.equal(Object.hasOwn(applyTool.inputSchema.properties.mutations.items.properties, 'layout'), false);
+  assert.equal(Object.hasOwn(applyTool.inputSchema.properties.mutations.items.properties, 'mode'), false);
   assert.ok(readTool);
-  assert.ok(layoutReadTool, 'dedicated layout read tool must be advertised');
-  assert.match(layoutReadTool.description, /layoutHealth/);
-  assert.ok(layoutReadTool.inputSchema.properties.healthOnly);
-  assert.ok(layoutReadTool.inputSchema.properties.raw);
-  assert.ok(layoutApplyTool, 'dedicated layout apply tool must be advertised');
-  assert.ok(layoutApplyTool.inputSchema.properties.layout);
-  assert.ok(layoutApplyTool.inputSchema.properties.mode);
+  assert.equal(TOOLS.some((tool) => tool.name === 'qea_read_layout'), false, 'layout read tool must be removed');
+  assert.equal(TOOLS.some((tool) => tool.name === 'qea_apply_layout'), false, 'layout apply tool must be removed');
+  assert.doesNotMatch(applyTool.description, /setDiagramLayout|layoutDiagram|readable/i);
 });

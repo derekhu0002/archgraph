@@ -30,8 +30,8 @@ test('AT-qea-draft-perf-01: harness measures token + duration dimensions on real
   const report = await quickReport();
   assert.equal(report.schemaVersion, 1);
   assert.ok(report.fixedOverhead.qeaToolSchemaTokens > 0);
-  assert.equal(report.fixedOverhead.qeaTools, 7);
-  assert.equal(Object.keys(report.fixedOverhead.qeaPerToolTokens).length, 7);
+  assert.equal(report.fixedOverhead.qeaTools, 5);
+  assert.equal(Object.keys(report.fixedOverhead.qeaPerToolTokens).length, 5);
   assert.ok(report.fixedOverhead.qeaPerToolTokens.qea_read_model > 300);
   assert.ok(report.fixedOverhead.qeaPerToolTokens.qea_semantic_search > 0);
   assert.ok(report.fixedOverhead.qeaPerToolBreakdown.qea_read_model.descriptionTokens > 0);
@@ -69,17 +69,16 @@ test('AT-qea-draft-perf-02: token-saving modes stay lossless while shrinking pay
   const realSpectrum = scenario(report, 'read_mode_spectrum:real-').comparisons;
   assert.ok(realSpectrum.digestTokens < realSpectrum.indexTokens, 'digest must be smaller than the full package index');
   assert.ok(realSpectrum.indexTokens < realSpectrum.fullPackageTokens, 'index must be smaller than full semantics');
-  assert.ok(realSpectrum.layoutHealthTokens < realSpectrum.layoutFullTokens, 'healthOnly must be smaller than the full layout');
   assert.ok(realSpectrum.digestVsIndexSavingPct > 0);
-  assert.ok(realSpectrum.healthVsFullLayoutSavingPct > 0);
+  assert.ok(realSpectrum.diagramSemanticTokens > 0);
 
   const cold = scenario(report, 'cold_start_digest:syn-20');
   assert.ok(cold.totals.tokens <= 2000, 'digest stays within its token budget');
   assert.equal(cold.checks.every((check) => check.passed), true);
 
   const locate = scenario(report, 'locate_and_read_real:real-');
-  assert.ok(locate.comparisons.findTokens > 0 && locate.comparisons.elementTokens > 0 && locate.comparisons.layoutHealthTokens > 0);
-  assert.equal(locate.checks.every((check) => check.passed), true, 'real draft locate/read/health checks stay lossless');
+  assert.ok(locate.comparisons.findTokens > 0 && locate.comparisons.elementTokens > 0 && locate.comparisons.diagramSemanticTokens > 0);
+  assert.equal(locate.checks.every((check) => check.passed), true, 'real draft locate/read checks stay lossless');
 
   const write = scenario(report, 'write_then_analyze:');
   assert.ok(write.comparisons.deltaTokens < write.comparisons.indexTokens, 'incremental delta must beat a full index reload');
@@ -99,7 +98,7 @@ test('AT-qea-draft-perf-03: Paperclip multi-process/multi-turn session keeps exa
   assert.ok(multi.comparisons.turn2DeltaTokens > 0);
   assert.ok(multi.comparisons.turn2DeltaTokens < 700, `compact multi-turn delta stays bounded (got ${multi.comparisons.turn2DeltaTokens})`);
   assert.ok(multi.comparisons.turn2DiagramSharePct < 30, `diagram membership delta is compact (got ${multi.comparisons.turn2DiagramSharePct}%)`);
-  assert.ok(multi.comparisons.relayoutSemanticDeltaTokens <= multi.comparisons.relayoutFullDeltaTokens, 'includeLayout:false strips layout churn without losing semantics');
+  assert.ok(multi.comparisons.layoutMoveTokens > 0 && multi.comparisons.layoutBulkTokens > 0, 'pure layout edits return tiny unchanged payloads');
   assert.ok(multi.sidecar.files >= 1 && multi.sidecar.bytes > 0, 'task-scoped session baseline persists to the sidecar');
 
   const recovery = scenario(report, 'cursor_recovery:');
@@ -132,8 +131,8 @@ test('AT-qea-draft-perf-04: harness output is self-contained and isolated from t
   assert.match(markdown, /read_mode_spectrum:real-/);
 
   const overhead = toolSchemaOverhead();
-  assert.equal(overhead.qeaTools, 7);
-  assert.equal(overhead.allTools, 23);
+  assert.equal(overhead.qeaTools, 5);
+  assert.equal(overhead.allTools, 21);
 
   const fx = createRealFixture();
   try {

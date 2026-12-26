@@ -26,8 +26,6 @@ try {
 const QEA_TOOL_NAMES = new Set([
   'qea_read_model',
   'qea_apply_mutations',
-  'qea_read_layout',
-  'qea_apply_layout',
   'qea_find',
   'qea_read_changes',
   'qea_semantic_search',

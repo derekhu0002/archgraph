@@ -6,9 +6,8 @@ const { DatabaseSync } = require('node:sqlite');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { elementObjectType, canonicalArchimateType, relationshipMap, deterministicGuid, parseRoutePoints, parseEdgeToken } = require('./ea-qea-sync-lib.js');
+const { elementObjectType, canonicalArchimateType, relationshipMap, deterministicGuid } = require('./ea-qea-sync-lib.js');
 const losslessWriteGate = require('./lossless-write-gate.js');
-const layout = require('./ea-diagram-layout.js');
 
 const text = value => String(value === undefined || value === null ? '' : value);
 const guid = () => '{' + crypto.randomUUID().toUpperCase() + '}';
@@ -168,42 +167,17 @@ function diagramSummary(db, row, mapping) {
     relationshipCount,
   };
 }
-// Semantic diagram read: membership and relationship semantics only (no geometry/routes/layoutHealth).
+// Semantic diagram read: membership and relationship semantics only (no layout fields).
+// Members are ordered by semantic identity (name, ea_guid), never by EA display order (Sequence).
 function diagramSemantic(db, row, mapping, options = {}) {
   const pkg = db.prepare('SELECT ea_guid FROM t_package WHERE Package_ID=?').get(row.Package_ID);
-  const objects = db.prepare('SELECT o.* FROM t_diagramobjects d JOIN t_object o ON o.Object_ID=d.Object_ID WHERE d.Diagram_ID=? ORDER BY d.Sequence').all(row.Diagram_ID)
+  const objects = db.prepare('SELECT o.* FROM t_diagramobjects d JOIN t_object o ON o.Object_ID=d.Object_ID WHERE d.Diagram_ID=? ORDER BY o.Name, o.ea_guid').all(row.Diagram_ID)
     .map(r => objectSemantic(db, r, mapping));
   const relationships = db.prepare(
-    'SELECT c.* FROM t_diagramlinks dl JOIN t_connector c ON c.Connector_ID=dl.ConnectorID WHERE dl.DiagramID=? ORDER BY c.Name'
+    'SELECT c.* FROM t_diagramlinks dl JOIN t_connector c ON c.Connector_ID=dl.ConnectorID WHERE dl.DiagramID=? ORDER BY c.Name, c.ea_guid'
   ).all(row.Diagram_ID).map(r => relationshipSemantic(db, r, mapping));
   return { ea_guid: row.ea_guid, name: row.Name, type: row.Diagram_Type, stereotype: row.Stereotype || '', description: row.Notes || '',
     packageGuid: pkg?.ea_guid || null, provenance: isCanonicalDiagram(db,row) ? 'canonical-projection' : 'qea-working-model', elements: objects, relationships };
-}
-
-// Full diagram read (legacy detail:'full'): geometry + routes + layoutHealth included.
-function diagramSemanticFull(db, row, mapping, options = {}) {
-  const pkg = db.prepare('SELECT ea_guid FROM t_package WHERE Package_ID=?').get(row.Package_ID);
-  const objects = db.prepare('SELECT d.RectLeft AS left,d.RectTop AS top,d.RectRight AS right,d.RectBottom AS bottom,o.* FROM t_diagramobjects d JOIN t_object o ON o.Object_ID=d.Object_ID WHERE d.Diagram_ID=? ORDER BY d.Sequence').all(row.Diagram_ID)
-    .map(r => ({ ...objectSemantic(db, r,mapping), geometry: { left:r.left,top:r.top,right:r.right,bottom:r.bottom } }));
-  const relationships = db.prepare(
-    'SELECT c.*, dl.Path AS dl_path, dl.Geometry AS dl_geometry FROM t_diagramlinks dl JOIN t_connector c ON c.Connector_ID=dl.ConnectorID WHERE dl.DiagramID=? ORDER BY c.Name'
-  ).all(row.Diagram_ID).map(r => {
-    const relationship = relationshipSemantic(db, r, mapping);
-    const path = text(r.dl_path);
-    const geometry = text(r.dl_geometry);
-    relationship.layout = { path, points: parseRoutePoints(path), edge: parseEdgeToken(geometry), geometry };
-    return relationship;
-  });
-  const maxElementsPerView = options.ontology && options.ontology.invariants
-    ? options.ontology.invariants.maxElementsPerView
-    : undefined;
-  const layoutHealth = layout.layoutHealth({
-    elements: objects.map((object) => ({ id: object.ea_guid, geometry: object.geometry })),
-    relationshipCount: relationships.length,
-    maxElementsPerView,
-  });
-  return { ea_guid: row.ea_guid, name: row.Name, type: row.Diagram_Type, stereotype: row.Stereotype || '', description: row.Notes || '',
-    packageGuid: pkg?.ea_guid || null, provenance: isCanonicalDiagram(db,row) ? 'canonical-projection' : 'qea-working-model', elements: objects, relationships, layoutHealth };
 }
 
 // ---- Budgeted first-scan digest (working-model orientation) ----
@@ -391,9 +365,7 @@ function readModel(file, request = {}, options = {}) {
     if (kind === 'relationship') return json('passed', { draftRevision: revision, relationship: relationshipSemantic(db, relationshipByGuid(db,id),options.typeMapping) });
     if (kind === 'diagram') {
       const row = diagramByGuid(db, id);
-      const diagram = detail === 'full'
-        ? diagramSemanticFull(db, row, options.typeMapping, options)
-        : diagramSemantic(db, row, options.typeMapping, options);
+      const diagram = diagramSemantic(db, row, options.typeMapping, options);
       return json('passed', { draftRevision: revision, diagram });
     }
     const root = packageByGuid(db,id);
@@ -410,130 +382,9 @@ function readModel(file, request = {}, options = {}) {
     const full = detail === 'full';
     const elements = scopedObjects.map(r => full ? objectSemantic(db,r,options.typeMapping) : objectIndex(db,r,options.typeMapping));
     const connectors = scopedConnectors.map(r => full ? relationshipSemantic(db,r,options.typeMapping) : relationshipIndex(db,r,options.typeMapping));
-    const diagrams = scopedDiagrams.map(r => full ? diagramSemanticFull(db,r,options.typeMapping,options) : diagramSummary(db,r,options.typeMapping));
+    const diagrams = scopedDiagrams.map(r => full ? diagramSemantic(db,r,options.typeMapping,options) : diagramSummary(db,r,options.typeMapping));
     return json('passed',{ draftRevision: revision, package:{ea_guid:root.ea_guid,name:root.Name,description:root.Notes||'',provenance:'qea-package'},packages,elements,relationships:connectors,diagrams,detail: full ? 'full' : 'index' });
   });
-}
-
-// ---- QEA layout read (geometry/routes/layoutHealth only, separate from semantics) ----
-function resolveLayoutDiagram(db, request = {}) {
-  const id = text(request.diagramGuid || request.guid).trim();
-  if (id) return diagramByGuid(db, id);
-  const name = text(request.name || request.diagramName || request.view_name).trim();
-  if (name) {
-    const rows = db.prepare('SELECT * FROM t_diagram WHERE Name=?').all(name);
-    if (rows.length === 1) return rows[0];
-    if (rows.length > 1) throw new Error('multiple diagrams match name: ' + name + '; pass diagramGuid');
-    throw new Error('diagram not found for name: ' + name);
-  }
-  throw new Error('diagramGuid or name is required');
-}
-function layoutElements(db, diagramRow, mapping) {
-  return db.prepare(
-    'SELECT o.ea_guid AS ea_guid, o.Name AS name, o.Stereotype AS stereotype, o.Object_Type AS object_type, ' +
-    'd.RectLeft AS left, d.RectTop AS top, d.RectRight AS right, d.RectBottom AS bottom ' +
-    'FROM t_diagramobjects d JOIN t_object o ON o.Object_ID=d.Object_ID WHERE d.Diagram_ID=? ORDER BY d.Sequence'
-  ).all(diagramRow.Diagram_ID).map((r) => ({
-    ea_guid: text(r.ea_guid),
-    name: text(r.name),
-    type: canonicalType(mapping, 'elements', r.stereotype, r.object_type),
-    geometry: { left: Number(r.left), top: Number(r.top), right: Number(r.right), bottom: Number(r.bottom) },
-  }));
-}
-function layoutRelationships(db, diagramRow, mapping, raw = false) {
-  return db.prepare(
-    'SELECT c.ea_guid AS ea_guid, c.Name AS name, c.Stereotype AS stereotype, c.Connector_Type AS connector_type, ' +
-    'dl.Path AS dl_path, dl.Geometry AS dl_geometry, ' +
-    's.ea_guid AS src_guid, s.Name AS src_name, t.ea_guid AS tgt_guid, t.Name AS tgt_name ' +
-    'FROM t_diagramlinks dl JOIN t_connector c ON c.Connector_ID=dl.ConnectorID ' +
-    'LEFT JOIN t_object s ON s.Object_ID=c.Start_Object_ID LEFT JOIN t_object t ON t.Object_ID=c.End_Object_ID ' +
-    'WHERE dl.DiagramID=? ORDER BY c.Name, c.ea_guid'
-  ).all(diagramRow.Diagram_ID).map((r) => {
-    const pathText = text(r.dl_path);
-    const geometryText = text(r.dl_geometry);
-    return {
-      ea_guid: r.ea_guid,
-      name: r.name,
-      type: canonicalType(mapping, 'relationships', r.stereotype, r.connector_type),
-      source: r.src_guid ? { ea_guid: r.src_guid, name: r.src_name } : null,
-      target: r.tgt_guid ? { ea_guid: r.tgt_guid, name: r.tgt_name } : null,
-      route: {
-        path: pathText,
-        points: parseRoutePoints(pathText),
-        edge: parseEdgeToken(geometryText),
-        ...(raw ? { geometry: geometryText } : {}),
-      },
-    };
-  });
-}
-function diagramLayoutHealth(db, diagramRow, options = {}, providedElements = null) {
-  const elements = providedElements || db.prepare(
-    'SELECT o.ea_guid AS ea_guid, d.RectLeft AS left, d.RectTop AS top, d.RectRight AS right, d.RectBottom AS bottom ' +
-    'FROM t_diagramobjects d JOIN t_object o ON o.Object_ID=d.Object_ID WHERE d.Diagram_ID=? ORDER BY d.Sequence'
-  ).all(diagramRow.Diagram_ID).map((r) => ({
-    ea_guid: text(r.ea_guid),
-    geometry: { left: Number(r.left), top: Number(r.top), right: Number(r.right), bottom: Number(r.bottom) },
-  }));
-  const relationshipCount = Number(db.prepare('SELECT COUNT(*) AS count FROM t_diagramlinks WHERE DiagramID=?').get(diagramRow.Diagram_ID).count);
-  const maxElementsPerView = options.ontology && options.ontology.invariants
-    ? options.ontology.invariants.maxElementsPerView
-    : undefined;
-  return layout.layoutHealth({
-    elements: elements.map((element) => ({ id: element.ea_guid, geometry: element.geometry })),
-    relationshipCount,
-    maxElementsPerView,
-  });
-}
-function readLayout(file, request = {}, options = {}) {
-  return withDb(file, db => {
-    const row = resolveLayoutDiagram(db, request);
-    const revision = snapshotForDb(db, file, options).revision;
-    const provenance = isCanonicalDiagram(db, row) ? 'canonical-projection' : 'qea-working-model';
-    const diagram = { ea_guid: row.ea_guid, name: row.Name, provenance, readOnly: provenance === 'canonical-projection' };
-    if (request.healthOnly === true) {
-      return json('passed', { draftRevision: revision, diagram, layoutHealth: diagramLayoutHealth(db, row, options) });
-    }
-    const elements = layoutElements(db, row, options.typeMapping);
-    const relationships = layoutRelationships(db, row, options.typeMapping, request.raw === true);
-    return json('passed', {
-      draftRevision: revision,
-      diagram,
-      elements,
-      relationships,
-      layoutHealth: diagramLayoutHealth(db, row, options, elements),
-    });
-  });
-}
-
-// ---- QEA layout write (lean layout-only apply, symmetric with qea_read_layout) ----
-function applyLayout(file, request = {}, options = {}) {
-  const diagramGuid = text(request.diagramGuid || request.guid).trim();
-  if (!diagramGuid) throw new Error('diagramGuid is required');
-  const mode = text(request.mode).trim();
-  if (mode && mode !== 'relayout' && mode !== 'placeMissing') throw new Error('mode must be relayout or placeMissing');
-  const layoutSpec = request.layout && typeof request.layout === 'object' && !Array.isArray(request.layout)
-    ? request.layout
-    : ((Array.isArray(request.elements) || Array.isArray(request.relationships)) ? { elements: request.elements, relationships: request.relationships } : null);
-  if (!mode && !layoutSpec) throw new Error('qea_apply_layout requires mode (layoutDiagram) or layout.elements/layout.relationships (setDiagramLayout)');
-  const dryRun = options.dryRun === true || request.dryRun === true;
-  const result = withDb(file, db => {
-    const ctx = { typeMapping: options.typeMapping, ontology: options.ontology };
-    if (mode) {
-      const res = layoutDiagram(db, { type: 'layoutDiagram', diagramGuid, mode, ...ctx });
-      return { diagram: res.diagram, operation: 'layoutDiagram', mode: res.mode, moved: res.moved, layoutHealth: res.layoutHealth };
-    }
-    const res = setDiagramLayout(db, { type: 'setDiagramLayout', diagramGuid, layout: layoutSpec, ...ctx });
-    const row = diagramByGuid(db, diagramGuid);
-    return {
-      diagram: res.diagram,
-      operation: 'setDiagramLayout',
-      elements: res.elements,
-      relationships: res.relationships,
-      layoutHealth: diagramLayoutHealth(db, row, options),
-    };
-  }, true, dryRun);
-  const revision = withDb(file, db => snapshotForDb(db, file, options).revision);
-  return json('passed', { written: !dryRun, dryRun, ...result, draftRevision: revision });
 }
 
 // ---- QEA fast locator (substring/exact GUID lookup, minimal identity) ----
@@ -833,12 +684,10 @@ function snapshotForDb(db, file, options = {}) {
     };
   }
   const diagrams = {};
-  const placements = {};
-  const routes = {};
   for (const row of db.prepare('SELECT * FROM t_diagram ORDER BY Name,ea_guid').all()) {
     if (isCanonicalDiagram(db, row)) continue;
-    const memberRows = db.prepare('SELECT o.ea_guid AS guid FROM t_diagramobjects d JOIN t_object o ON o.Object_ID=d.Object_ID WHERE d.Diagram_ID=? ORDER BY d.Sequence').all(row.Diagram_ID);
-    const linkRows = db.prepare('SELECT c.ea_guid AS guid FROM t_diagramlinks dl JOIN t_connector c ON c.Connector_ID=dl.ConnectorID WHERE dl.DiagramID=? ORDER BY c.Name,c.ea_guid').all(row.Diagram_ID);
+    const memberRows = db.prepare('SELECT DISTINCT o.ea_guid AS guid FROM t_diagramobjects d JOIN t_object o ON o.Object_ID=d.Object_ID WHERE d.Diagram_ID=?').all(row.Diagram_ID);
+    const linkRows = db.prepare('SELECT DISTINCT c.ea_guid AS guid FROM t_diagramlinks dl JOIN t_connector c ON c.Connector_ID=dl.ConnectorID WHERE dl.DiagramID=?').all(row.Diagram_ID);
     diagrams[row.ea_guid] = {
       ea_guid: row.ea_guid,
       name: row.Name || '',
@@ -846,32 +695,11 @@ function snapshotForDb(db, file, options = {}) {
       stereotype: row.Stereotype || '',
       description: row.Notes || '',
       packageGuid: row.Package_ID ? (pkgGuidById.get(Number(row.Package_ID)) || null) : null,
-      members: [...new Set(memberRows.map((r) => r.guid))],
-      links: [...new Set(linkRows.map((r) => r.guid))],
+      members: [...new Set(memberRows.map((r) => r.guid))].sort(),
+      links: [...new Set(linkRows.map((r) => r.guid))].sort(),
     };
-    for (const p of db.prepare(
-      'SELECT o.ea_guid AS object_guid, d.RectLeft AS left, d.RectTop AS top, d.RectRight AS right, d.RectBottom AS bottom ' +
-      'FROM t_diagramobjects d JOIN t_object o ON o.Object_ID=d.Object_ID WHERE d.Diagram_ID=?'
-    ).all(row.Diagram_ID)) {
-      placements[row.ea_guid + '|' + p.object_guid] = {
-        diagramGuid: row.ea_guid,
-        elementGuid: p.object_guid,
-        geometry: { left: Number(p.left), top: Number(p.top), right: Number(p.right), bottom: Number(p.bottom) },
-      };
-    }
-    for (const l of db.prepare(
-      'SELECT c.ea_guid AS connector_guid, dl.Path AS path, dl.Geometry AS geometry ' +
-      'FROM t_diagramlinks dl JOIN t_connector c ON c.Connector_ID=dl.ConnectorID WHERE dl.DiagramID=?'
-    ).all(row.Diagram_ID)) {
-      routes[row.ea_guid + '|' + l.connector_guid] = {
-        diagramGuid: row.ea_guid,
-        relationshipGuid: l.connector_guid,
-        path: text(l.path),
-        geometry: text(l.geometry),
-      };
-    }
   }
-  const snapshot = { packages, elements, relationships, diagrams, placements, routes };
+  const snapshot = { packages, elements, relationships, diagrams };
   const revision = crypto.createHash('sha1').update(JSON.stringify(snapshot)).digest('hex').slice(0, 16);
   const sessionKey = qeaSessionKey(options);
   cacheSnapshot(file, revision, snapshot, sessionKey);
@@ -889,11 +717,7 @@ function diffArrayField(previous, next) {
   const afterKeys = new Set(after.map(keyOf));
   const added = after.filter((item) => !beforeKeys.has(keyOf(item)));
   const removed = before.filter((item) => !afterKeys.has(keyOf(item)));
-  const commonBefore = before.filter((item) => afterKeys.has(keyOf(item))).map(keyOf);
-  const commonAfter = after.filter((item) => beforeKeys.has(keyOf(item))).map(keyOf);
-  const delta = { added, removed };
-  if (JSON.stringify(commonBefore) !== JSON.stringify(commonAfter)) delta.order = after;
-  return delta;
+  return { added, removed };
 }
 function diffChangedFields(previous, next) {
   const changes = {};
@@ -922,25 +746,15 @@ function snapshotChanges(previous, current) {
     ['elements', 'element'],
     ['relationships', 'relationship'],
     ['diagrams', 'diagram'],
-    ['placements', 'layout-element'],
-    ['routes', 'layout-relationship'],
   ];
-  const identityOf = (section, item) => {
-    if (section === 'placements') return { diagramGuid: item.diagramGuid, elementGuid: item.elementGuid };
-    if (section === 'routes') return { diagramGuid: item.diagramGuid, relationshipGuid: item.relationshipGuid };
-    return { ea_guid: item.ea_guid };
-  };
-  const nameOf = (section, item, snapshot) => {
-    if (section === 'placements') return snapshot?.elements?.[item.elementGuid]?.name || null;
-    if (section === 'routes') return snapshot?.relationships?.[item.relationshipGuid]?.name || null;
-    return item.name || null;
-  };
+  const identityOf = (item) => ({ ea_guid: item.ea_guid });
+  const nameOf = (item) => item.name || null;
   for (const [section, kind] of sections) {
     const before = previous?.[section] || {};
     const after = current?.[section] || {};
     for (const [key, item] of Object.entries(after)) {
       if (!Object.prototype.hasOwnProperty.call(before, key)) {
-        const entry = { kind, ...identityOf(section, item), name: nameOf(section, item, current) };
+        const entry = { kind, ...identityOf(item), name: nameOf(item) };
         if (section === 'elements') {
           entry.type = item.type;
           if (item.description) entry.description = item.description;
@@ -953,11 +767,6 @@ function snapshotChanges(previous, current) {
         } else if (section === 'diagrams') {
           entry.type = item.type;
           entry.packageGuid = item.packageGuid;
-        } else if (section === 'placements') {
-          entry.geometry = item.geometry;
-        } else if (section === 'routes') {
-          entry.path = item.path;
-          entry.geometry = item.geometry;
         } else if (section === 'packages') {
           if (item.description) entry.description = item.description;
         }
@@ -965,34 +774,19 @@ function snapshotChanges(previous, current) {
       } else if (JSON.stringify(before[key]) !== JSON.stringify(item)) {
         updated.push({
           kind,
-          ...identityOf(section, item),
-          name: nameOf(section, item, current) || nameOf(section, before[key], previous),
+          ...identityOf(item),
+          name: nameOf(item) || nameOf(before[key]),
           changes: diffChangedFields(before[key], item),
         });
       }
     }
     for (const [key, item] of Object.entries(before)) {
       if (!Object.prototype.hasOwnProperty.call(after, key)) {
-        removed.push({ kind, ...identityOf(section, item), name: nameOf(section, item, previous) });
+        removed.push({ kind, ...identityOf(item), name: nameOf(item) });
       }
     }
   }
   return { added, updated, removed };
-}
-function isLayoutChangeKind(kind) {
-  return kind === 'layout-element' || kind === 'layout-relationship';
-}
-function filterChangesByIncludeLayout(changes, includeLayout) {
-  if (includeLayout) return { changes, layoutChangesOmitted: 0 };
-  const filtered = { added: [], updated: [], removed: [] };
-  let layoutChangesOmitted = 0;
-  for (const bucket of ['added', 'updated', 'removed']) {
-    for (const entry of changes[bucket] || []) {
-      if (isLayoutChangeKind(entry.kind)) layoutChangesOmitted += 1;
-      else filtered[bucket].push(entry);
-    }
-  }
-  return { changes: filtered, layoutChangesOmitted };
 }
 function readChanges(file, request = {}, options = {}) {
   const sessionKey = qeaSessionKey(options);
@@ -1001,7 +795,6 @@ function readChanges(file, request = {}, options = {}) {
     return json('passed', { sessionEnded: true, cleared });
   }
   const since = text(request.since).trim();
-  const includeLayout = request.includeLayout !== false;
   return withDb(file, db => {
     const { revision, snapshot } = snapshotForDb(db, file, options);
     const summary = {
@@ -1018,9 +811,6 @@ function readChanges(file, request = {}, options = {}) {
         baselineSource: 'revision-match',
         reset: false,
         unchanged: true,
-        semanticUnchanged: true,
-        includeLayout,
-        layoutChangesOmitted: 0,
         summary,
         changes: { added: [], updated: [], removed: [] },
       });
@@ -1038,8 +828,7 @@ function readChanges(file, request = {}, options = {}) {
         hint: 'no cached baseline for since; run a budgeted first scan with qea_read_model(kind="package", detail="digest", budgetTokens=<n>) and adopt its draftRevision as the session cursor (no human confirmation needed). For cross-process continuity within one logical session, pass the same sessionId (or set ARGO_QEA_SESSION_ID) on the calls that produce and consume the cursor.',
       });
     }
-    const { changes, layoutChangesOmitted } = filterChangesByIncludeLayout(snapshotChanges(baseline.snapshot, snapshot), includeLayout);
-    const semanticUnchanged = changes.added.length === 0 && changes.updated.length === 0 && changes.removed.length === 0;
+    const changes = snapshotChanges(baseline.snapshot, snapshot);
     return json('passed', {
       draftRevision: revision,
       since,
@@ -1047,9 +836,6 @@ function readChanges(file, request = {}, options = {}) {
       baselineSource: baseline.source,
       reset: false,
       unchanged: false,
-      semanticUnchanged,
-      includeLayout,
-      layoutChangesOmitted,
       summary,
       changes,
     });
@@ -1062,46 +848,6 @@ function ensureDraftTarget(db, kind, row) {
 }
 function ensureDraftDiagram(db, row) {
   if (isCanonicalDiagram(db, row)) throw new Error('canonical-owned QEA object is read-only through this interface; update the canonical graph with ARGO and let projection refresh QEA');
-}
-function computeDiagramPlacement(db, diagramId, newObjectIds) {
-  const rows = db.prepare('SELECT Object_ID, RectLeft, RectTop, RectRight, RectBottom FROM t_diagramobjects WHERE Diagram_ID=? ORDER BY Sequence').all(diagramId);
-  const pinned = {};
-  const nodes = [];
-  const nodeSeen = new Set();
-  for (const row of rows) {
-    const id = String(Number(row.Object_ID));
-    if (nodeSeen.has(id)) continue;
-    nodeSeen.add(id);
-    nodes.push({ id });
-    const rect = layout.rectLoose({ left: row.RectLeft, top: row.RectTop, right: row.RectRight, bottom: row.RectBottom });
-    if (rect) pinned[id] = rect;
-  }
-  const newIds = [];
-  for (const rawId of newObjectIds) {
-    const id = String(Number(rawId));
-    if (nodeSeen.has(id)) continue;
-    nodeSeen.add(id);
-    newIds.push(id);
-    nodes.push({ id });
-  }
-  const edges = db.prepare(
-    'SELECT c.Start_Object_ID AS source, c.End_Object_ID AS target FROM t_diagramlinks dl JOIN t_connector c ON c.Connector_ID=dl.ConnectorID WHERE dl.DiagramID=?'
-  ).all(diagramId).map((row) => ({ source: String(Number(row.source)), target: String(Number(row.target)) }))
-    .filter((edge) => nodeSeen.has(edge.source) && nodeSeen.has(edge.target));
-  const result = layout.layoutDiagramNodes({ nodes, edges, pinned, mode: 'preserve' });
-  const placements = {};
-  for (const id of newIds) placements[id] = result.positions[id];
-  return placements;
-}
-function diagramMemberGeometry(db, diagramRow) {
-  return db.prepare(
-    'SELECT o.ea_guid AS ea_guid, o.Name AS name, d.RectLeft AS left, d.RectTop AS top, d.RectRight AS right, d.RectBottom AS bottom ' +
-    'FROM t_diagramobjects d JOIN t_object o ON o.Object_ID=d.Object_ID WHERE d.Diagram_ID=? ORDER BY d.Sequence'
-  ).all(diagramRow.Diagram_ID).map((row) => ({
-    ea_guid: text(row.ea_guid),
-    name: text(row.name),
-    geometry: { left: Number(row.left), top: Number(row.top), right: Number(row.right), bottom: Number(row.bottom) },
-  }));
 }
 function assertDeleteAcknowledged(mutation, entity) {
   if(mutation.acknowledgeLoss!==true) throw new Error(`${entity} removal is destructive; set acknowledgeLoss=true after reviewing the object`);
@@ -1128,17 +874,12 @@ function addElement(db, mutation) {
   const id=guid();
   const result=db.prepare('INSERT INTO t_object (Object_Type,Name,Alias,Note,Package_ID,Stereotype,Status,ea_guid) VALUES (?,?,?,?,?,?,?,?)')
     .run(mapped?.baseType||elementObjectType(e.type),text(e.name),text(e.alias),text(e.description),pkg.Package_ID,type,text(e.status)||'Proposed',id);
-  let placedGeometry = null;
   if(mutation.diagramGuid){
     const d=diagramByGuid(db,mutation.diagramGuid);
     const objectId=Number(result.lastInsertRowid);
-    const bounds = mutation.geometry !== undefined && mutation.geometry !== null
-      ? layout.normalizeRect(mutation.geometry)
-      : computeDiagramPlacement(db, d.Diagram_ID, [objectId])[String(objectId)];
-    db.prepare('INSERT INTO t_diagramobjects (Diagram_ID,Object_ID,RectLeft,RectTop,RectRight,RectBottom,Sequence) VALUES (?,?,?,?,?,?,?)').run(d.Diagram_ID,objectId,bounds.left,bounds.top,bounds.right,bounds.bottom,9999);
-    placedGeometry = bounds;
+    db.prepare('INSERT INTO t_diagramobjects (Diagram_ID,Object_ID,RectLeft,RectTop,RectRight,RectBottom,Sequence) VALUES (?,?,?,?,?,?,?)').run(d.Diagram_ID,objectId,0,0,0,0,9999);
   }
-  return {element:{ea_guid:id,name:text(e.name),type:text(e.type),description:text(e.description),status:text(e.status)||'Proposed',packageGuid:pkg.ea_guid,provenance:'qea-working-model',...(placedGeometry ? { geometry: placedGeometry } : {})}};
+  return {element:{ea_guid:id,name:text(e.name),type:text(e.type),description:text(e.description),status:text(e.status)||'Proposed',packageGuid:pkg.ea_guid,provenance:'qea-working-model'}};
 }
 function updateElement(db, mutation) {
   const row=objectByGuid(db,mutation.guid); ensureDraftTarget(db,'element',row);
@@ -1244,27 +985,12 @@ function removeDiagram(db, mutation) {
 function addExistingElementToDiagram(db, mutation) {
   const d = diagramByGuid(db, mutation.diagramGuid);
   const row = objectByGuid(db, mutation.guid);
-  const geometry = mutation.geometry || {};
-  const existing = db.prepare('SELECT rowid AS row_id, RectLeft, RectTop, RectRight, RectBottom FROM t_diagramobjects WHERE Diagram_ID=? AND Object_ID=?').get(d.Diagram_ID, row.Object_ID);
+  const existing = db.prepare('SELECT rowid AS row_id FROM t_diagramobjects WHERE Diagram_ID=? AND Object_ID=?').get(d.Diagram_ID, row.Object_ID);
   if (existing) {
-    let updated = false;
-    if (mutation.geometry) {
-      const bounds = layout.normalizeRect({
-        left: geometry.left ?? existing.RectLeft,
-        top: geometry.top ?? existing.RectTop,
-        right: geometry.right ?? existing.RectRight,
-        bottom: geometry.bottom ?? existing.RectBottom,
-      });
-      db.prepare('UPDATE t_diagramobjects SET RectLeft=?,RectTop=?,RectRight=?,RectBottom=? WHERE rowid=?').run(bounds.left, bounds.top, bounds.right, bounds.bottom, existing.row_id);
-      updated = true;
-    }
-    return { diagram: { ea_guid: d.ea_guid, name: d.Name }, element: objectSemantic(db, row, mutation.typeMapping), created: false, updated };
+    return { diagram: { ea_guid: d.ea_guid, name: d.Name }, element: objectSemantic(db, row, mutation.typeMapping), created: false, updated: false };
   }
-  const bounds = mutation.geometry !== undefined && mutation.geometry !== null
-    ? layout.normalizeRect(mutation.geometry)
-    : computeDiagramPlacement(db, d.Diagram_ID, [Number(row.Object_ID)])[String(Number(row.Object_ID))];
   const maxSequence = db.prepare('SELECT COALESCE(MAX(Sequence), 0) AS max_sequence FROM t_diagramobjects WHERE Diagram_ID=?').get(d.Diagram_ID).max_sequence;
-  db.prepare('INSERT INTO t_diagramobjects (Diagram_ID,Object_ID,RectLeft,RectTop,RectRight,RectBottom,Sequence) VALUES (?,?,?,?,?,?,?)').run(d.Diagram_ID, row.Object_ID, bounds.left, bounds.top, bounds.right, bounds.bottom, Number(maxSequence) + 1);
+  db.prepare('INSERT INTO t_diagramobjects (Diagram_ID,Object_ID,RectLeft,RectTop,RectRight,RectBottom,Sequence) VALUES (?,?,?,?,?,?,?)').run(d.Diagram_ID, row.Object_ID, 0, 0, 0, 0, Number(maxSequence) + 1);
   return { diagram: { ea_guid: d.ea_guid, name: d.Name }, element: objectSemantic(db, row, mutation.typeMapping), created: true, updated: false };
 }
 
@@ -1304,121 +1030,6 @@ function removeExistingRelationshipFromDiagram(db, mutation) {
   return { diagram: { ea_guid: d.ea_guid, name: d.Name }, deleted: relationshipSemantic(db, row, mutation.typeMapping) };
 }
 
-function setDiagramLayout(db, mutation) {
-  const d = diagramByGuid(db, mutation.diagramGuid);
-  ensureDraftDiagram(db, d);
-  const spec = mutation.layout || {};
-  const elements = Array.isArray(spec.elements) ? spec.elements : [];
-  const relationships = Array.isArray(spec.relationships) ? spec.relationships : [];
-  if (!elements.length && !relationships.length) {
-    throw new Error('setDiagramLayout requires layout.elements and/or layout.relationships');
-  }
-  const updatedElements = [];
-  for (const entry of elements) {
-    if (!entry || !text(entry.guid)) throw new Error('setDiagramLayout element entry requires guid');
-    if (entry.geometry === undefined || entry.geometry === null) throw new Error('setDiagramLayout element entry requires geometry');
-    const row = objectByGuid(db, entry.guid);
-    const placed = db.prepare('SELECT rowid AS row_id FROM t_diagramobjects WHERE Diagram_ID=? AND Object_ID=?').get(d.Diagram_ID, row.Object_ID);
-    if (!placed) throw new Error('element is not a member of this diagram: ' + entry.guid);
-    const bounds = layout.normalizeRect(entry.geometry);
-    db.prepare('UPDATE t_diagramobjects SET RectLeft=?,RectTop=?,RectRight=?,RectBottom=? WHERE rowid=?')
-      .run(bounds.left, bounds.top, bounds.right, bounds.bottom, placed.row_id);
-    updatedElements.push({ ea_guid: row.ea_guid, name: row.Name, geometry: bounds });
-  }
-  const updatedRelationships = [];
-  for (const entry of relationships) {
-    if (!entry || !text(entry.guid)) throw new Error('setDiagramLayout relationship entry requires guid');
-    const row = relationshipByGuid(db, entry.guid);
-    const link = db.prepare('SELECT rowid AS row_id, Path, Geometry FROM t_diagramlinks WHERE DiagramID=? AND ConnectorID=?').get(d.Diagram_ID, row.Connector_ID);
-    if (!link) throw new Error('relationship is not shown on this diagram: ' + entry.guid);
-    let pathText = text(link.Path);
-    let geometryText = text(link.Geometry);
-    if (Object.hasOwn(entry, 'points')) {
-      pathText = layout.serializeRoutePoints(entry.points);
-    } else if (Object.hasOwn(entry, 'path')) {
-      pathText = text(entry.path);
-    }
-    if (Object.hasOwn(entry, 'geometry')) geometryText = text(entry.geometry);
-    db.prepare('UPDATE t_diagramlinks SET Path=?, Geometry=? WHERE rowid=?').run(pathText, geometryText, link.row_id);
-    updatedRelationships.push({
-      ea_guid: row.ea_guid,
-      name: row.Name,
-      layout: { path: pathText, points: parseRoutePoints(pathText), edge: parseEdgeToken(geometryText), geometry: geometryText },
-    });
-  }
-  return {
-    diagram: { ea_guid: d.ea_guid, name: d.Name },
-    elements: updatedElements,
-    relationships: updatedRelationships,
-  };
-}
-
-function layoutDiagram(db, mutation) {
-  const d = diagramByGuid(db, mutation.diagramGuid);
-  ensureDraftDiagram(db, d);
-  const mode = text(mutation.mode) || 'relayout';
-  if (mode !== 'relayout' && mode !== 'placeMissing') {
-    throw new Error('layoutDiagram mode must be relayout or placeMissing');
-  }
-  const rows = db.prepare('SELECT rowid AS row_id, Object_ID, RectLeft, RectTop, RectRight, RectBottom FROM t_diagramobjects WHERE Diagram_ID=? ORDER BY Sequence').all(d.Diagram_ID);
-  const members = [];
-  const seen = new Set();
-  for (const row of rows) {
-    const oid = Number(row.Object_ID);
-    if (seen.has(oid)) continue;
-    seen.add(oid);
-    members.push(row);
-  }
-  const memberIds = new Set(members.map((row) => String(Number(row.Object_ID))));
-  const edges = db.prepare(
-    'SELECT c.Start_Object_ID AS source, c.End_Object_ID AS target FROM t_diagramlinks dl JOIN t_connector c ON c.Connector_ID=dl.ConnectorID WHERE dl.DiagramID=?'
-  ).all(d.Diagram_ID).map((row) => ({ source: String(Number(row.source)), target: String(Number(row.target)) }))
-    .filter((edge) => memberIds.has(edge.source) && memberIds.has(edge.target));
-  const pinned = {};
-  const nodes = [];
-  for (const row of members) {
-    const id = String(Number(row.Object_ID));
-    nodes.push({ id });
-    if (mode === 'placeMissing') {
-      const rect = layout.rectLoose({ left: row.RectLeft, top: row.RectTop, right: row.RectRight, bottom: row.RectBottom });
-      if (rect) pinned[id] = rect;
-    }
-  }
-  const result = layout.layoutDiagramNodes({
-    nodes,
-    edges,
-    pinned,
-    mode: mode === 'relayout' ? 'relayout' : 'preserve',
-  });
-  let moved = 0;
-  for (const row of members) {
-    const id = String(Number(row.Object_ID));
-    const pos = result.positions[id];
-    if (!pos) continue;
-    const current = layout.rectLoose({ left: row.RectLeft, top: row.RectTop, right: row.RectRight, bottom: row.RectBottom });
-    if (current && current.left === pos.left && current.top === pos.top && current.right === pos.right && current.bottom === pos.bottom) continue;
-    db.prepare('UPDATE t_diagramobjects SET RectLeft=?,RectTop=?,RectRight=?,RectBottom=? WHERE rowid=?')
-      .run(pos.left, pos.top, pos.right, pos.bottom, Number(row.row_id));
-    moved += 1;
-  }
-  if (mode === 'relayout') {
-    db.prepare("UPDATE t_diagramlinks SET Path='' WHERE DiagramID=? AND Path IS NOT NULL AND Path <> ''").run(d.Diagram_ID);
-  }
-  const elements = diagramMemberGeometry(db, d);
-  const relationshipCount = db.prepare('SELECT COUNT(*) AS count FROM t_diagramlinks WHERE DiagramID=?').get(d.Diagram_ID).count;
-  const layoutHealth = layout.layoutHealth({
-    elements: elements.map((element) => ({ id: element.ea_guid, geometry: element.geometry })),
-    relationshipCount: Number(relationshipCount),
-  });
-  return {
-    diagram: { ea_guid: d.ea_guid, name: d.Name },
-    mode,
-    moved,
-    elements,
-    layoutHealth,
-  };
-}
-
 function applyMutations(file, mutations, options = {}) {
   if(!Array.isArray(mutations)||!mutations.length) throw new Error('mutations must be a non-empty array');
   const payload = withDb(file,db=>{
@@ -1440,8 +1051,6 @@ function applyMutations(file, mutations, options = {}) {
         case 'removeExistingElementFromDiagram': result=removeExistingElementFromDiagram(db,mutation); break;
         case 'addExistingRelationshipToDiagram': result=addExistingRelationshipToDiagram(db,mutation); break;
         case 'removeExistingRelationshipFromDiagram': result=removeExistingRelationshipFromDiagram(db,mutation); break;
-        case 'setDiagramLayout': result=setDiagramLayout(db,mutation); break;
-        case 'layoutDiagram': result=layoutDiagram(db,mutation); break;
         default: throw new Error('unsupported semantic QEA mutation: '+mutation.type);
       }
       results.push({type:mutation.type,...result});
@@ -1455,8 +1064,6 @@ function applyMutations(file, mutations, options = {}) {
 module.exports={
   readModel:wrapQeaErrors(readModel),
   applyMutations:wrapQeaErrors(applyMutations),
-  readLayout:wrapQeaErrors(readLayout),
-  applyLayout:wrapQeaErrors(applyLayout),
   findModel:wrapQeaErrors(findModel),
   readChanges:wrapQeaErrors(readChanges),
   readDraftSnapshot,

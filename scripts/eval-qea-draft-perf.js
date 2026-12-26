@@ -449,16 +449,6 @@ function findChange(changes, bucket, kind, eaGuid) {
   return list.find((entry) => entry.kind === kind && entry.ea_guid === eaGuid) || null;
 }
 
-function layoutChangeCount(changes) {
-  let count = 0;
-  for (const bucket of ['added', 'updated', 'removed']) {
-    for (const entry of ((changes && changes[bucket]) || [])) {
-      if (entry.kind === 'layout-element' || entry.kind === 'layout-relationship') count += 1;
-    }
-  }
-  return count;
-}
-
 async function profileServerOverhead(fx) {
   const semanticQea = require(path.join(ROOT, 'argo', 'scripts', 'qea-semantic-mcp.js'));
   const { loadSchemaBundleAndOntology } = require(path.join(ROOT, 'argo', 'scripts', 'schema-bundle.js'));
@@ -551,8 +541,6 @@ async function runDraftPerfEval(options = {}) {
           { tool: 'qea_read_model', label: 'digest-2000', args: { kind: 'package', detail: 'digest', budgetTokens: 2000 } },
           { tool: 'qea_read_model', label: 'package-index', args: { kind: 'package', guid: fx.packageGuid } },
           { tool: 'qea_read_model', label: 'package-full', args: { kind: 'package', guid: fx.packageGuid, detail: 'full' } },
-          { tool: 'qea_read_layout', label: 'layout-full', args: { diagramGuid: fx.diagram.guid } },
-          { tool: 'qea_read_layout', label: 'layout-health', args: { diagramGuid: fx.diagram.guid, healthOnly: true } },
           { tool: 'qea_find', label: 'find-target', args: { query: findQuery, kind: fx.kind === 'real' ? 'element' : 'all' } },
         ];
         if (fx.kind === 'synthetic') {
@@ -563,13 +551,9 @@ async function runDraftPerfEval(options = {}) {
         const byLabel = Object.fromEntries(turnResult.calls.map((call) => [call.label, call]));
         const digestPayload = byLabel['digest-2000'].payload;
         const indexPayload = byLabel['package-index'].payload;
-        const layoutPayload = byLabel['layout-full'].payload;
-        const healthPayload = byLabel['layout-health'].payload;
         const findPayload = byLabel['find-target'].payload;
         checks.check('digest summary matches working-model counts', digestPayload && digestPayload.summary.packages === fx.expected.packages && digestPayload.summary.elements === fx.expected.elements && digestPayload.summary.relationships === fx.expected.relationships && digestPayload.summary.diagrams === fx.expected.diagrams, JSON.stringify(digestPayload && digestPayload.summary));
         checks.check('package index covers the package-scoped elements/relationships', indexPayload && indexPayload.elements.length === fx.packageExpected.elements && indexPayload.relationships.length === fx.packageExpected.relationships, `${indexPayload && indexPayload.elements.length}/${indexPayload && indexPayload.relationships.length} vs ${fx.packageExpected.elements}/${fx.packageExpected.relationships}`);
-        checks.check('layout full returns diagram boxes and routes', layoutPayload && layoutPayload.elements.length === fx.diagramCounts.elements && layoutPayload.relationships.length === fx.diagramCounts.relationships, `${layoutPayload && layoutPayload.elements.length}/${layoutPayload && layoutPayload.relationships.length}`);
-        checks.check('layout health matches full layout health', healthPayload && layoutPayload && healthPayload.layoutHealth.overlapCount === layoutPayload.layoutHealth.overlapCount, `${healthPayload && healthPayload.layoutHealth && healthPayload.layoutHealth.overlapCount}`);
         checks.check('find resolves target', findPayload && findPayload.matches && findPayload.matches.length > 0, `${findPayload && findPayload.matches && findPayload.matches.length}`);
         if (fx.kind === 'synthetic') {
           const elementPayload = byLabel.element.payload;
@@ -586,13 +570,10 @@ async function runDraftPerfEval(options = {}) {
             digestTokens: byLabel['digest-2000'].tokens,
             indexTokens: byLabel['package-index'].tokens,
             fullPackageTokens: byLabel['package-full'].tokens,
-            layoutFullTokens: byLabel['layout-full'].tokens,
-            layoutHealthTokens: byLabel['layout-health'].tokens,
             findTokens: byLabel['find-target'].tokens,
             elementTokens: byLabel.element ? byLabel.element.tokens : null,
             diagramSemanticTokens: byLabel['diagram-semantic'].tokens,
             digestVsIndexSavingPct: byLabel['package-index'].tokens ? round1((1 - byLabel['digest-2000'].tokens / byLabel['package-index'].tokens) * 100) : null,
-            healthVsFullLayoutSavingPct: byLabel['layout-full'].tokens ? round1((1 - byLabel['layout-health'].tokens / byLabel['layout-full'].tokens) * 100) : null,
           },
         };
         spectrumByTag[fx.tag] = entry.comparisons;
@@ -697,7 +678,7 @@ async function runDraftPerfEval(options = {}) {
         const writtenRelationship = turn1b.calls[0].payload && turn1b.calls[0].payload.results && turn1b.calls[0].payload.results[0].relationship;
         const r1 = turn1b.calls[0].payload && turn1b.calls[0].payload.draftRevision;
         const turn2 = await runProcessTurn(fx.dir, sessionId, [
-          { tool: 'qea_read_changes', label: 'analyze-delta', args: { since: r0, includeLayout: false } },
+          { tool: 'qea_read_changes', label: 'analyze-delta', args: { since: r0 } },
         ]);
         const delta = turn2.calls[0].payload;
         const addedElement = findChange(delta && delta.changes, 'added', 'element', writtenElement.ea_guid);
@@ -714,7 +695,7 @@ async function runDraftPerfEval(options = {}) {
         checks.check('diagram link diff is compact added/removed with exact added link', Boolean(linksDelta && Array.isArray(linksDelta.added) && linksDelta.added.includes(writtenRelationship.ea_guid) && Array.isArray(linksDelta.removed) && linksDelta.removed.length === 0 && !('from' in linksDelta) && !('to' in linksDelta)), JSON.stringify(linksDelta));
         checks.check('new-process delta reports sidecar baseline continuity', delta && delta.baselineKnown === true && delta.baselineSource === 'session-sidecar', JSON.stringify(delta && { baselineKnown: delta.baselineKnown, baselineSource: delta.baselineSource }));
         const turn3 = await runInProcessTurn(fx.dir, sessionId, [
-          { tool: 'qea_read_changes', label: 'noop-read', args: { since: r1, includeLayout: false } },
+          { tool: 'qea_read_changes', label: 'noop-read', args: { since: r1 } },
         ]);
         checks.check('no-op turn after delta is tiny and unchanged', turn3.calls[0].payload && turn3.calls[0].payload.unchanged === true && turn3.calls[0].tokens < 250, JSON.stringify({ tokens: turn3.calls[0].tokens, unchanged: turn3.calls[0].payload && turn3.calls[0].payload.unchanged }));
         const comparison = await runInProcessTurn(fx.dir, sessionId, [
@@ -765,7 +746,7 @@ async function runDraftPerfEval(options = {}) {
 
         humanUpdateDescription(fx.file, element0.guid, 'multi-turn edited description 1');
         const turn1 = await runProcessTurn(fx.dir, sessionId, [
-          { tool: 'qea_read_changes', label: 'turn1-delta', args: { since: r0, includeLayout: false } },
+          { tool: 'qea_read_changes', label: 'turn1-delta', args: { since: r0 } },
         ]);
         const delta1 = turn1.calls[0].payload;
         const change1 = findChange(delta1 && delta1.changes, 'updated', 'element', element0.guid);
@@ -775,7 +756,7 @@ async function runDraftPerfEval(options = {}) {
 
         const humanAdded = humanAddElementAndRelationship(fx.file, fx.diagram.guid, fx.packageGuid, element1.guid);
         const turn2 = await (quick ? runInProcessTurn : runProcessTurn)(fx.dir, sessionId, [
-          { tool: 'qea_read_changes', label: 'turn2-delta', args: { since: r1, includeLayout: false } },
+          { tool: 'qea_read_changes', label: 'turn2-delta', args: { since: r1 } },
         ]);
         const delta2 = turn2.calls[0].payload;
         const addedEl = findChange(delta2 && delta2.changes, 'added', 'element', humanAdded.elementGuid);
@@ -791,15 +772,10 @@ async function runDraftPerfEval(options = {}) {
 
         humanMoveElement(fx.file, fx.diagram.guid, element1.guid, 37);
         const turn3 = await (quick ? runInProcessTurn : runProcessTurn)(fx.dir, sessionId, [
-          { tool: 'qea_read_changes', label: 'turn3-semantic-delta', args: { since: r2, includeLayout: false } },
+          { tool: 'qea_read_changes', label: 'turn3-layout-move', args: { since: r2 } },
         ]);
         const delta3 = turn3.calls[0].payload;
-        checks.check('turn3 layout-only move isolates semantic delta', delta3 && delta3.semanticUnchanged === true && delta3.layoutChangesOmitted === 1 && changeCounts(delta3.changes).added + changeCounts(delta3.changes).updated + changeCounts(delta3.changes).removed === 0, JSON.stringify({ semanticUnchanged: delta3 && delta3.semanticUnchanged, omitted: delta3 && delta3.layoutChangesOmitted }));
-        const turn3b = await runInProcessTurn(fx.dir, sessionId, [
-          { tool: 'qea_read_changes', label: 'turn3-layout-delta', args: { since: r2, includeLayout: true } },
-        ]);
-        const delta3b = turn3b.calls[0].payload;
-        checks.check('turn3 includeLayout:true still reports the exact move', layoutChangeCount(delta3b && delta3b.changes) === 1, JSON.stringify({ layoutChanges: layoutChangeCount(delta3b && delta3b.changes) }));
+        checks.check('turn3 pure layout move keeps draftRevision stable and change feed unchanged', delta3 && delta3.unchanged === true && delta3.draftRevision === r2 && changeCounts(delta3.changes).added + changeCounts(delta3.changes).updated + changeCounts(delta3.changes).removed === 0, JSON.stringify({ unchanged: delta3 && delta3.unchanged, revisionSame: delta3 && delta3.draftRevision === r2 }));
         const r3 = delta3.draftRevision;
 
         const stack = [];
@@ -807,24 +783,14 @@ async function runDraftPerfEval(options = {}) {
           stack.push({ sql: 'UPDATE t_diagramobjects SET RectLeft=?, RectTop=? WHERE Object_ID=(SELECT Object_ID FROM t_object WHERE ea_guid=?)', params: [10, -10, element.guid] });
         }
         sqlRun(fx.file, stack);
-        const relayoutResult = await runInProcessTurn(fx.dir, sessionId, [
-          { tool: 'qea_apply_layout', label: 'turn4-relayout', args: { diagramGuid: fx.diagram.guid, mode: 'relayout' } },
-        ]);
-        const relayout = relayoutResult.calls[0].payload;
-        const r4 = relayoutResult.calls[0].payload.draftRevision;
-        checks.check('turn4 relayout write succeeds and stays lean', relayoutResult.calls[0].ok && relayout && relayout.layoutHealth && relayout.layoutHealth.overlapCount === 0, JSON.stringify(relayout && { moved: relayout.moved, overlap: relayout.layoutHealth && relayout.layoutHealth.overlapCount }));
         const turn4 = await (quick ? runInProcessTurn : runProcessTurn)(fx.dir, sessionId, [
-          { tool: 'qea_read_changes', label: 'turn4-semantic-delta', args: { since: r3, includeLayout: false } },
+          { tool: 'qea_read_changes', label: 'turn4-layout-bulk', args: { since: r3 } },
         ]);
         const delta4 = turn4.calls[0].payload;
-        checks.check('turn4 relayout produces no semantic delta', delta4 && delta4.semanticUnchanged === true && delta4.layoutChangesOmitted > 0, JSON.stringify({ semanticUnchanged: delta4 && delta4.semanticUnchanged, omitted: delta4 && delta4.layoutChangesOmitted }));
-        const turn4b = await runInProcessTurn(fx.dir, sessionId, [
-          { tool: 'qea_read_changes', label: 'turn4-layout-delta', args: { since: r3, includeLayout: true } },
-        ]);
-        const delta4b = turn4b.calls[0].payload;
-        checks.check('turn4 layout delta contains every relayout change', layoutChangeCount(delta4b && delta4b.changes) === delta4.layoutChangesOmitted, JSON.stringify({ layoutChanges: layoutChangeCount(delta4b && delta4b.changes), omitted: delta4.layoutChangesOmitted }));
+        checks.check('turn4 bulk layout edit produces no revision or change', delta4 && delta4.unchanged === true && delta4.draftRevision === r3 && changeCounts(delta4.changes).added + changeCounts(delta4.changes).updated + changeCounts(delta4.changes).removed === 0, JSON.stringify({ unchanged: delta4 && delta4.unchanged, revisionSame: delta4 && delta4.draftRevision === r3 }));
+        const r4 = delta4.draftRevision;
         const turn5 = await (quick ? runInProcessTurn : runProcessTurn)(fx.dir, sessionId, [
-          { tool: 'qea_read_changes', label: 'turn5-noop', args: { since: r4, includeLayout: false } },
+          { tool: 'qea_read_changes', label: 'turn5-noop', args: { since: r4 } },
         ]);
         const delta5 = turn5.calls[0].payload;
         checks.check('turn5 no-op short-circuits by revision match', delta5 && delta5.unchanged === true && delta5.baselineSource === 'revision-match' && delta5.changes && delta5.changes.added.length === 0, JSON.stringify({ unchanged: delta5 && delta5.unchanged, source: delta5 && delta5.baselineSource }));
@@ -848,11 +814,8 @@ async function runDraftPerfEval(options = {}) {
             { label: 't0 baseline digest', ...compactTurn(turn0) },
             { label: 't1 semantic edit -> fresh delta', ...compactTurn(turn1) },
             { label: 't2 human add element+relationship -> delta', ...compactTurn(turn2) },
-            { label: 't3 layout move -> semantic delta', ...compactTurn(turn3) },
-            { label: 't3 alt includeLayout:true delta', ...compactTurn(turn3b) },
-            { label: 't4 relayout write ack', ...compactTurn(relayoutResult) },
-            { label: 't4 relayout -> semantic delta', ...compactTurn(turn4) },
-            { label: 't4 alt includeLayout:true delta', ...compactTurn(turn4b) },
+            { label: 't3 layout move -> unchanged', ...compactTurn(turn3) },
+            { label: 't4 bulk layout edit -> unchanged', ...compactTurn(turn4) },
             { label: 't5 no-op short-circuit', ...compactTurn(turn5) },
           ],
           sidecar,
@@ -867,11 +830,8 @@ async function runDraftPerfEval(options = {}) {
             turn2DeltaTokens: turn2.calls[0].tokens,
             turn2DeltaByKind: breakdown2,
             turn2DiagramSharePct: breakdown2.diagram ? round1(breakdown2.diagram / turn2.calls[0].tokens * 100) : null,
-            relayoutFullDeltaTokens: turn4b.calls[0].tokens,
-            relayoutSemanticDeltaTokens: turn4.calls[0].tokens,
-            moveFullDeltaTokens: turn3b.calls[0].tokens,
-            moveSemanticDeltaTokens: turn3.calls[0].tokens,
-            relayoutMoved: relayout && relayout.moved,
+            layoutMoveTokens: turn3.calls[0].tokens,
+            layoutBulkTokens: turn4.calls[0].tokens,
           },
           checks: checks.items,
         });
@@ -896,26 +856,26 @@ async function runDraftPerfEval(options = {}) {
         const r0 = turn0.calls[0].payload.draftRevision;
         humanUpdateDescription(fx.file, element.guid, 'recovery edited');
         const turn1 = await runProcessTurn(fx.dir, sessionA, [
-          { tool: 'qea_read_changes', label: 'same-session-delta', args: { since: r0, includeLayout: false } },
+          { tool: 'qea_read_changes', label: 'same-session-delta', args: { since: r0 } },
         ]);
         const deltaA = turn1.calls[0].payload;
         checks.check('task-scoped session reloads baseline across process', deltaA && deltaA.baselineKnown === true && deltaA.baselineSource === 'session-sidecar' && findChange(deltaA.changes, 'updated', 'element', element.guid), JSON.stringify(deltaA && { known: deltaA.baselineKnown, source: deltaA.baselineSource }));
         const r1 = deltaA.draftRevision;
         const turnIsolated = await (quick ? runInProcessTurn : runProcessTurn)(fx.dir, sessionB, [
-          { tool: 'qea_read_changes', label: 'other-session-delta', args: { since: r0, includeLayout: false } },
+          { tool: 'qea_read_changes', label: 'other-session-delta', args: { since: r0 } },
         ]);
         checks.check('different task session cannot read another session baseline', turnIsolated.calls[0].payload && turnIsolated.calls[0].payload.baselineKnown === false && turnIsolated.calls[0].payload.reset === true, JSON.stringify(turnIsolated.calls[0].payload && { known: turnIsolated.calls[0].payload.baselineKnown, reset: turnIsolated.calls[0].payload.reset }));
         const turnUnknown = await (quick ? runInProcessTurn : runProcessTurn)(fx.dir, sessionA, [
-          { tool: 'qea_read_changes', label: 'unknown-since', args: { since: 'bogus-revision', includeLayout: false } },
+          { tool: 'qea_read_changes', label: 'unknown-since', args: { since: 'bogus-revision' } },
         ]);
         const unknown = turnUnknown.calls[0].payload;
         checks.check('unknown baseline gives explicit reset hint (no full dump)', unknown && unknown.baselineKnown === false && unknown.changes === null && /detail="digest"/.test(unknown.hint || ''), JSON.stringify({ hint: Boolean(unknown && unknown.hint) }));
         const turnRevisionMatch = await (quick ? runInProcessTurn : runProcessTurn)(fx.dir, sessionC, [
-          { tool: 'qea_read_changes', label: 'fresh-session-revision-match', args: { since: r1, includeLayout: false } },
+          { tool: 'qea_read_changes', label: 'fresh-session-revision-match', args: { since: r1 } },
         ]);
         checks.check('fresh session with current revision short-circuits without baseline', turnRevisionMatch.calls[0].payload && turnRevisionMatch.calls[0].payload.unchanged === true && turnRevisionMatch.calls[0].payload.baselineSource === 'revision-match', JSON.stringify(turnRevisionMatch.calls[0].payload && { unchanged: turnRevisionMatch.calls[0].payload.unchanged, source: turnRevisionMatch.calls[0].payload.baselineSource }));
         const turnRecovery = await (quick ? runInProcessTurn : runProcessTurn)(fx.dir, sessionD, [
-          { tool: 'qea_read_changes', label: 'stale-delta', args: { since: 'missing-baseline', includeLayout: false } },
+          { tool: 'qea_read_changes', label: 'stale-delta', args: { since: 'missing-baseline' } },
           { tool: 'qea_read_model', label: 'recovery-digest', args: { kind: 'package', detail: 'digest', budgetTokens: 2000 } },
         ]);
         const recoveryDigest = turnRecovery.calls[1].payload;
@@ -923,7 +883,7 @@ async function runDraftPerfEval(options = {}) {
         const r2 = recoveryDigest.draftRevision;
         humanUpdateDescription(fx.file, element.guid, 'after recovery');
         const turnAfterRecovery = await runProcessTurn(fx.dir, sessionD, [
-          { tool: 'qea_read_changes', label: 'post-recovery-delta', args: { since: r2, includeLayout: false } },
+          { tool: 'qea_read_changes', label: 'post-recovery-delta', args: { since: r2 } },
         ]);
         checks.check('recovery persists baseline for the next task turn', turnAfterRecovery.calls[0].payload && turnAfterRecovery.calls[0].payload.baselineKnown === true && turnAfterRecovery.calls[0].payload.baselineSource === 'session-sidecar' && findChange(turnAfterRecovery.calls[0].payload.changes, 'updated', 'element', element.guid), JSON.stringify(turnAfterRecovery.calls[0].payload && turnAfterRecovery.calls[0].payload.baselineSource));
         const sidecar = sidecarStats(fx);
@@ -973,17 +933,17 @@ async function runDraftPerfEval(options = {}) {
       const element = turn1 && turn1.calls[0].payload && turn1.calls[0].payload.element;
       checks.check('element read returns exact real draft description', Boolean(element && row && element.description === (row.Note || '')), JSON.stringify(element && { descriptionChars: String(element.description || '').length }));
       const turn2 = await (quick ? runInProcessTurn : runProcessTurn)(fx.dir, sessionId, [
-        { tool: 'qea_read_layout', label: 'layout-health', args: { diagramGuid: fx.diagram.guid, healthOnly: true } },
+        { tool: 'qea_read_model', label: 'diagram-semantic', args: { kind: 'diagram', guid: fx.diagram.guid } },
       ]);
-      const health = turn2.calls[0].payload;
-      checks.check('layout health available on the real draft', Boolean(health && health.layoutHealth), JSON.stringify(health && health.layoutHealth));
+      const diagramRead = turn2.calls[0].payload;
+      checks.check('diagram semantic read available on the real draft', Boolean(diagramRead && diagramRead.diagram && diagramRead.diagram.elements.length === fx.diagramCounts.elements && diagramRead.diagram.relationships.length === fx.diagramCounts.relationships), JSON.stringify({ elements: diagramRead && diagramRead.diagram && diagramRead.diagram.elements.length, expected: fx.diagramCounts.elements }));
       const turns = [turn0, turn1, turn2].filter(Boolean);
       pushScenario({
         id: `locate_and_read_real:${fx.tag}`, fixture: fx.tag,
-        title: 'Real draft: human asks about an element -> find -> read element -> layout health (fresh processes)',
+        title: 'Real draft: human asks about an element -> find -> read element -> diagram semantic read (fresh processes)',
         turns: turns.map((turn, index) => ({ label: `turn${index}`, ...compactTurn(turn) })),
         totals: { tokens: sum(turns.map((turn) => sum(turn.calls.map((call) => call.tokens)))), wallMs: round1(sum(turns.map((turn) => turn.wallMs))), calls: sum(turns.map((turn) => turn.calls.length)), processTurns: turns.length },
-        comparisons: { findTokens: turn0.calls[0].tokens, elementTokens: turn1 ? turn1.calls[0].tokens : null, layoutHealthTokens: turn2.calls[0].tokens },
+        comparisons: { findTokens: turn0.calls[0].tokens, elementTokens: turn1 ? turn1.calls[0].tokens : null, diagramSemanticTokens: turn2.calls[0].tokens },
         checks: checks.items,
       });
     };
@@ -1008,7 +968,7 @@ async function runDraftPerfEval(options = {}) {
         ]);
         const relationship = turn1b.calls[0].payload.results[0].relationship;
         const turn2 = await (quick ? runInProcessTurn : runProcessTurn)(fx.dir, sessionId, [
-          { tool: 'qea_read_changes', label: 'fresh-delta', args: { since: r0, includeLayout: false } },
+          { tool: 'qea_read_changes', label: 'fresh-delta', args: { since: r0 } },
         ]);
         const delta = turn2.calls[0].payload;
         const addedElement = findChange(delta && delta.changes, 'added', 'element', element.ea_guid);
@@ -1023,7 +983,7 @@ async function runDraftPerfEval(options = {}) {
         const deltaSourceOk = delta && delta.baselineKnown === true && (quick ? (deltaSource === 'memory' || deltaSource === 'session-sidecar') : deltaSource === 'session-sidecar');
         checks.check('large-draft delta uses a valid task-session baseline', deltaSourceOk, JSON.stringify(deltaSource));
         const noopTurn = await (quick ? runInProcessTurn : runProcessTurn)(fx.dir, sessionId, [
-          { tool: 'qea_read_changes', label: 'noop-delta', args: { since: delta.draftRevision, includeLayout: false } },
+          { tool: 'qea_read_changes', label: 'noop-delta', args: { since: delta.draftRevision } },
         ]);
         checks.check('large-draft no-op read short-circuits unchanged', noopTurn.calls[0].payload && noopTurn.calls[0].payload.unchanged === true, JSON.stringify(noopTurn.calls[0].payload && noopTurn.calls[0].payload.unchanged));
         const semanticView = await (quick ? runInProcessTurn : runProcessTurn)(fx.dir, sessionId, [
@@ -1100,23 +1060,22 @@ async function runDraftPerfEval(options = {}) {
       const hubElement = turn2 && turn2.calls[0].payload && turn2.calls[0].payload.element;
       checks.check('top hub element read returns full description', hubElement && String(hubElement.description || '').length > 10, JSON.stringify(hubElement && String(hubElement.description || '').length));
       const turn3 = await (quick ? runInProcessTurn : runProcessTurn)(fx.dir, sessionId, [
-        { tool: 'qea_read_layout', label: 'layout-health', args: { diagramGuid: fx.diagram.guid, healthOnly: true } },
+        { tool: 'qea_read_model', label: 'diagram-semantic', args: { kind: 'diagram', guid: fx.diagram.guid } },
       ]);
-      const health = turn3.calls[0].payload;
-      checks.check('layout health check stays available on large draft', health && health.layoutHealth, JSON.stringify(health && health.layoutHealth));
+      const diagramRead = turn3.calls[0].payload;
+      checks.check('diagram semantic read check stays available on large draft', Boolean(diagramRead && diagramRead.diagram && diagramRead.diagram.elements.length > 0), JSON.stringify({ elements: diagramRead && diagramRead.diagram && diagramRead.diagram.elements.length }));
       const turns = [turn0, turn1, turn2, turn3].filter(Boolean);
       const totalTokens = sum(turns.map((turn) => sum(turn.calls.map((call) => call.tokens))));
       const spectrum = spectrumByTag[fx.tag] || {};
       pushScenario({
         id: `large_draft_analysis:${fx.tag}`, fixture: fx.tag,
-        title: `Human asks for an overview of a large draft: digest -> locate -> read -> layout health`,
+        title: `Human asks for an overview of a large draft: digest -> locate -> read -> diagram semantic`,
         turns: turns.map((turn, index) => ({ label: `turn${index}`, ...compactTurn(turn) })),
         totals: { tokens: totalTokens, wallMs: round1(sum(turns.map((turn) => turn.wallMs))), calls: sum(turns.map((turn) => turn.calls.length)), processTurns: turns.length },
         comparisons: {
           digestTokens: turn0.calls[0].tokens,
           fullIndexTokens: spectrum.indexTokens || null,
           fullPackageTokens: spectrum.fullPackageTokens || null,
-          fullLayoutTokens: spectrum.layoutFullTokens || null,
           digestVsFullIndexSavingPct: spectrum.indexTokens ? round1((1 - turn0.calls[0].tokens / spectrum.indexTokens) * 100) : null,
         },
         checks: checks.items,

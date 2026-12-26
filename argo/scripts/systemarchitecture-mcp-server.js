@@ -437,12 +437,12 @@ const TOOLS = [
   },
   {
     name: 'qea_read_model',
-    description: 'When the human discusses, or asks you to inspect, review, or analyze, a design draft, sketch, or work-in-progress model in the workspace EA model (the saved .qea working model - e.g. human-drawn or unanchored content, or a co-edited draft not yet in the canonical architecture graph), call this tool to read its SEMANTICS. Resolve a package, element, relationship, or diagram by its EA GUID (or element/diagram name locator with context:true). Element/relationship reads return full semantics (description, status, attributes, taggedValues, endpoints). Package reads return a COMPACT INDEX by default (packages, element identity, relationship endpoints, diagram summaries - no embedded diagram contents; pass detail:"full" only when the whole package is truly needed). For a large draft first scan, use kind:"package" + detail:"digest" with budgetTokens (optional; default 2000 tokens, ~4 chars/token, minimum 200) to get a bounded orientation payload (working-model skeleton counts, diagnostics, top hubs/types, and per-diagram cards within budget; exhausted/omitted flags tell what is not included); guid is optional for digest and scopes to a package subtree when provided. Diagram reads return semantic membership + relationships only (NO geometry/routes/layoutHealth - read those with qea_read_layout). Locate names first with qea_find. For iterative human-agent review keep the last draftRevision as a session-only cursor: call qea_read_changes(since=cursor) first; when baselineKnown:false do not ask the human, run the budgeted digest first scan and adopt its draftRevision. Pass sessionId (or set ARGO_QEA_SESSION_ID) on the call that produces the cursor when the baseline must survive a process restart within one logical session (session-scoped sidecar, cleared by qea_read_changes endSession or TTL/evict). Set context:true for an element or diagram to reuse the standard architecture context traversal/resolution on the live .qea draft snapshot (locate by guid/id/alias/name; descendantDepth/includeSubviews/includeChildViews; bounded subgraph/view-context shape). Each object reports whether it is a canonical projection (read-only here) or QEA working-model content. Every response carries draftRevision. For canonical architecture questions use getSystemArchitecture / getIntentElementContext / queryNeo4jGraph instead. The caller never supplies SQL.',
+    description: 'When the human discusses, or asks you to inspect, review, or analyze, a design draft, sketch, or work-in-progress model in the workspace EA model (the saved .qea working model - e.g. human-drawn or unanchored content, or a co-edited draft not yet in the canonical architecture graph), call this tool to read its SEMANTICS. Resolve a package, element, relationship, or diagram by its EA GUID (or element/diagram name locator with context:true). Element/relationship reads return full semantics (description, status, attributes, taggedValues, endpoints). Package reads return a COMPACT INDEX by default (packages, element identity, relationship endpoints, diagram summaries - no embedded diagram contents; pass detail:"full" only when the whole package is truly needed). For a large draft first scan, use kind:"package" + detail:"digest" with budgetTokens (optional; default 2000 tokens, ~4 chars/token, minimum 200) to get a bounded orientation payload (working-model skeleton counts, diagnostics, top hubs/types, and per-diagram cards within budget; exhausted/omitted flags tell what is not included); guid is optional for digest and scopes to a package subtree when provided. Diagram reads return semantic membership + relationships only. Locate names first with qea_find. For iterative human-agent review keep the last draftRevision as a session-only cursor: call qea_read_changes(since=cursor) first; when baselineKnown:false do not ask the human, run the budgeted digest first scan and adopt its draftRevision. Pass sessionId (or set ARGO_QEA_SESSION_ID) on the call that produces the cursor when the baseline must survive a process restart within one logical session (session-scoped sidecar, cleared by qea_read_changes endSession or TTL/evict). Set context:true for an element or diagram to reuse the standard architecture context traversal/resolution on the live .qea draft snapshot (locate by guid/id/alias/name; descendantDepth/includeSubviews/includeChildViews; bounded subgraph/view-context shape). Each object reports whether it is a canonical projection (read-only here) or QEA working-model content. Every response carries draftRevision. For canonical architecture questions use getSystemArchitecture / getIntentElementContext / queryNeo4jGraph instead. The caller never supplies SQL.',
     inputSchema: {
       type: 'object', required: ['kind'],
       properties: {
         kind: { type: 'string', enum: ['package','element','relationship','diagram'] },
-        detail: { type: 'string', enum: ['index','full','digest'], description: 'Optional detail level: package/diagram default index (compact semantic/index view); full returns the complete legacy shape including geometry/routes where applicable; package + digest returns a budgeted first-scan orientation (skeleton + diagram cards) bounded by budgetTokens.' },
+        detail: { type: 'string', enum: ['index','full','digest'], description: 'Optional detail level: package/diagram default index (compact semantic/index view); full returns the complete semantic shape; package + digest returns a budgeted first-scan orientation (skeleton + diagram cards) bounded by budgetTokens.' },
         budgetTokens: { type: 'integer', description: 'For kind:"package" + detail:"digest" only: output budget in approximate tokens (4 chars/token), default 2000, minimum 200. The response is bounded and reports budget.exhausted plus included/omitted counts.' },
         sessionId: { type: 'string', description: 'Optional session-scoped baseline key for one logical session across tool calls/processes (fallback env ARGO_QEA_SESSION_ID). Pass the same value on the call that produces the cursor and on qea_read_changes; with it the baseline snapshot is persisted to the execution-environment sidecar (.argo/temp/qea-session-cache under the workspace, keyed by a hash of sessionId, TTL/evict pruned) so the next process can compute an exact delta. Omit for process-memory-only behavior.' },
         guid: { type: 'string', description: 'EA GUID of a package, element, relationship, or diagram (object read; also an element/view locator in context mode).' },
@@ -465,30 +465,23 @@ const TOOLS = [
         includeChildViews: { type: 'boolean', description: 'Diagram context: include child views declared by member elements through subdiagram_views.' },
         includeAttributes: { type: 'boolean', description: 'Include attributes in context reads (default false, same as canonical readers).' },
         includeTestcases: { type: 'boolean', description: 'Include testcases in context reads (default false).' },
-        includeEaGeometry: { type: 'boolean', description: 'Diagram context: optional EA geometry (same as canonical view context).' },
         maxBytes: { type: 'number', description: 'Optional context output budget in UTF-8 bytes (same semantics as canonical readers).' },
       }, additionalProperties: false,
     },
   },
   {
     name: 'qea_apply_mutations',
-    description: 'When the human asks you to record, revise, or clean up a design draft or working model in the workspace EA model (elements, relationships, or diagrams/views in the saved .qea model) - e.g. while discussing or reviewing a design draft - call this tool; prefer dryRun:true to preview first. Supports add/update/remove for elements and relationships plus add/update/remove for diagrams (EA views). Locator fields: updateElement/updateRelationship/removeElement/removeRelationship target the element/relationship via guid; updateDiagram/removeDiagram target the diagram via guid or diagramGuid (aliases); addExistingElementToDiagram/addExistingRelationshipToDiagram/removeExistingElementFromDiagram/removeExistingRelationshipFromDiagram/setDiagramLayout/layoutDiagram require diagramGuid for the diagram plus guid for the element/relationship where applicable. Use addExistingElementToDiagram / addExistingRelationshipToDiagram to place existing model objects (including canonical-projection objects) onto a diagram without copying them; removeExistingElementFromDiagram / removeExistingRelationshipFromDiagram detach that diagram membership only (the model objects remain; removal requires acknowledgeLoss). Element deletion refuses while relationships remain. Every removal requires acknowledgeLoss and returns a semantic snapshot. Layout: updateDiagram patches metadata only; geometry is set explicitly with setDiagramLayout (element boxes and connector route points/path/geometry) and arranged automatically with layoutDiagram (mode relayout recomputes a deterministic layered layout from relationship direction; mode placeMissing only places members without geometry; relayout clears stale connector bend paths). Added elements/relationships without geometry are auto-placed into a free deterministic slot instead of stacking at the origin. Layout goal: human-readable diagrams - keep each view scoped, decompose with composition/aggregation hierarchy and multiple layered views rather than cramming elements; check layoutHealth in the response/read. Canonical-projection objects and diagrams are read-only and must be changed through ARGO canonical graph mutations. Writes are transactional; dryRun previews then rolls back. The caller never supplies SQL.',
+    description: 'When the human asks you to record, revise, or clean up a design draft or working model in the workspace EA model (elements, relationships, or diagrams/views in the saved .qea model) - e.g. while discussing or reviewing a design draft - call this tool; prefer dryRun:true to preview first. Supports add/update/remove for elements and relationships plus add/update/remove for diagrams (EA views). Locator fields: updateElement/updateRelationship/removeElement/removeRelationship target the element/relationship via guid; updateDiagram/removeDiagram target the diagram via guid or diagramGuid (aliases); addExistingElementToDiagram/addExistingRelationshipToDiagram/removeExistingElementFromDiagram/removeExistingRelationshipFromDiagram require diagramGuid for the diagram plus guid for the element/relationship where applicable. Use addExistingElementToDiagram / addExistingRelationshipToDiagram to place existing model objects (including canonical-projection objects) onto a diagram without copying them; removeExistingElementFromDiagram / removeExistingRelationshipFromDiagram detach that diagram membership only (the model objects remain; removal requires acknowledgeLoss). Element deletion refuses while relationships remain. Every removal requires acknowledgeLoss and returns a semantic snapshot. Draft writes are semantic only; diagram membership (which elements/relationships are on a diagram) is semantic. Canonical-projection objects and diagrams are read-only and must be changed through ARGO canonical graph mutations. Writes are transactional; dryRun previews then rolls back. The caller never supplies SQL.',
     inputSchema: {
       type: 'object', required: ['mutations'],
       properties: {
         dryRun: { type: 'boolean', description: 'Run the semantic mutations in a transaction and roll them back; default false.' },
         sessionId: { type: 'string', description: 'Optional session-scoped baseline key for one logical session across tool calls/processes (fallback env ARGO_QEA_SESSION_ID); persists the resulting snapshot baseline in the execution-environment sidecar for cross-process delta continuity.' },
         mutations: { type: 'array', minItems: 1, items: { type: 'object', required: ['type'], properties: {
-          type: { type: 'string', enum: ['addElement','updateElement','removeElement','addRelationship','updateRelationship','removeRelationship','addDiagram','updateDiagram','removeDiagram','addExistingElementToDiagram','removeExistingElementFromDiagram','addExistingRelationshipToDiagram','removeExistingRelationshipFromDiagram','setDiagramLayout','layoutDiagram'] },
+          type: { type: 'string', enum: ['addElement','updateElement','removeElement','addRelationship','updateRelationship','removeRelationship','addDiagram','updateDiagram','removeDiagram','addExistingElementToDiagram','removeExistingElementFromDiagram','addExistingRelationshipToDiagram','removeExistingRelationshipFromDiagram'] },
           packageGuid: { type: 'string' }, guid: { type: 'string' }, patch: { type: 'object' }, diagramGuid: { type: 'string' },
           acknowledgeLoss: { type:'boolean', description:'Confirm after reviewing an intentional shortening of existing names or descriptions.' },
-          lossJustification: { type:'string', description:'Required when an intentional shortening removes most of a long value.' },
-          geometry: { type: 'object', properties:{left:{type:'number'},top:{type:'number'},right:{type:'number'},bottom:{type:'number'}}, additionalProperties:false },
-          mode: { type: 'string', enum: ['relayout','placeMissing'], description: 'layoutDiagram mode: relayout (default) recomputes every member box; placeMissing only places members without geometry.' },
-          layout: { type: 'object', description: 'setDiagramLayout payload: explicit element boxes and connector routes.', properties: {
-            elements: { type: 'array', items: { type: 'object', required: ['guid','geometry'], properties: { guid:{type:'string'}, geometry:{type:'object',properties:{left:{type:'number'},top:{type:'number'},right:{type:'number'},bottom:{type:'number'}},additionalProperties:false} }, additionalProperties:false } },
-            relationships: { type: 'array', items: { type: 'object', required: ['guid'], properties: { guid:{type:'string'}, path:{type:'string'}, points:{type:'array',items:{type:'object',properties:{x:{type:'number'},y:{type:'number'}},additionalProperties:false}}, geometry:{type:'string'} }, additionalProperties:false } },
-          }, additionalProperties:false },
+          lossJustification: { type: 'string', description:'Required when an intentional shortening removes most of a long value.' },
           element: { type: 'object', properties: { name:{type:'string'},type:{type:'string'},description:{type:'string'},status:{type:'string'},alias:{type:'string'} }, additionalProperties:false },
           relationship: { type: 'object', properties: { name:{type:'string'},type:{type:'string'},description:{type:'string'},sourceGuid:{type:'string'},targetGuid:{type:'string'} }, additionalProperties:false },
           diagram: { type: 'object', properties: { name:{type:'string'},type:{type:'string'},description:{type:'string'} }, additionalProperties:false },
@@ -497,41 +490,8 @@ const TOOLS = [
     },
   },
   {
-    name: 'qea_read_layout',
-    description: 'Read-only LAYOUT/GEOMETRY of a workspace .qea draft diagram: element boxes (left/top/right/bottom), relationship routes (path/points/edge, raw EA geometry only with raw:true), canonical-projection readOnly flag, and layoutHealth (overlaps, missing geometry, view-size warnings). Use this whenever the human moves an element/relationship or asks about layout/readability; use qea_read_model for semantic content. Locate the diagram by diagramGuid/guid or exact name (use qea_find to find diagrams). healthOnly:true returns only layoutHealth (tiny). Every response carries draftRevision.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        diagramGuid: { type: 'string', description: 'EA GUID of the diagram.' },
-        guid: { type: 'string', description: 'Alias for diagramGuid.' },
-        name: { type: 'string', description: 'Exact diagram name (when GUID is unknown).' },
-        view_name: { type: 'string', description: 'Alias for name.' },
-        healthOnly: { type: 'boolean', description: 'When true return only diagram identity + layoutHealth (no element boxes or routes).' },
-        raw: { type: 'boolean', description: 'When true include the raw EA layout geometry string on each relationship route.' },
-        sessionId: { type: 'string', description: 'Optional session-scoped baseline key for one logical session across tool calls/processes (fallback env ARGO_QEA_SESSION_ID); persists the snapshot baseline in the execution-environment sidecar.' },
-      }, additionalProperties: false,
-    },
-  },
-  {
-    name: 'qea_apply_layout',
-    description: 'Write LAYOUT for a workspace .qea draft diagram without touching semantics: either layoutDiagram (mode: relayout recomputes a deterministic layered layout from relationship direction; placeMissing only places members without geometry; relayout clears stale connector bend paths) or setDiagramLayout (explicit element boxes and connector routes via layout.elements / layout.relationships). Returns a lean ack (diagram, operation, moved/elements/relationships) plus resulting layoutHealth. dryRun previews and rolls back. Canonical-projection diagrams are read-only. Use qea_apply_mutations for semantic changes. The caller never supplies SQL.',
-    inputSchema: {
-      type: 'object', required: ['diagramGuid'],
-      properties: {
-        diagramGuid: { type: 'string', description: 'EA GUID of the draft diagram to adjust.' },
-        dryRun: { type: 'boolean', description: 'When true validates and returns the result without writing. Default: false.' },
-        sessionId: { type: 'string', description: 'Optional session-scoped baseline key for one logical session across tool calls/processes (fallback env ARGO_QEA_SESSION_ID); persists the resulting snapshot baseline in the execution-environment sidecar.' },
-        mode: { type: 'string', enum: ['relayout','placeMissing'], description: 'Run layoutDiagram with this mode (relayout default layout; placeMissing only places members without geometry).' },
-        layout: { type: 'object', description: 'setDiagramLayout payload: explicit element boxes and connector routes (mutually exclusive with mode).', properties: {
-          elements: { type: 'array', items: { type: 'object', required: ['guid','geometry'], properties: { guid:{type:'string'}, geometry:{type:'object',properties:{left:{type:'number'},top:{type:'number'},right:{type:'number'},bottom:{type:'number'}},additionalProperties:false} }, additionalProperties:false } },
-          relationships: { type: 'array', items: { type: 'object', required: ['guid'], properties: { guid:{type:'string'}, path:{type:'string'}, points:{type:'array',items:{type:'object',properties:{x:{type:'number'},y:{type:'number'}},additionalProperties:false}}, geometry:{type:'string'} }, additionalProperties:false } },
-        }, additionalProperties:false },
-      }, additionalProperties: false,
-    },
-  },
-  {
     name: 'qea_find',
-    description: 'Fast locator over the workspace .qea draft: case-insensitive substring match on name/alias (or exact EA GUID) across elements, relationships, diagrams, and packages. Returns minimal identity only (GUID/name/type, endpoints for relationships, provenance) so you can resolve what the human means in one call, then call qea_read_model (semantics), qea_read_layout (geometry), or qea_read_changes (what changed). Every response carries draftRevision.',
+    description: 'Fast locator over the workspace .qea draft: case-insensitive substring match on name/alias (or exact EA GUID) across elements, relationships, diagrams, and packages. Returns minimal identity only (GUID/name/type, endpoints for relationships, provenance) so you can resolve what the human means in one call, then call qea_read_model (semantics) or qea_read_changes (what changed). Every response carries draftRevision.',
     inputSchema: {
       type: 'object', required: ['query'],
       properties: {
@@ -544,12 +504,11 @@ const TOOLS = [
   },
   {
     name: 'qea_read_changes',
-    description: 'Incremental draft change feed: pass since=<draftRevision from an earlier QEA tool response> to receive only added/updated/removed working-model elements, relationships, diagrams, packages, element placements (moved boxes) and relationship routes changed since that revision, with minimal field-level differences (scalars as from/to; array fields such as diagram members/links as added/removed). The cursor is kept by the caller; the baseline snapshot is cached in memory for the current server process and, when sessionId (or ARGO_QEA_SESSION_ID) is supplied, persisted in the execution-environment sidecar (.argo/temp/qea-session-cache under the workspace, keyed by a hash of sessionId, TTL/evict pruned, session-isolated) so a new process in the same logical session can still compute an exact delta (baselineSource reports memory / session-sidecar / revision-match). If since equals the current draftRevision, unchanged:true is returned even without a cached baseline. Call with endSession:true + sessionId to clear that session cache immediately. If the baseline is unknown/evicted it returns baselineKnown:false with reset guidance instead of a full dump: do not ask the human, run qea_read_model(kind:"package", detail:"digest", budgetTokens:<n>) as the budgeted first scan and adopt its draftRevision as the new session cursor. Pass includeLayout:false for semantic review to exclude layout-element/layout-relationship entries (the response reports semanticUnchanged and layoutChangesOmitted; use includeLayout:true/default only when layout is the subject). Working-model only (canonical-projection objects are excluded from the delta).',
+    description: 'Incremental SEMANTIC draft change feed: pass since=<draftRevision from an earlier QEA tool response> to receive only added/updated/removed working-model packages, elements, relationships and diagrams changed since that revision, with minimal field-level differences (scalars as from/to; array fields such as diagram members/links as added/removed set deltas, never order). Non-semantic changes never alter draftRevision and never produce a change. The cursor is kept by the caller; the baseline snapshot is cached in memory for the current server process and, when sessionId (or ARGO_QEA_SESSION_ID) is supplied, persisted in the execution-environment sidecar (.argo/temp/qea-session-cache under the workspace, keyed by a hash of sessionId, TTL/evict pruned, session-isolated) so a new process in the same logical session can still compute an exact delta (baselineSource reports memory / session-sidecar / revision-match). If since equals the current draftRevision, unchanged:true is returned even without a cached baseline. Call with endSession:true + sessionId to clear that session cache immediately. If the baseline is unknown/evicted it returns baselineKnown:false with reset guidance instead of a full dump: do not ask the human, run qea_read_model(kind:"package", detail:"digest", budgetTokens:<n>) as the budgeted first scan and adopt its draftRevision as the new session cursor. Working-model only (canonical-projection objects are excluded from the delta).',
     inputSchema: {
       type: 'object',
       properties: {
         since: { type: 'string', description: 'draftRevision returned by a previous QEA tool call.' },
-        includeLayout: { type: 'boolean', description: 'Default true. When false, layout-element and layout-relationship changes are omitted (semantic review); layoutChangesOmitted reports how many were filtered.' },
         sessionId: { type: 'string', description: 'Optional session-scoped baseline key for one logical session across tool calls/processes (fallback env ARGO_QEA_SESSION_ID). Pass the same value on the calls that produce and consume the cursor to persist/load the baseline snapshot in the execution-environment sidecar; session ids are isolated.' },
         endSession: { type: 'boolean', description: 'With sessionId (or ARGO_QEA_SESSION_ID): immediately clear that session\'s cached baselines (memory + sidecar) and return sessionEnded:true.' },
       }, additionalProperties: false,
@@ -557,7 +516,7 @@ const TOOLS = [
   },
   {
     name: 'qea_semantic_search',
-    description: 'Read-only semantic + full-text (hybrid) search over the workspace .qea draft working model (human-drawn drafts and externally edited working-model content). Runs the query embedding through the SAME embedding provider/profile and query-instruction composer as the canonical semantic retrieval, queries the draft-only Neo4j semantic index (vector + full-text/BM25) per channel (elements/relationships/diagrams), fuses them with the canonical RRF weights/knobs (ARGO_SEMANTIC_HYBRID_VECTOR_WEIGHT / _LEXICAL_WEIGHT / _RRF_K; rerank stays behind canonical ARGO_SEMANTIC_RERANK), applies canonical-purpose threshold semantics (purpose general/memory loose, audit strict; same ARGO_SEMANTIC_*_THRESHOLD env names, overridable via thresholds), and expands semantic seeds structurally (1-2 relationship hops, composition/aggregation hierarchy, containing diagram members; parameterizable) into compact cards (ea_guid/name/type/kind/score/snippet/provenance + structural reason). Scope to a package subtree or one diagram. Layout geometry/routes are never part of the result (use qea_read_layout). Returns draftRevision, explicit freshness (fresh/stale/not-indexed/unknown), explicit coverage + truncated flags (never silent truncation), and degraded reasons when embedding or the draft index is unavailable (falls back to lexical over the .qea snapshot + structure). Use qea_read_model / qea_find / qea_read_changes for exact record reads, lookup, and change sync; use canonical getSystemArchitecture for the canonical graph.',
+    description: 'Read-only semantic + full-text (hybrid) search over the workspace .qea draft working model (human-drawn drafts and externally edited working-model content). Runs the query embedding through the SAME embedding provider/profile and query-instruction composer as the canonical semantic retrieval, queries the draft-only Neo4j semantic index (vector + full-text/BM25) per channel (elements/relationships/diagrams), fuses them with the canonical RRF weights/knobs (ARGO_SEMANTIC_HYBRID_VECTOR_WEIGHT / _LEXICAL_WEIGHT / _RRF_K; rerank stays behind canonical ARGO_SEMANTIC_RERANK), applies canonical-purpose threshold semantics (purpose general/memory loose, audit strict; same ARGO_SEMANTIC_*_THRESHOLD env names, overridable via thresholds), and expands semantic seeds structurally (1-2 relationship hops, composition/aggregation hierarchy, containing diagram members; parameterizable) into compact cards (ea_guid/name/type/kind/score/snippet/provenance + structural reason). Scope to a package subtree or one diagram. Returns draftRevision, explicit freshness (fresh/stale/not-indexed/unknown), explicit coverage + truncated flags (never silent truncation), and degraded reasons when embedding or the draft index is unavailable (falls back to lexical over the .qea snapshot + structure). Use qea_read_model / qea_find / qea_read_changes for exact record reads, lookup, and change sync; use canonical getSystemArchitecture for the canonical graph.',
     inputSchema: {
       type: 'object', required: ['intent'],
       properties: {
@@ -3554,8 +3513,6 @@ async function runMutationCall(args, write, dependencies, buildMutations, lossAc
 const QEA_TOOL_NAMES = new Set([
   'qea_read_model',
   'qea_apply_mutations',
-  'qea_read_layout',
-  'qea_apply_layout',
   'qea_find',
   'qea_read_changes',
   'qea_semantic_search',
@@ -3609,7 +3566,7 @@ async function callTool(name, args = {}, dependencies = undefined) {
             candidates: located.candidates || [],
           });
         }
-        let response = buildIntentElementContext(draftContext, { ...args, elementId: located.element.id });
+        let response = buildIntentElementContext(draftContext, { ...args, includeEaGeometry: false, elementId: located.element.id });
         if (args.descendantDepth !== undefined || args.includeSubviews === true) {
           response = draftTarget.expandDraftElementContext(snapshot, response, args);
           response = applyContextBudget(response, resolveContextMaxBytes(args));
@@ -3630,7 +3587,7 @@ async function callTool(name, args = {}, dependencies = undefined) {
           candidates: located.candidates || [],
         });
       }
-      const response = buildViewContext(draftContext, { ...args, view_id: located.view.view_id });
+      const response = buildViewContext(draftContext, { ...args, includeEaGeometry: false, view_id: located.view.view_id });
       return qeaToolResult({
         ...response,
         qea: path.basename(existing[0]),
@@ -3681,8 +3638,6 @@ async function callTool(name, args = {}, dependencies = undefined) {
     let response;
     if (name === 'qea_read_model') response = semanticQea.readModel(existing[0], readArgs, qeaOptions);
     else if (name === 'qea_apply_mutations') response = semanticQea.applyMutations(existing[0], args.mutations, { dryRun: args.dryRun, ...qeaOptions });
-    else if (name === 'qea_read_layout') response = semanticQea.readLayout(existing[0], args, qeaOptions);
-    else if (name === 'qea_apply_layout') response = semanticQea.applyLayout(existing[0], args, { dryRun: args.dryRun, ...qeaOptions });
     else if (name === 'qea_find') response = semanticQea.findModel(existing[0], args, qeaOptions);
     else if (name === 'qea_read_changes') response = semanticQea.readChanges(existing[0], args, qeaOptions);
     else if (name === 'qea_semantic_search') {

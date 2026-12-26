@@ -775,3 +775,41 @@ test('AT-qea-draft-retrieval-08: qea_semantic_search is a registered read-only M
     }
   });
 });
+
+test('AT-qea-draft-retrieval-09: pure layout edits keep draftRevision stable and semantic retrieval freshness fresh', async () => {
+  await withDraft(async ({ file }) => {
+    const seeded = seedDraft(file);
+    const neo4j = createFakeNeo4j();
+    const provider = createFakeEmbeddingProvider();
+    const { revision } = readDraftSnapshot(file);
+    await syncIndex({ file, neo4j, provider, revision });
+
+    // Pure layout edits directly in the .qea tables: move boxes, reroute connectors, reorder members.
+    const db = new DatabaseSync(file);
+    const diagramId = db.prepare('SELECT Diagram_ID FROM t_diagram WHERE ea_guid=?').get(seeded.diagram.ea_guid).Diagram_ID;
+    db.prepare('UPDATE t_diagramobjects SET RectLeft=?, RectTop=?, RectRight=?, RectBottom=?, Sequence=? WHERE Diagram_ID=? AND Object_ID=(SELECT Object_ID FROM t_object WHERE ea_guid=?)')
+      .run(640, 320, 800, 200, 9, diagramId, seeded.order.ea_guid);
+    db.prepare('UPDATE t_diagramlinks SET Path=?, Geometry=? WHERE DiagramID=? AND ConnectorID=(SELECT Connector_ID FROM t_connector WHERE ea_guid=?)')
+      .run('0:0;1:1;2:0;', 'EDGE=6;', diagramId, seeded.relationship.ea_guid);
+    db.close();
+
+    const current = readDraftSnapshot(file).revision;
+    assert.equal(current, revision, 'pure layout edits must not change draftRevision');
+    const changes = qea.readChanges(file, { since: revision });
+    assert.equal(changes.unchanged, true);
+    assert.equal(changes.draftRevision, revision);
+
+    const retrieval = createQeaDraftSemanticRetrieval(searchDeps({ neo4j, provider }));
+    const response = await retrieval.search({
+      qeaPath: file,
+      intent: 'customer orders',
+      purpose: 'general',
+      thresholds: { memory: 0.05 },
+    });
+    assert.equal(response.status, 'passed');
+    assert.equal(response.draftRevision, revision);
+    assert.equal(response.freshness.status, 'fresh', 'pure layout edits must not make the semantic index stale');
+    assert.equal(response.freshness.fresh, true);
+    assert.ok(provider.calls.length > 0);
+  });
+});
