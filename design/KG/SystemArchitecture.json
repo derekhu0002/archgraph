@@ -16430,6 +16430,11 @@
           "name": "commit",
           "value": "c6286d9",
           "description": "archgraph.qea（QEA draft 模型与当前 0.30.23 实现对齐）"
+        },
+        {
+          "name": "commit",
+          "value": "e227770",
+          "description": "design/KG/SystemArchitecture.json; archgraph.qea（ARG-22 任务记忆登记与 canonical 投影）"
         }
       ]
     }
