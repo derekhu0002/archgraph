@@ -16469,6 +16469,11 @@
         {
           "name": "issue",
           "value": "ARG-22"
+        },
+        {
+          "name": "commit",
+          "value": "33a37c7",
+          "description": "design/KG/SystemArchitecture.json; archgraph.qea（自进化指标契约与周检 Routine 决策记忆）"
         }
       ]
     }
