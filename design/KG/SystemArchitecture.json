@@ -4659,7 +4659,7 @@
       "name": "项目总管工作记忆摘要",
       "type": "Business Object",
       "parent": "project-overseer-001",
-      "description": "项目总管工作记忆摘要（会话 · 2026-12-25 · ARG-35 QEA draft 性能验证 + P0 差量优化落地）\n\n【会话目标与进展】人类伙伴通过 Paperclip 控制面下发 ARG-35：先读草稿，后派发 QEA draft 性能验证（token/时长 + Paperclip 每 run 新进程 / task 会话），并批准实施性价比最高的 P0。已交付确定性评测 harness（scripts/eval-qea-draft-perf.js + tests/qea-draft-perf-eval.test.js + acceptance guardian；commit 82a1a0f；AT-qea-draft-perf-01 挂 qea-draft-service-001）。P0 已实现（commit ce61860）：qea_read_changes 图 members/links 数组差异改为 added/removed（共同顺序变化才附 order），新增 S10 验收与 compact/重建召回门禁；full harness 86/86 门禁通过；定向回归 57 pass 0 fail；validateSystemArchitecture passed。\n\n【关键测量】**读模式**：digest 468/327/328 tok（real18/syn60/syn200，O(1)）；package index 2244/5960/19473；layout healthOnly 省 96–99%；locate 链路 real 408 tok。**写后/多轮增量（P0 前→后）**：syn40 写后 delta 1902→286 tok（-85%）；多轮 5-turn 增量 3192→756（-76%，比每轮 digest 1635 省 54%）；syn200 两项新增 8446→270（-96.8%）。**会话/进程**：task 级 sidecar 基线跨新进程精确 delta、会话隔离、revision-match、unknown→digest 恢复、endSession 清理均验证通过。**耗时**：每 QEA 调用固定 bundle 解析 ~20–45ms + EA MDG mapping ~23–55ms，QEA 操作本身 6–20ms。**固定开销**：QEA 6 工具 schema 5106 tok/turn；全部 22 工具 13189 tok/turn。**CJK 预算**：budgetTokens 按 4 chars/token 对中文低估（budget 400 实测 419）。\n\n【决策】P0 性价比最高（信息等价、仅呈现层 diff、不降召回；原则 overseer-retrieval-recall-first-001、framework-optimization-cross-scenario-001）；C schema 精简绝对量更大但动行为契约需先补工具选择评测；B 只省时延；D/E 边缘。\n\n【当前状态/待办】P0 已交付并登记（qea-draft-service-001 commit ce61860 + AT-qea-fast-06；T2 详情 overseer-qea-draft-perf-validation-001 含 p0Status 属性）。待人类选择下一项：B（同进程缓存 bundle+MDG）/ C（工具 schema 精简专项）/ 其他。旧 pending：canonical 删除对 QEA draft 引用保护仍待确认；原真实业务 QEA draft 验证计划 overseer-validation-qea-fast-001 仍 pending。报告产物 results/qea-draft-perf-report.{json,md}（本机 gitignored）。",
+      "description": "项目总管工作记忆摘要（会话 · 2026-12-26 · ARG-37 QEA draft 语义索引交付）\n\n【会话目标与进展】人类伙伴经 Paperclip 下发 ARG-37：为 QEA working-model 建立 Neo4j 草稿命名空间语义索引，逐记录内容哈希增量嵌入，复用 canonical 纯件且不改 canonical 检索。已交付 argo/scripts/graph-rag/qeaDraftSemanticIndex.js + tests/qea-draft-semantic-index.test.js（AT-qea-draft-semantic-01..08）+ acceptance guardian 注册（commit 1c38f69；T2 详情 overseer-qea-draft-semantic-index-001）。定向回归 12/12 pass；canonical 检索文件零改动（AT-08 守卫）；validateSystemArchitecture passed。\n\n【关键决策】存储用 Neo4j 草稿专属命名空间（ArgoQeaDraftSemanticRecord / argo_qea_draft_semantic_*，按 draftKey+channel 隔离，不写 canonical argo_production_semantic_*）；新鲜度按逐记录 sha256(embeddingText+'\\n'+profileKey)，仅新增/文本变化/profile 变更重嵌，布局/几何/成员/走线不重嵌；draftRevision 仅诊断/旁路；索引状态不写 .qea；只索引 working-model 跳过 canonical 投影；embedding 不可用时优雅降级。\n\n【当前状态/待办】ARG-37 已完成（done），ARG-38（draft 语义检索）自动解除阻塞可开始；旧 pending：canonical 删除对 QEA draft 引用保护（canonical-qea-draft）仍待确认；原真实业务 QEA draft 验证计划 overseer-validation-qea-fast-001 仍 pending。",
       "attributes": [
         {
           "name": "memoryTier",
@@ -4681,8 +4681,8 @@
         },
         {
           "name": "lastSummaryAt",
-          "value": "2026-12-25",
-          "description": "ARG-35: P0 compact diagram diff implemented (ce61860); harness 86/86; pending P1 choice"
+          "value": "2026-12-26",
+          "description": "ARG-37: QEA draft semantic index delivered (1c38f69); AT-qea-draft-semantic-01..08; ARG-38 unblocked"
         },
         {
           "name": "commit",
@@ -5060,13 +5060,13 @@
         },
         {
           "name": "nextAction",
-          "value": "await-human-choice-next-qea-draft-perf-optimization",
-          "description": "P0 done; choose B cache / C tool schema slim / other"
+          "value": "start-ARG-38-qea-draft-semantic-retrieval",
+          "description": "ARG-37 done; ARG-38 (draft semantic retrieval) unblocked"
         },
         {
           "name": "sessionHook",
-          "value": "p0-delivered-next-p1-pending",
-          "description": "T2 详情 overseer-qea-draft-perf-validation-001；原 canonical-qea-draft 删除保护仍待确认"
+          "value": "qea-draft-semantic-index-delivered-unblocks-ARG-38",
+          "description": "T2 详情 overseer-qea-draft-semantic-index-001"
         },
         {
           "name": "commit",
@@ -5082,6 +5082,11 @@
           "name": "commit",
           "value": "ce61860",
           "description": "argo/scripts/qea-semantic-mcp.js; argo/scripts/systemarchitecture-mcp-server.js; scripts/eval-qea-draft-perf.js; tests/qea-draft-fast-interface.test.js; tests/qea-draft-perf-eval.test.js"
+        },
+        {
+          "name": "commit",
+          "value": "1c38f69",
+          "description": "argo/scripts/graph-rag/qeaDraftSemanticIndex.js; tests/qea-draft-semantic-index.test.js; tests/acceptance-guardian.test.js（QEA draft 语义索引 + 验收）"
         }
       ],
       "testcases": [
@@ -15566,6 +15571,11 @@
           "name": "commit",
           "value": "ce61860",
           "description": "argo/scripts/qea-semantic-mcp.js; argo/scripts/systemarchitecture-mcp-server.js; scripts/eval-qea-draft-perf.js; tests/qea-draft-fast-interface.test.js; tests/qea-draft-perf-eval.test.js"
+        },
+        {
+          "name": "commit",
+          "value": "1c38f69",
+          "description": "argo/scripts/graph-rag/qeaDraftSemanticIndex.js; tests/qea-draft-semantic-index.test.js; tests/acceptance-guardian.test.js"
         }
       ],
       "testcases": [
@@ -15624,6 +15634,13 @@
           "description": "GIVEN a QEA working-model draft whose diagram membership or links change (agent write or human edit); WHEN qea_read_changes returns the delta since a known revision; THEN diagram members/links changes are reported as compact added/removed arrays (plus order only when the common sequence changes), never as full from/to arrays; added elements/relationships are still recalled exactly; and baseline members plus added minus removed reconstructs the exact current diagram membership.",
           "Input": "tests/qea-draft-fast-interface.test.js",
           "acceptanceCriteria": "tests/qea-draft-fast-interface.test.js"
+        },
+        {
+          "name": "AT-qea-draft-semantic-01",
+          "type": "Acceptance Test",
+          "description": "GIVEN a QEA working-model draft snapshot; WHEN the draft semantic index syncs; THEN only working-model element/relationship/view records are embedded into the draft-only Neo4j namespace, a repeat sync is idempotent with 0 embeddings, moving geometry/routes/membership causes 0 re-embeddings, an external EA edit re-embeds only the changed record, deletions clear vectors, a profile change re-embeds all, the draft namespace stays isolated from canonical, unavailable embedding degrades gracefully, and canonical retrieval files stay unmodified.",
+          "Input": "tests/qea-draft-semantic-index.test.js",
+          "acceptanceCriteria": "tests/qea-draft-semantic-index.test.js"
         }
       ]
     },
@@ -16061,6 +16078,35 @@
         {
           "name": "wslDeployVerification",
           "value": "2026-12-25 ARG-35: archgraph-argo@0.30.21 WSL 部署复测通过 — 仓库/全局npm/~/.argo 三处 sha256 一致(qea-semantic-mcp.js 055ee1e1…, systemarchitecture-mcp-server.js d5be68e7…)；新进程全量 harness 17 场景 86/86 门禁通过（write_then_analyze delta 286 tok, multi_turn 增量合计 756 tok, syn200 delta 270 tok, locate 408 tok, digest 468/327/328）；定向回归 27 pass 0 fail；部署运行时直测 real draft digest 469 tok / healthOnly 99 tok，workspace archgraph.qea 未改动；临时副本写入后新进程 delta 285 tok, baselineSource session-sidecar, diagram members/links 为紧凑 added/removed。报告 doc rev 66827457。"
+        }
+      ]
+    },
+    {
+      "id": "overseer-qea-draft-semantic-index-001",
+      "type": "Business Object",
+      "name": "任务总结：QEA draft 语义索引（Neo4j 草稿命名空间 + 逐记录内容哈希增量，ARG-37）",
+      "description": "任务记录（2026-12-26 · ARG-37 · 项目经理/项目总管）：QEA draft 语义索引（Neo4j 草稿命名空间 + 逐记录内容哈希增量）。\n\n【结果与证据】新增 argo/scripts/graph-rag/qeaDraftSemanticIndex.js：仅索引 .qea working-model（按 provenance 判定，跳过 canonical 投影对象）；嵌入文本原样复用 canonical buildSemanticRecordText（element/relationship/view 三通道）；内容哈希 sha256(embeddingText + '\\n' + profileKey)，仅 contentHash 变化才重嵌；持久化到 draft-only Neo4j 标签 ArgoQeaDraftSemanticRecord 与 argo_qea_draft_semantic_* 索引，按 draftKey+channel 隔离（含向量索引与全文索引），不写 canonical argo_production_semantic_*；提供 createQeaDraftSemanticIndex / syncQeaDraftSemanticIndex / deleteDraft 增量入口、stale/deleted 清理、profile 变更全量失效、embedding 不可用优雅降级；复用 qea-draft-target 归一化及 live embedding config/client/profile 纯件，canonical 检索模块零改动。验收 tests/qea-draft-semantic-index.test.js（AT-qea-draft-semantic-01..08，8/8 pass）+ tests/acceptance-guardian.test.js 注册；定向回归 12/12 pass；validateSystemArchitecture passed。\n\n【关键决策与被否】人类伙伴 2026-12-26 选定 Neo4j（非文件/独立向量库）；新鲜度不依赖 draft 级 revision 而用逐记录内容哈希（draftRevision 仅作变更流游标/快速旁路）；索引状态存 Neo4j 不污染 .qea；不修改 canonical 检索代码、只原样复用共享纯件；按 draftKey+channel 独立索引而非共享索引后过滤（避免掉召回）。\n\n【陷阱与修复】测试以临时 .qea 副本 + 假 embedding provider/Neo4j store 隔离确定性验证；全量 npm test 存在与本改动无关的环境性既有失败（PowerShell/PPTX/graph-memory 等，34 项），定向测试全绿。\n\n【本次 T2 目标】overseer-qea-draft-semantic-index-001",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "ACTIVE"
+        },
+        {
+          "name": "sessionDate",
+          "value": "2026-12-26"
+        },
+        {
+          "name": "issue",
+          "value": "ARG-37"
+        },
+        {
+          "name": "commit",
+          "value": "1c38f69",
+          "description": "argo/scripts/graph-rag/qeaDraftSemanticIndex.js; tests/qea-draft-semantic-index.test.js; tests/acceptance-guardian.test.js"
         }
       ]
     }
@@ -20356,7 +20402,8 @@
         "overseer-milestone-read-projection-001",
         "overseer-harness-view-relations-001",
         "overseer-rerank-native-qwen-transport-001",
-        "overseer-recall-before-acting-001"
+        "overseer-recall-before-acting-001",
+        "overseer-qea-draft-semantic-index-001"
       ],
       "included_relationships": []
     },
