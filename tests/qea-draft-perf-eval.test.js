@@ -30,9 +30,10 @@ test('AT-qea-draft-perf-01: harness measures token + duration dimensions on real
   const report = await quickReport();
   assert.equal(report.schemaVersion, 1);
   assert.ok(report.fixedOverhead.qeaToolSchemaTokens > 0);
-  assert.equal(report.fixedOverhead.qeaTools, 6);
-  assert.equal(Object.keys(report.fixedOverhead.qeaPerToolTokens).length, 6);
+  assert.equal(report.fixedOverhead.qeaTools, 7);
+  assert.equal(Object.keys(report.fixedOverhead.qeaPerToolTokens).length, 7);
   assert.ok(report.fixedOverhead.qeaPerToolTokens.qea_read_model > 300);
+  assert.ok(report.fixedOverhead.qeaPerToolTokens.qea_semantic_search > 0);
   assert.ok(report.fixedOverhead.qeaPerToolBreakdown.qea_read_model.descriptionTokens > 0);
   assert.ok(report.fixedOverhead.qeaPerToolBreakdown.qea_read_model.inputSchemaTokens > 0);
   assert.ok(Array.isArray(report.fixedOverhead.topToolsByTokens) && report.fixedOverhead.topToolsByTokens.length >= 5);
@@ -131,8 +132,8 @@ test('AT-qea-draft-perf-04: harness output is self-contained and isolated from t
   assert.match(markdown, /read_mode_spectrum:real-/);
 
   const overhead = toolSchemaOverhead();
-  assert.equal(overhead.qeaTools, 6);
-  assert.equal(overhead.allTools, 22);
+  assert.equal(overhead.qeaTools, 7);
+  assert.equal(overhead.allTools, 23);
 
   const fx = createRealFixture();
   try {

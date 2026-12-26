@@ -878,6 +878,9 @@ function snapshotForDb(db, file, options = {}) {
   persistSessionSnapshot(file, revision, snapshot, sessionKey);
   return { revision, snapshot };
 }
+function readDraftSnapshot(file, request = {}, options = {}) {
+  return withDb(file, db => snapshotForDb(db, file, options));
+}
 function diffArrayField(previous, next) {
   const before = Array.isArray(previous) ? previous : [];
   const after = Array.isArray(next) ? next : [];
@@ -1456,6 +1459,7 @@ module.exports={
   applyLayout:wrapQeaErrors(applyLayout),
   findModel:wrapQeaErrors(findModel),
   readChanges:wrapQeaErrors(readChanges),
+  readDraftSnapshot,
   canonicalType,
   classifyQeaError,
 };

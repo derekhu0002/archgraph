@@ -555,6 +555,33 @@ const TOOLS = [
       }, additionalProperties: false,
     },
   },
+  {
+    name: 'qea_semantic_search',
+    description: 'Read-only semantic + full-text (hybrid) search over the workspace .qea draft working model (human-drawn drafts and externally edited working-model content). Runs the query embedding through the SAME embedding provider/profile and query-instruction composer as the canonical semantic retrieval, queries the draft-only Neo4j semantic index (vector + full-text/BM25) per channel (elements/relationships/diagrams), fuses them with the canonical RRF weights/knobs (ARGO_SEMANTIC_HYBRID_VECTOR_WEIGHT / _LEXICAL_WEIGHT / _RRF_K; rerank stays behind canonical ARGO_SEMANTIC_RERANK), applies canonical-purpose threshold semantics (purpose general/memory loose, audit strict; same ARGO_SEMANTIC_*_THRESHOLD env names, overridable via thresholds), and expands semantic seeds structurally (1-2 relationship hops, composition/aggregation hierarchy, containing diagram members; parameterizable) into compact cards (ea_guid/name/type/kind/score/snippet/provenance + structural reason). Scope to a package subtree or one diagram. Layout geometry/routes are never part of the result (use qea_read_layout). Returns draftRevision, explicit freshness (fresh/stale/not-indexed/unknown), explicit coverage + truncated flags (never silent truncation), and degraded reasons when embedding or the draft index is unavailable (falls back to lexical over the .qea snapshot + structure). Use qea_read_model / qea_find / qea_read_changes for exact record reads, lookup, and change sync; use canonical getSystemArchitecture for the canonical graph.',
+    inputSchema: {
+      type: 'object', required: ['intent'],
+      properties: {
+        intent: { type: 'string', description: 'Natural-language retrieval intent/question over the .qea draft working model.' },
+        purpose: { type: 'string', enum: ['general','memory','audit'], description: 'Threshold profile: general/memory = loose (canonical default 0.55), audit = strict (canonical default 0.8).' },
+        scope: { type: 'object', description: 'Optional scope restriction object: {kind:"package"|"diagram", guid} or {packageGuid} / {diagramGuid}.', properties: { kind: { type: 'string', enum: ['package','diagram'] }, guid: { type: 'string' }, packageGuid: { type: 'string' }, diagramGuid: { type: 'string' } }, additionalProperties: false },
+        packageGuid: { type: 'string', description: 'Shorthand for scope={kind:"package", guid}. Restricts results to the package subtree.' },
+        diagramGuid: { type: 'string', description: 'Shorthand for scope={kind:"diagram", guid}. Restricts results to the diagram and its members/links.' },
+        topK: { type: 'integer', description: 'Max semantic seeds returned (default ARGO_SEMANTIC_TOP_K or 8).' },
+        maxCards: { type: 'integer', description: 'Max total cards including structural expansion (default 24).' },
+        maxBytes: { type: 'integer', description: 'Optional serialized cards byte budget; when exceeded cards are trimmed and coverage.truncated/truncationReasons report it.' },
+        hybrid: { type: 'boolean', description: 'Fuse vector + full-text with canonical RRF (default true). Pass false for vector-only when embedding and index are available.' },
+        rerank: { type: 'boolean', description: 'Pass false to disable rerank; canonical ARGO_SEMANTIC_RERANK=1 still gates whether rerank runs.' },
+        expandHops: { type: 'integer', description: 'Structural relationship hops from semantic seeds (0-2, default 1).' },
+        includeHierarchy: { type: 'boolean', description: 'Include composition/aggregation parent-child neighbors (default true).' },
+        includeDiagrams: { type: 'boolean', description: 'Include diagrams containing seed objects (default true).' },
+        includeDiagramMembers: { type: 'boolean', description: 'Include co-members of containing diagrams (default true).' },
+        structure: { type: 'boolean', description: 'Set false to disable all structural expansion.' },
+        thresholds: { type: 'object', description: 'Optional threshold overrides: a number or an object keyed by channel / memory|audit.' },
+        snippetLength: { type: 'integer', description: 'Max snippet characters per card (default 200).' },
+        sessionId: { type: 'string', description: 'Optional session-scoped key for snapshot sidecar caching (auto-populated by the host cost collector).' },
+      }, additionalProperties: false,
+    },
+  },
 ];
 
 // Every tool accepts an optional per-call `workspaceRoot` (absolute path,
@@ -3531,6 +3558,7 @@ const QEA_TOOL_NAMES = new Set([
   'qea_apply_layout',
   'qea_find',
   'qea_read_changes',
+  'qea_semantic_search',
 ]);
 
 async function callTool(name, args = {}, dependencies = undefined) {
@@ -3657,6 +3685,24 @@ async function callTool(name, args = {}, dependencies = undefined) {
     else if (name === 'qea_apply_layout') response = semanticQea.applyLayout(existing[0], args, { dryRun: args.dryRun, ...qeaOptions });
     else if (name === 'qea_find') response = semanticQea.findModel(existing[0], args, qeaOptions);
     else if (name === 'qea_read_changes') response = semanticQea.readChanges(existing[0], args, qeaOptions);
+    else if (name === 'qea_semantic_search') {
+      const draftRetrieval = require('./graph-rag/qeaDraftSemanticRetrieval.js');
+      const searchKeys = [
+        'intent', 'purpose', 'scope', 'packageGuid', 'diagramGuid', 'topK', 'maxCards',
+        'maxBytes', 'hybrid', 'rerank', 'expandHops', 'includeHierarchy', 'includeDiagrams',
+        'includeDiagramMembers', 'structure', 'thresholds', 'snippetLength', 'sessionId',
+      ];
+      const searchArgs = {};
+      for (const key of searchKeys) {
+        if (args[key] !== undefined) searchArgs[key] = args[key];
+      }
+      response = await draftRetrieval.searchQeaDraftSemantic({
+        ...searchArgs,
+        qeaPath: existing[0],
+        workspaceRoot: root,
+        typeMapping: eaTypeMapping,
+      });
+    }
     return qeaToolResult({ ...response, qea: path.basename(existing[0]), savedModelOnly: true });
   }
 

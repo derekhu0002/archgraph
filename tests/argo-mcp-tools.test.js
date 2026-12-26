@@ -80,6 +80,7 @@ test('AT argo-mcp-tools: kept validators and architecture tools are still advert
     'qea_apply_layout',
     'qea_find',
     'qea_read_changes',
+    'qea_semantic_search',
     'previewSystemArchitectureMutation',
     'applySystemArchitectureMutation',
     'addArchitectureElement',

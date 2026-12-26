@@ -36,7 +36,7 @@ const ALL_TOOLS = [
   'addArchitectureRelationship', 'updateArchitectureRelationship', 'removeArchitectureRelationship',
   'addArchitectureView', 'updateArchitectureView', 'removeArchitectureView',
   'getArchitectureViewContext', 'queryNeo4jGraph', 'memory_search', 'validateSystemArchitecture',
-  'qea_read_model', 'qea_apply_mutations', 'qea_read_layout', 'qea_apply_layout', 'qea_find', 'qea_read_changes',
+  'qea_read_model', 'qea_apply_mutations', 'qea_read_layout', 'qea_apply_layout', 'qea_find', 'qea_read_changes', 'qea_semantic_search',
 ];
 
 const ENV_SUPPORTED_KEYS = [
@@ -322,7 +322,10 @@ function assertSweep(results, cfg, toolsSeen) {
     if (qeaApplyLayout.written !== false) throw new Error('qea_apply_layout dryRun wrote');
     const qeaChanges = assertNotFailed(results.qeaReadChanges, 'qea_read_changes');
     if (typeof qeaChanges.baselineKnown !== 'boolean') throw new Error('qea_read_changes missing baselineKnown');
-    detail.QEA = { readModel: 'passed', find: qeaFind.total, layout: qeaLayout.layoutHealth.elementCount, applyLayout: 'dryRun', changes: qeaChanges.baselineKnown };
+    const qeaSearch = assertNotFailed(results.qeaSemanticSearch, 'qea_semantic_search');
+    if (!Array.isArray(qeaSearch.cards) || !qeaSearch.draftRevision) throw new Error('qea_semantic_search missing cards/draftRevision');
+    if (!qeaSearch.coverage || typeof qeaSearch.truncated !== 'boolean') throw new Error('qea_semantic_search missing coverage/truncated');
+    detail.QEA = { readModel: 'passed', find: qeaFind.total, layout: qeaLayout.layoutHealth.elementCount, applyLayout: 'dryRun', changes: qeaChanges.baselineKnown, semanticSearch: qeaSearch.cards.length };
   }
 
   assertNotFailed(results.validate, 'validateSystemArchitecture');
@@ -427,6 +430,7 @@ async function main() {
           { key: 'qeaReadModel', name: 'qea_read_model', arguments: { workspaceRoot: cfg.ws, kind: 'package', guid: packageGuid } },
           { key: 'qeaApplyMutations', name: 'qea_apply_mutations', arguments: { workspaceRoot: cfg.ws, dryRun: true, mutations: [{ type: 'addElement', packageGuid, element: { name: 'Docker QEA MCP verification', type: 'Service Node', description: 'Dry-run only.' } }] } },
           { key: 'qeaFind', name: 'qea_find', arguments: { workspaceRoot: cfg.ws, query: 'Team' } },
+          { key: 'qeaSemanticSearch', name: 'qea_semantic_search', arguments: { workspaceRoot: cfg.ws, intent: 'team', purpose: 'general', rerank: false, structure: false } },
           { key: 'qeaReadLayout', name: 'qea_read_layout', arguments: { workspaceRoot: cfg.ws, diagramGuid } },
           { key: 'qeaApplyLayout', name: 'qea_apply_layout', arguments: { workspaceRoot: cfg.ws, diagramGuid: draftDiagramGuid, dryRun: true, mode: 'relayout' } },
           { key: 'qeaReadChanges', name: 'qea_read_changes', arguments: { workspaceRoot: cfg.ws, since: 'docker-verification-seed' } },

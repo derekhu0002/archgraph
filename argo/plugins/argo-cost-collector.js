@@ -30,6 +30,7 @@ const QEA_TOOL_NAMES = new Set([
   'qea_apply_layout',
   'qea_find',
   'qea_read_changes',
+  'qea_semantic_search',
 ]);
 function isQeaToolName(tool) {
   const name = String(tool || '');

@@ -91,6 +91,7 @@ test('AT workspace-write-guard: classifies write tools (dry-run is not a write)'
   assert.equal(isWriteTool('qea_read_layout', {}), false);
   assert.equal(isWriteTool('qea_find', {}), false);
   assert.equal(isWriteTool('qea_read_changes', {}), false);
+  assert.equal(isWriteTool('qea_semantic_search', {}), false);
   assert.equal(isWriteTool('getSystemArchitecture', {}), false);
   assert.equal(isWriteTool('getIntentElementContext', {}), false);
   assert.equal(isWriteTool('getArchitectureViewContext', {}), false);
