@@ -16447,6 +16447,30 @@
           "description": "design/KG/SystemArchitecture.json; archgraph.qea（ARG-22 draft 澄清记忆登记与 canonical 投影）"
         }
       ]
+    },
+    {
+      "id": "overseer-self-evolution-metrics-routine-001",
+      "type": "Business Object",
+      "name": "决策：ArchGraph 自进化指标契约与周检 Routine（ARG-22）",
+      "description": "决策记录（2026-12-27 · ARG-22 · 项目经理·archgraph）：发起 ArchGraph 框架的自进化周检，确立 Metrics 契约与受控改进循环。\n\n【目标】可度量地持续优化、打磨、进化 Graph 框架，同时保证任何改动都『确实优化 + 历史用例全通过』。\n\n【Care 的 Metrics】A 结果指标：canonical 检索 recall@1/@5/MRR（eval-retrieval.js/eval-rerank.js；基线向量 94.6%/99.4%/0.967，混合 top1 ~96%，rerank 99.3–100%）；QEA draft recall@1/@3/MRR（eval-qea-draft-retrieval.js；基线 0.2/0.8/0.5）；memory-eval 31/31、时延 ~769ms、压缩率；navigation-eval 28/28、时延 ~1077ms；agent-cost-eval 的 evidenceRecall/Precision、轮次、图↔仓往返、token、时延。B 护栏：npm test 0 fail（基线 963/961/2 skip 仅缺 chromium）；Docker npm run acceptance 10/10 checks+23/23 tools（default+custom schema、语义不跳过）；validateSystemArchitecture pass；acceptance-guardian 覆盖率不降；写入治理不变量与通用性（framework↔plugin/ontology、default bundle 逐字节不变）。C 运行健康：QEA draft freshness/autoIndex/vector used/degraded、时延 p95、失败记录、token 预算。\n\n【Measure】逐项运行既有确定性 harness 与 results/*.json，对比上期基线（Metric Ledger）；缺环境标 not-measured，不猜测；Gap = 低于门线/低于上期/新增失败聚类。\n\n【受控规则】每期最多 1–2 个 Gap；根因假设→最小改动（优先 opt-in/flag）→目标指标改善 AND 护栏无回退 AND 全部历史测试通过才接受并 commit+register+记忆，否则回滚。红线：不以缩池/截断换速度、不改测试绕过、不耦合插件/本体。\n\n【落地】创建 Paperclip Routine『ArchGraph 自进化周检（指标打分 → Gap 分析 → 受控改进）』（id fcfb67ba-259a-4a00-b283-4707d2f76f28），trigger 每周一 09:00 Asia/Shanghai（cron 0 9 * * 1，nextRunAt 2026-12-28T01:00:00Z），coalesce_if_active / skip_missed；指标契约文档存于 ARG-22 的 self-evolution-metrics（rev 1）。\n\n【本次 T2 目标】本元素\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-self-evolution-metrics-routine-001",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "ACTIVE"
+        },
+        {
+          "name": "sessionDate",
+          "value": "2026-12-27"
+        },
+        {
+          "name": "issue",
+          "value": "ARG-22"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -20412,7 +20436,8 @@
         "overseer-analysis-element-subtables-001",
         "archgraph-argo-0-30-20-qea-draft-wsl",
         "overseer-argo-0-30-22-release-001",
-        "overseer-qea-draft-model-aligned-001"
+        "overseer-qea-draft-model-aligned-001",
+        "overseer-self-evolution-metrics-routine-001"
       ],
       "included_relationships": [
         "overseer-wiki-eval-rel-001",
