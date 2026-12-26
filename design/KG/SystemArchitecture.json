@@ -16237,6 +16237,42 @@
       "id": "overseer-argo-0-30-22-release-001",
       "name": "里程碑：发布 archgraph-argo@0.30.22（QEA draft 读写语义化忽略 layout）",
       "type": "Business Object"
+    },
+    {
+      "id": "overseer-verify-0-30-22-release-001",
+      "name": "验证记录：archgraph-argo@0.30.22 发布后全面验证（新功能 + 历史回归 + Docker e2e）",
+      "type": "Business Object",
+      "description": "验证记录（2026-12-27，项目总管/项目经理 · ARG-22）：对 archgraph-argo@0.30.22 做发布后全面验证（QEA draft 语义索引 ARG-37 commit 1c38f69、draft 语义/混合检索 qea_semantic_search ARG-38 commit 36f2661、draft 读写语义化忽略 layout ARG-39 commit be4ab68；release commit 8a217d0）。\n【部署与产物核验 PASS】registry 0.30.22/latest，shasum ef4940e44de7675761862f53bc77e918d210e2a8，118 files；全局 npm 包 0.30.22；~/.argo/scripts 80/80、plugins 2/2 与仓库 SHA256 一致；部署 MCP 工具面 wrapper 23 工具（systemarchitecture 21 + runArchitectureTests/validateSystemArchitecture），含 qea_semantic_search，已移除 qea_read_layout/qea_apply_layout，QEA 工具 schema 无 layout 字段/操作，canonical getArchitectureViewContext 仍保留 includeEaGeometry。异常：旧 argo-mcp-server 进程 PID 17375 启动于 12-21（早于 12-27 00:13 部署，可能持旧代码），新进程 PID 72230 启动于 00:24；~/.argo/scripts 存在 copy-overlay 遗留额外文件（argo-mode.js、cloud-*、online-init.js 等 8 个，需清理核查）。\n【Docker e2e 验收 PASS】npm run acceptance（Docker 隔离，真 Neo4j + 真 embedding）：10/10 checks passed，tools 23/23 exercised，覆盖 custom(Team Graph) 与 default(ArchiMate 3.2) 两套 schema、语义+非语义检索、19 接口写入/校验、default bundle 可替换、custom 无图 fail-closed、跨项目 5 读工具。环境说明：本地缺少预构建基础镜像 opencode-sandbox:1.18.29 且镜像源限流，遂以本地 node:24-bookworm-slim + opencode-ai@1.18.29 重建同名基础镜像后运行（未改仓库/宿主框架）；报告 results/schema-decoupling-all-report.json。注意 verify-all 对 qea_semantic_search 只做形状断言，本轮 custom 场景 semanticSearch=0 卡片仍通过，未能发现下方缺接线问题。\n【单元/回归测试】npm test：951 tests，914 pass，35 fail，2 skip。定向相关 10 套件 71/71 pass（qea-draft-semantic-index/retrieval/semantic-only/fast-interface/qea-semantic-mcp/qea-diagram-layout/perf-eval/acceptance-guardian/argo-mcp-tools/workspace-write-guard）。35 fail 归因：26 个 install-argo.ps1 测试硬编码 powershell.exe（Linux 仅有 pwsh）；5 个 coding-business-deck/pptx 测试硬编码 Windows python.exe 路径或依赖 GNU tar 读 ZIP；2 个图谱记忆 membership 精确断言因 0.30.20/0.30.22 记录新增而漂移；1 个 schema-attribute-contracts AT-06 因大小写敏感 /tmp + mkdtemp 混合大小写导致 bundle 缓存 fingerprint 失效；1 个较 ARG-39 基线新增的 coding-agent-architecture-model-01 因 qea-draft-service-001 描述增长使 getArchitectureViewContext 载荷 32553B>32000B 预算而降级（图内容增长，非 0.30.22 代码改动）。2 skip 为浏览器 chromium 缺失。结论：无 0.30.22 代码回归证据，但本机未达 AGENTS.md 的 0 fail/0 skip 标准。\n【新功能实测（隔离副本 + 真 Neo4j/真 embedding）】语义化读写全部 PASS：工具面无 layout 工具/字段；digest/读结果无 geometry/routes/layoutHealth；纯布局改 Rect*/Path/Sequence 不改 draftRevision、change feed revision-match unchanged；语义写逐字节保留既有 Rect*/Path，新成员落 (0,0,0,0)，重复加入为 no-op，成员 delta 为 added/removed 无序；setDiagramLayout 被拒且 revision 不变；canonical 投影对象写入被拒；endSession 清理成功。qea_semantic_search 索引前降级（DRAFT_SEMANTIC_INDEX_NOT_READY + DRAFT_SEMANTIC_LEXICAL_FALLBACK，freshness not-indexed，仍返回词法+结构卡片）；手工调用 syncQeaDraftSemanticIndex 后（37 working-model 嵌入、893 canonical 跳过）搜索转为 fresh 非降级、vector 通道 used/17 hits（threshold 0.3）、返回相关卡片；纯布局后增量 sync embedded 0；改 1 个元素 Note 后增量 sync embedded 1/unchanged 36。\n【发现与缺陷】① P1 缺生产接线：argo/scripts 内无任何代码调用 syncQeaDraftSemanticIndex/createQeaDraftSemanticIndex；真实工作区 qea_semantic_search 永远处于 not-indexed 降级词法回退，MCP/CLI 无处触发索引构建，向量语义检索在 0.30.22 实际不可达。② P1 freshness 判定缺陷：freshness 要求所有记录 indexedRevision 均等于当前 draftRevision，但增量 sync 只给重嵌记录写 indexedRevision；内容修改后 sync（1 重嵌/36 未变）搜索 freshness 永久报 stale（实测确认），应按草稿级索引 revision 标记或更新未变记录元数据/按未处理 contentHash 判定。③ 次要：canonical qea-draft-service-001 描述仍保留旧 layout 能力段落，与新语义化工具面矛盾且促发 32KB 预算失败；宿主持旧进程需重启。\n【关键决策】写操作仅在临时 archgraph.qea 副本 + 独立 draftKey 上进行，真实草稿未改；临时 draft 索引节点/向量/全文索引已清理；重建 Docker 基础镜像仅本地进行，不改仓库与宿主框架。\n【本次 T2 目标】overseer-verify-0-30-22-release-001（挂 overseer-validation-001）。\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-verify-0-30-22-release-001",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "ACTIVE"
+        },
+        {
+          "name": "kind",
+          "value": "validation-record"
+        },
+        {
+          "name": "sessionDate",
+          "value": "2026-12-27"
+        },
+        {
+          "name": "issue",
+          "value": "ARG-22"
+        },
+        {
+          "name": "release",
+          "value": "archgraph-argo@0.30.22"
+        },
+        {
+          "name": "verificationStatus",
+          "value": "passed-with-findings"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -21385,7 +21421,8 @@
       "description": "项目总管 T2 长期记忆分层子视图：QEA draft 快接口的正式验证活动（真实业务验证记录、反馈与后续待办）。id 不含 -ltm- 以避免与 T2 召回视图（按 /-ltm-/ 解析）冲突。",
       "included_elements": [
         "overseer-validation-qea-fast-001",
-        "overseer-qea-draft-perf-validation-001"
+        "overseer-qea-draft-perf-validation-001",
+        "overseer-verify-0-30-22-release-001"
       ],
       "included_relationships": []
     }
