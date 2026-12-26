@@ -54,6 +54,15 @@ matrix.
    the code loaded at start; restart opencode/VS Code/Cursor/OpenClaw/Doubao so
    they pick up the new deployment.
 
+## QEA live draft model (this repo)
+
+1. **Never revert a `.qea` file with git.** A `.qea` file is the live draft
+   working model and may contain uncommitted human edits made in EA; running
+   `git checkout` or `git restore` on it silently destroys that work. If a `.qea`
+   file truly needs recovery or rollback, first copy the current file into
+   `.argo/temp/qea-backups/` and get the human partner's explicit confirmation
+   before modifying it. Never clean or reset `.qea` as part of tidying the worktree.
+
 ## Framework generality (this repo IS the framework owner)
 
 0. **Generality = two decouplings, kept inviolate.** (a) **framework ↔ plugins**:
