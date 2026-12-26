@@ -16381,6 +16381,11 @@
           "name": "commit",
           "value": "a194b5f",
           "description": "design/KG/SystemArchitecture.json; archgraph.qea（验证记录与任务总结登记）"
+        },
+        {
+          "name": "commit",
+          "value": "e370614",
+          "description": "design/KG/SystemArchitecture.json; archgraph.qea（重启后新 MCP 进程 live 复验记录）"
         }
       ]
     }
