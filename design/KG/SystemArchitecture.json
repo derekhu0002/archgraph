@@ -16408,7 +16408,7 @@
       "id": "overseer-qea-draft-model-aligned-001",
       "type": "Business Object",
       "name": "任务总结：QEA draft 模型与当前实现对齐（ARG-22）",
-      "description": "任务记录（2026-12-27 · ARG-22 · 项目总管）：审视并更新 archgraph.qea draft 模型，使其与当前实现（archgraph-argo 0.30.23）一致。\n\n【结果与证据】commit c6286d9（archgraph.qea）。以语义 QEA MCP 更新 working-model：\n- 更新 6 个元素描述：QEA 草稿服务（5 个语义工具 qea_read_model/qea_find/qea_read_changes/qea_apply_mutations/qea_semantic_search，全链路忽略布局、自动增量索引与 freshness）、.qea 草稿模型（语义唯一事实源，布局由 EA 维护且 MCP 忽略）、可配置语义嵌入提供者（移除 'nnnnn' 噪声，补全草稿索引/检索嵌入用途）、ARGO MCP Interface（补全 QEA 草稿组工具清单）、语义混合检索与语义二阶段重排（说明 canonical 与 QEA 草稿检索共用融合配置/rerank 门控）。\n- 更新图「ArchGraph 应用架构（布局验证）」描述并新增 2 个元素：QEA 草稿语义检索（Draft Semantic Retrieval）、QEA 草稿语义索引（draft-only Neo4j，ArgoQeaDraftSemanticRecord/State）；新增 6 条关系：QEA 草稿服务→草稿语义检索（调用）、嵌入提供者→草稿语义检索（Serving）、草稿语义检索→草稿语义索引（自动增量同步/查询）、→.qea 草稿模型（快照构建索引/降级）、→语义混合检索（复用 RRF 配置）、→语义二阶段重排（复用 rerank 门控）。\n- 校验：draftRevision 003cdee1d940b4bb；working-model 20 非包元素/24 关系，图 19 元素/24 关系；DB integrity_check=ok；与备份对比既有 17 元素几何 0 diff、既有 18 连线走线 0 diff；新增 2 元素为 (0,0,0,0) 中性占位。\n\n【关键决策与被否】只更新 draft 模型语义字段，不动 canonical 图谱、布局几何与走线；新增语义节点直接加入图以保持可见（允许中性占位，不调布局）；未改动人类恢复的 EA tool / EA TOOL。发现 canonical argo-mcp-interface-001 描述仍只列 2 个 QEA 工具（待后续按需修正，本次未越权修改）。\n\n【陷阱与修复】QEA 草稿 description 改写触发无损门禁：对确有意的旧描述替换传 acknowledgeLoss+lossJustification；失败源自之前 nnnnn 噪声与过时工具列表。\n\n【本次 T2 目标】overseer-qea-draft-model-aligned-001\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-qea-draft-model-aligned-001",
+      "description": "任务记录（2026-12-27 · ARG-22 · 项目总管）：审视并更新 archgraph.qea draft 模型，使其与当前实现（archgraph-argo 0.30.23）一致。\n\n【结果与证据】commit c6286d9（archgraph.qea）。以语义 QEA MCP 更新 working-model：\n- 更新 6 个元素描述：QEA 草稿服务（5 个语义工具 qea_read_model/qea_find/qea_read_changes/qea_apply_mutations/qea_semantic_search，全链路忽略布局、自动增量索引与 freshness）、.qea 草稿模型（语义唯一事实源，布局由 EA 维护且 MCP 忽略）、可配置语义嵌入提供者（移除 'nnnnn' 噪声，补全草稿索引/检索嵌入用途）、ARGO MCP Interface（补全 QEA 草稿组工具清单）、语义混合检索与语义二阶段重排（说明 canonical 与 QEA 草稿检索共用融合配置/rerank 门控）。\n- 更新图「ArchGraph 应用架构（布局验证）」描述并新增 2 个元素：QEA 草稿语义检索（Draft Semantic Retrieval）、QEA 草稿语义索引（draft-only Neo4j，ArgoQeaDraftSemanticRecord/State）；新增 6 条关系：QEA 草稿服务→草稿语义检索（调用）、嵌入提供者→草稿语义检索（Serving）、草稿语义检索→草稿语义索引（自动增量同步/查询）、→.qea 草稿模型（快照构建索引/降级）、→语义混合检索（复用 RRF 配置）、→语义二阶段重排（复用 rerank 门控）。\n- 校验：draftRevision 003cdee1d940b4bb；working-model 20 非包元素/24 关系，图 19 元素/24 关系；DB integrity_check=ok；与备份对比既有 17 元素几何 0 diff、既有 18 连线走线 0 diff；新增 2 元素为 (0,0,0,0) 中性占位。\n\n【关键决策与被否】只更新 draft 模型语义字段，不动 canonical 图谱、布局几何与走线；新增语义节点直接加入图以保持可见（允许中性占位，不调布局）；未改动人类恢复的 EA tool / EA TOOL。发现 canonical argo-mcp-interface-001 描述仍只列 2 个 QEA 工具（待后续按需修正，本次未越权修改）。\n\n【陷阱与修复】QEA 草稿 description 改写触发无损门禁：对确有意的旧描述替换传 acknowledgeLoss+lossJustification；失败源自之前 nnnnn 噪声与过时工具列表。\n\n【后续澄清与更新（2026-12-27）】针对人类伙伴两问更新 draft 模型（commit cbc8a33）：①在 QEA 草稿语义检索描述中补全查询 embedding 步骤（buildDraftQueryEmbeddingInput→embeddingProvider.embed，复用 canonical 嵌入提供者/profile 与查询指令前缀），并同步关系「提供草稿索引/查询嵌入」描述（文档嵌入+查询嵌入）；②明确「语义混合检索（Hybrid Semantic Retrieval）」= 语义（向量）通道 + 词法/BM25 通道经 RRF 融合（非仅词法；向量权重默认 3、词法 1、k=60、hybridTopK=16），并更新「默认语义检索」及「默认语义检索→混合检索」「复用 RRF 融合配置」关系描述；草稿 hybrid 默认开、词法失败 fail-open。仅语义字段更新，布局几何/走线未动（图 19 元素/24 连线）。draftRevision 6898568a17aea6ca。\n\n【本次 T2 目标】overseer-qea-draft-model-aligned-001\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-qea-draft-model-aligned-001",
       "attributes": [
         {
           "name": "memoryTier",
@@ -16435,6 +16435,11 @@
           "name": "commit",
           "value": "e227770",
           "description": "design/KG/SystemArchitecture.json; archgraph.qea（ARG-22 任务记忆登记与 canonical 投影）"
+        },
+        {
+          "name": "commit",
+          "value": "cbc8a33",
+          "description": "archgraph.qea（draft 模型补全查询 embedding 与 hybrid 向量+词法通道澄清）"
         }
       ]
     }
