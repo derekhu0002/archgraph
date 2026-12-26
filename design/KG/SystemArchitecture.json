@@ -16271,6 +16271,11 @@
         {
           "name": "verificationStatus",
           "value": "passed-with-findings"
+        },
+        {
+          "name": "commit",
+          "value": "d8c789a",
+          "description": "design/KG/SystemArchitecture.json（新增验证记录 overseer-verify-0-30-22-release-001）"
         }
       ]
     }
