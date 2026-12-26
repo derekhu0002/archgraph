@@ -20,12 +20,14 @@ const {
 } = require('./rerankRetrieval.js');
 const {
   DRAFT_SEMANTIC_BASE_LABEL,
+  DRAFT_SEMANTIC_STATE_LABEL,
   DRAFT_CHANNELS,
   WORKING_MODEL_PROVENANCE,
   computeDraftKey,
   resolveDraftIndexTargets,
   buildDraftQueryEmbeddingInput,
   requireEmbeddingProfile,
+  createQeaDraftSemanticIndex,
 } = require('./qeaDraftSemanticIndex.js');
 
 const DEFAULT_MEMORY_THRESHOLD = 0.55;
@@ -332,6 +334,28 @@ function createQeaDraftSemanticSearchStore(dependencies = {}) {
     });
   }
 
+  async function readIndexState(draftKey) {
+    return withSession(driver, configuration, async session => {
+      const result = await executeRead(
+        session,
+        [
+          `MATCH (state:${DRAFT_SEMANTIC_STATE_LABEL} {draftKey: $draftKey})`,
+          'RETURN state.draftRevision AS revision, state.profileKey AS profileKey, state.updatedAt AS updatedAt',
+        ].join('\n'),
+        { draftKey },
+      );
+      const record = result && Array.isArray(result.records) ? result.records[0] : null;
+      if (!record) return null;
+      const revision = recordValue(record, 'revision');
+      if (revision === undefined || revision === null) return null;
+      return Object.freeze({
+        draftRevision: String(revision),
+        profileKey: recordValue(record, 'profileKey') === undefined ? null : recordValue(record, 'profileKey'),
+        updatedAt: recordValue(record, 'updatedAt') === undefined ? null : recordValue(record, 'updatedAt'),
+      });
+    });
+  }
+
   async function searchVector(input = {}) {
     const draftKey = requireNonBlankString(input.draftKey, 'draftKey');
     const channel = channelSpec(input.channel).channel;
@@ -382,7 +406,7 @@ function createQeaDraftSemanticSearchStore(dependencies = {}) {
     });
   }
 
-  return Object.freeze({ readIndexRevisions, searchVector, searchLexical });
+  return Object.freeze({ readIndexRevisions, readIndexState, searchVector, searchLexical });
 }
 
 function mapSearchRecords(result) {
@@ -596,9 +620,18 @@ function buildStructuralIndex(snapshot) {
   return { childrenByParent, incident, diagramsByMember, diagramsByLink };
 }
 
-function buildFreshness({ indexAvailable, indexReady, indexedRevisions, currentRevision }) {
+function buildFreshness({
+  indexAvailable,
+  indexReady,
+  indexedRevisions,
+  currentRevision,
+  indexStateRevision,
+}) {
   const revisions = (Array.isArray(indexedRevisions) ? indexedRevisions : [])
     .map(revision => (revision === undefined || revision === null ? null : String(revision)));
+  const stateRevision = indexStateRevision === undefined || indexStateRevision === null || indexStateRevision === ''
+    ? null
+    : String(indexStateRevision);
   if (!indexAvailable) {
     return {
       status: 'unknown',
@@ -623,13 +656,17 @@ function buildFreshness({ indexAvailable, indexReady, indexedRevisions, currentR
       indexedRevisions: revisions,
     };
   }
-  const fresh = revisions.length > 0 && revisions.every(revision => revision === String(currentRevision));
-  return {
+  const fresh = stateRevision !== null
+    ? stateRevision === String(currentRevision)
+    : (revisions.length > 0 && revisions.every(revision => revision === String(currentRevision)));
+  const freshness = {
     status: fresh ? 'fresh' : 'stale',
     fresh,
     currentRevision: String(currentRevision),
     indexedRevisions: revisions,
   };
+  if (stateRevision !== null) freshness.indexedRevision = stateRevision;
+  return freshness;
 }
 
 function defaultReadSnapshot(qeaPath, options) {
@@ -747,6 +784,7 @@ function createQeaDraftSemanticRetrieval(dependencies = {}) {
     let indexAvailable = false;
     let indexReady = false;
     let indexedRevisions = [];
+    let indexStateRevision = null;
     if (!store) {
       addReason('DRAFT_SEMANTIC_INDEX_UNAVAILABLE');
     } else {
@@ -755,6 +793,16 @@ function createQeaDraftSemanticRetrieval(dependencies = {}) {
         indexAvailable = true;
         indexReady = indexedRevisions.length > 0;
         if (!indexReady) addReason('DRAFT_SEMANTIC_INDEX_NOT_READY');
+        if (typeof store.readIndexState === 'function') {
+          try {
+            const indexState = await store.readIndexState(draftKey);
+            if (indexState && indexState.draftRevision !== undefined && indexState.draftRevision !== null) {
+              indexStateRevision = String(indexState.draftRevision);
+            }
+          } catch {
+            indexStateRevision = null;
+          }
+        }
       } catch (error) {
         indexAvailable = false;
         indexReady = false;
@@ -1122,6 +1170,7 @@ function createQeaDraftSemanticRetrieval(dependencies = {}) {
       indexReady,
       indexedRevisions,
       currentRevision,
+      indexStateRevision,
     });
     const degradedReasons = [...reasons];
     const degraded = degradedReasons.length > 0;
@@ -1174,6 +1223,7 @@ function createQeaDraftSemanticRetrieval(dependencies = {}) {
           available: indexAvailable,
           ready: indexReady,
           revisions: indexedRevisions,
+          ...(indexStateRevision !== null ? { stateRevision: indexStateRevision } : {}),
         },
         channels: {
           vector: {
@@ -1269,6 +1319,60 @@ async function searchQeaDraftSemantic(options = {}) {
     }
   }
 
+  let indexSync = null;
+  if (options.autoIndex !== false && driver && embeddingProvider) {
+    try {
+      let indexProfile = profile;
+      if (!indexProfile) {
+        const profileSource = options.profile || configuration;
+        indexProfile = profileSource ? requireEmbeddingProfile(profileSource) : null;
+      }
+      if (indexProfile) {
+        const snapshotOptions = {};
+        if (options.typeMapping) snapshotOptions.typeMapping = options.typeMapping;
+        const revisionReader = typeof options.readSnapshot === 'function'
+          ? options.readSnapshot
+          : defaultReadSnapshot;
+        const snapshotResult = revisionReader(absoluteQeaPath, snapshotOptions);
+        const draftRevision = snapshotResult && snapshotResult.revision !== undefined
+          && snapshotResult.revision !== null
+          ? String(snapshotResult.revision)
+          : null;
+        const index = createQeaDraftSemanticIndex({
+          driver,
+          configuration,
+          embeddingProvider,
+          profile: indexProfile,
+          resolveConfiguration: options.resolveConfiguration,
+          readDraft: options.readDraft,
+          now: options.now,
+          typeMapping: options.typeMapping,
+        });
+        const syncResult = await index.sync({
+          qeaPath: absoluteQeaPath,
+          draftRevision,
+          profile: indexProfile,
+          typeMapping: options.typeMapping,
+        });
+        indexSync = {
+          status: syncResult.status,
+          embeddingUnavailable: syncResult.embeddingUnavailable,
+          draftRevision: syncResult.draftRevision,
+          counts: syncResult.counts,
+          ...(syncResult.error ? { error: syncResult.error } : {}),
+        };
+      }
+    } catch (error) {
+      indexSync = {
+        status: 'degraded',
+        error: {
+          category: error && error.category ? error.category : 'DRAFT_SEMANTIC_AUTO_INDEX_FAILED',
+          message: error && typeof error.message === 'string' ? error.message : String(error),
+        },
+      };
+    }
+  }
+
   const retrieval = createQeaDraftSemanticRetrieval({
     driver,
     store: options.store,
@@ -1283,12 +1387,14 @@ async function searchQeaDraftSemantic(options = {}) {
     typeMapping: options.typeMapping,
   });
   try {
-    return await retrieval.search({
+    const response = await retrieval.search({
       ...options,
       qeaPath: absoluteQeaPath,
       configuration,
       profile,
     });
+    if (indexSync) response.indexSync = indexSync;
+    return response;
   } finally {
     if (ownsDriver && driver && typeof driver.close === 'function') {
       try {

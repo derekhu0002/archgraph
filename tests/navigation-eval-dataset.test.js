@@ -74,7 +74,7 @@ test('AT navigation-eval: scoped (boundary) ground truths are exact', () => {
   const ltm = findView('overseer-ltm-001');
   const ltmMembers = (ltm && ltm.included_elements) || [];
   assert.ok(ltmMembers.length >= 1);
-  const nonPrefixedCoreCards = ['agent', 'argo-mcp', 'schema-ea-mdg-qea'];
+  const nonPrefixedCoreCards = ['agent', 'archgraph-argo-0-30-20-qea-draft-wsl', 'argo-mcp', 'schema-ea-mdg-qea'];
   assert.deepEqual(ltmMembers.filter(m => !/^overseer-/.test(m)).sort(), nonPrefixedCoreCards,
     'the core LTM may contain only these explicitly registered project cards without the overseer prefix');
   for (const m of ltmMembers) {

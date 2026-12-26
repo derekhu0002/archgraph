@@ -60,7 +60,20 @@ $isWindowsHost = ($env:OS -eq 'Windows_NT')
 function Copy-Tree {
     param([string]$Source, [string]$Destination)
     New-Item -ItemType Directory -Force -Path $Destination | Out-Null
-    Copy-Item -Recurse -Force -Path (Join-Path $Source '*') -Destination $Destination
+    # On Linux/PowerShell a concurrent reader of the same source file can make
+    # Copy-Item fail transiently with "being used by another process"; retry a
+    # few times so parallel installs/verification harnesses are reliable.
+    $lastError = $null
+    for ($attempt = 1; $attempt -le 6; $attempt++) {
+        try {
+            Copy-Item -Recurse -Force -Path (Join-Path $Source '*') -Destination $Destination -ErrorAction Stop
+            return
+        } catch {
+            $lastError = $_
+            if ($attempt -lt 6) { Start-Sleep -Milliseconds (100 * $attempt) }
+        }
+    }
+    throw $lastError
 }
 
 # CLI entry shims (non-interactive / remote execution).

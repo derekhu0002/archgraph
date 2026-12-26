@@ -18,14 +18,16 @@ const ACTOR = 'project-overseer-001';
 const CORE = 'overseer-ltm-001';
 const LAYERS = ['overseer-rules-001', 'overseer-retrieval-001', 'overseer-product-001', 'overseer-ontology-001'];
 const CORE_REQUIRED = ['overseer-memory-tiers-001', 'overseer-vision-001', 'overseer-wiki-eval-001'];
+const NON_OVERSEER_CORE = ['agent', 'argo-mcp', 'schema-ea-mdg-qea', 'archgraph-argo-0-30-20-qea-draft-wsl'];
 const MEMBERS_BY_VIEW = {
   'overseer-ltm-001': [
-    'agent', 'argo-mcp', 'overseer-analysis-element-subtables-001',
-    'overseer-archimate-role-001', 'overseer-default-pm-actor-001', 'overseer-diagram-redraw-dark-001',
-    'overseer-doubao-adaptation-001', 'overseer-email-format-ref-001', 'overseer-failure-exp-concept-001',
-    'overseer-federation-center-design-001', 'overseer-federation-vision-001', 'overseer-memory-tiers-001',
-    'overseer-milestone-schema-bundle-decoupling-001', 'overseer-paper-writing-001', 'overseer-retrieval-recall-first-001',
-    'overseer-site-refresh-0.26.2-001', 'overseer-vision-001', 'overseer-wiki-eval-001', 'schema-ea-mdg-qea',
+    'agent', 'archgraph-argo-0-30-20-qea-draft-wsl', 'argo-mcp', 'overseer-analysis-element-subtables-001',
+    'overseer-archimate-role-001', 'overseer-argo-0-30-22-release-001', 'overseer-default-pm-actor-001',
+    'overseer-diagram-redraw-dark-001', 'overseer-doubao-adaptation-001', 'overseer-email-format-ref-001',
+    'overseer-failure-exp-concept-001', 'overseer-federation-center-design-001', 'overseer-federation-vision-001',
+    'overseer-memory-tiers-001', 'overseer-milestone-schema-bundle-decoupling-001', 'overseer-paper-writing-001',
+    'overseer-retrieval-recall-first-001', 'overseer-site-refresh-0.26.2-001', 'overseer-vision-001',
+    'overseer-wiki-eval-001', 'schema-ea-mdg-qea',
   ],
   'overseer-rules-001': [
     'overseer-argo-mcp-verification-001', 'overseer-cross-project-dispatch-001', 'overseer-eval-mcp-cloud-hosting-001',
@@ -40,6 +42,8 @@ const MEMBERS_BY_VIEW = {
   'overseer-retrieval-001': [
     'overseer-community-probe-001', 'overseer-harness-view-relations-001', 'overseer-mem-agent-cost-harness-001',
     'overseer-mem-semantic-threshold-calibration-001', 'overseer-milestone-read-projection-001',
+    'overseer-qea-draft-semantic-index-001', 'overseer-qea-draft-semantic-only-001',
+    'overseer-qea-draft-semantic-retrieval-001',
     'overseer-recall-before-acting-001', 'overseer-rerank-latency-fix-001', 'overseer-rerank-native-qwen-transport-001',
     'overseer-semantic-projection-oom-001', 'overseer-semantic-seed-prefix-fix-001',
   ],
@@ -87,7 +91,7 @@ test('AT overseer-ltm-layering: membership is exact and no memory element is los
     assert.deepEqual([...actual].sort(), [...expected].sort(), `${viewId} membership must match`);
     for (const m of actual) {
       if (!m.startsWith('overseer-')) {
-        assert.ok(['agent','argo-mcp','schema-ea-mdg-qea'].includes(m), `unregistered non-prefixed LTM card ${m}`);
+        assert.ok(NON_OVERSEER_CORE.includes(m), `unregistered non-prefixed LTM card ${m}`);
       }
       union.add(m);
     }

@@ -1058,9 +1058,9 @@ function buildOntology(bundle) {
 // picks up edits to the bundle files without a restart: the ontology cache key
 // changes when any key file's mtime/size changes.
 function bundleFingerprint(bundle) {
-  const dirs = Array.isArray(bundle.chainDirs) && bundle.chainDirs.length > 0
-    ? bundle.chainDirs
-    : [path.resolve(bundle.dir).toLowerCase()];
+  const dirs = Array.isArray(bundle.chainDirsOriginal) && bundle.chainDirsOriginal.length > 0
+    ? bundle.chainDirsOriginal
+    : [path.resolve(bundle.dir)];
   const statFile = (absolutePath) => {
     try {
       const stat = fs.statSync(absolutePath);

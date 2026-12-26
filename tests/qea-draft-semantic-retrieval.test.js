@@ -80,12 +80,40 @@ function createFakeNeo4j() {
   const state = {
     indexes: new Map(),
     nodes: new Map(),
+    states: new Map(),
     queries: [],
   };
 
   function run(cypher, parameters = {}) {
     const query = String(cypher).trim();
     state.queries.push({ cypher: query, parameters });
+
+    if (query.includes('MERGE (state:ArgoQeaDraftSemanticState {draftKey: $draftKey})')) {
+      state.states.set(parameters.draftKey, {
+        draftRevision: parameters.draftRevision,
+        profileKey: parameters.profileKey,
+        updatedAt: parameters.updatedAt,
+      });
+      return { records: [fakeRecord({ count: 1 })] };
+    }
+
+    if (query.includes('RETURN state.draftRevision AS revision')) {
+      const current = state.states.get(parameters.draftKey);
+      return {
+        records: current
+          ? [fakeRecord({
+            revision: current.draftRevision,
+            profileKey: current.profileKey,
+            updatedAt: current.updatedAt,
+          })]
+          : [],
+      };
+    }
+
+    if (query.startsWith('MATCH (semantic:ArgoQeaDraftSemanticState')) {
+      const existing = state.states.delete(parameters.draftKey);
+      return { records: [fakeRecord({ count: existing ? 1 : 0 })] };
+    }
 
     if (query.startsWith('SHOW INDEXES')) {
       const entry = state.indexes.get(parameters.name);
@@ -811,5 +839,52 @@ test('AT-qea-draft-retrieval-09: pure layout edits keep draftRevision stable and
     assert.equal(response.freshness.status, 'fresh', 'pure layout edits must not make the semantic index stale');
     assert.equal(response.freshness.fresh, true);
     assert.ok(provider.calls.length > 0);
+  });
+});
+
+test('AT-qea-draft-retrieval-10: qea_semantic_search auto-indexes in production and stays fresh after incremental sync', async () => {
+  await withDraft(async ({ file }) => {
+    const seeded = seedDraft(file);
+    const neo4j = createFakeNeo4j();
+    const provider = createFakeEmbeddingProvider();
+    const options = {
+      qeaPath: file,
+      configuration: {},
+      profile: PROFILE,
+      driver: neo4j.driver,
+      embeddingProvider: provider,
+      readSnapshot: readDraftSnapshot,
+      intent: 'Order Service customer orders',
+      purpose: 'general',
+      thresholds: { memory: 0.05 },
+    };
+
+    const first = await searchQeaDraftSemantic(options);
+    assert.equal(first.status, 'passed');
+    assert.equal(first.freshness.status, 'fresh', 'auto-index must make semantic search fresh on a never-indexed draft');
+    assert.equal(first.degraded, false);
+    assert.equal(first.mode.vector, 'used');
+    assert.ok(first.cards.some(card => card.ea_guid === seeded.order.ea_guid));
+    assert.ok(first.indexSync && first.indexSync.status === 'passed', 'auto-index summary must be reported');
+    assert.ok(first.indexSync.counts.embedded > 0, 'first search embeds working-model records');
+    assert.equal(neo4j.state.states.get(computeDraftKey(file)).draftRevision, first.draftRevision);
+
+    // One semantic edit changes the draft revision; the next search synchronizes incrementally
+    // and must report fresh even though unchanged records keep their previous indexedRevision.
+    const db = new DatabaseSync(file);
+    db.prepare('UPDATE t_object SET Note=? WHERE ea_guid=?')
+      .run('handles customer orders, refunds and returns', seeded.order.ea_guid);
+    db.close();
+    const callsBefore = provider.calls.length;
+    const second = await searchQeaDraftSemantic(options);
+    assert.equal(second.status, 'passed');
+    assert.equal(second.draftRevision !== first.draftRevision, true);
+    assert.equal(second.indexSync.counts.embedded, 1, 'incremental auto-index re-embeds only the edited record');
+    assert.equal(second.indexSync.counts.unchanged > 0, true);
+    assert.equal(provider.calls.length, callsBefore + 2, 'one incremental embed plus the query embedding');
+    assert.equal(second.freshness.status, 'fresh', 'draft-level index revision keeps freshness fresh after incremental sync');
+    assert.equal(second.freshness.fresh, true);
+    assert.equal(second.freshness.indexedRevision, second.draftRevision);
+    assert.equal(second.coverage.index.stateRevision, second.draftRevision);
   });
 });

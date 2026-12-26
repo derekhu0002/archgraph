@@ -25,6 +25,7 @@ const {
 const { readDraftDocument } = require('../qea-draft-target.js');
 
 const DRAFT_SEMANTIC_BASE_LABEL = 'ArgoQeaDraftSemanticRecord';
+const DRAFT_SEMANTIC_STATE_LABEL = 'ArgoQeaDraftSemanticState';
 const DRAFT_SEMANTIC_NAMESPACE_PREFIX = 'argo_qea_draft_semantic_';
 const CANONICAL_SEMANTIC_NAMESPACE_PREFIX = 'argo_production_semantic_';
 const CANONICAL_SEMANTIC_LABELS = Object.freeze([
@@ -419,6 +420,63 @@ function createQeaDraftSemanticNeo4jStore(dependencies = {}) {
     });
   }
 
+  async function readState(draftKeyInput) {
+    const draftKey = assertSafeToken(
+      requireNonBlankString(draftKeyInput, 'draftKey'),
+      'draftKey',
+    );
+    return withSession(driver, configuration, async session => {
+      const result = await executeRead(
+        session,
+        [
+          `MATCH (state:${DRAFT_SEMANTIC_STATE_LABEL} {draftKey: $draftKey})`,
+          'RETURN state.draftRevision AS revision, state.profileKey AS profileKey, state.updatedAt AS updatedAt',
+        ].join('\n'),
+        { draftKey },
+      );
+      const record = result && Array.isArray(result.records) ? result.records[0] : null;
+      if (!record) return null;
+      const revision = recordValue(record, 'revision');
+      if (revision === undefined || revision === null) return null;
+      return Object.freeze({
+        draftRevision: String(revision),
+        profileKey: recordValue(record, 'profileKey') === undefined ? null : recordValue(record, 'profileKey'),
+        updatedAt: recordValue(record, 'updatedAt') === undefined ? null : recordValue(record, 'updatedAt'),
+      });
+    });
+  }
+
+  async function writeState(draftKeyInput, input = {}) {
+    const draftKey = assertSafeToken(
+      requireNonBlankString(draftKeyInput, 'draftKey'),
+      'draftKey',
+    );
+    const draftRevision = input.draftRevision === undefined || input.draftRevision === null
+      ? null
+      : String(input.draftRevision);
+    if (draftRevision === null) {
+      throw categoryError('DRAFT_SEMANTIC_STATE_INVALID', 'draftRevision');
+    }
+    const profileKey = input.profileKey === undefined || input.profileKey === null
+      ? null
+      : String(input.profileKey);
+    const updatedAt = input.updatedAt === undefined || input.updatedAt === null
+      ? new Date().toISOString()
+      : String(input.updatedAt);
+    return withSession(driver, configuration, async session => {
+      const result = await executeWrite(
+        session,
+        [
+          `MERGE (state:${DRAFT_SEMANTIC_STATE_LABEL} {draftKey: $draftKey})`,
+          'SET state.draftRevision = $draftRevision, state.profileKey = $profileKey, state.updatedAt = $updatedAt',
+          'RETURN count(state) AS count',
+        ].join('\n'),
+        { draftKey, draftRevision, profileKey, updatedAt },
+      );
+      return { count: resultCount(result, 1) };
+    });
+  }
+
   async function deleteDraft(draftKeyInput) {
     const draftKey = assertSafeToken(
       requireNonBlankString(draftKeyInput, 'draftKey'),
@@ -434,6 +492,15 @@ function createQeaDraftSemanticNeo4jStore(dependencies = {}) {
         ].join('\n'),
         { draftKey },
       );
+      await executeWrite(
+        session,
+        [
+          `MATCH (semantic:${DRAFT_SEMANTIC_STATE_LABEL} {draftKey: $draftKey})`,
+          'DETACH DELETE semantic',
+          'RETURN count(*) AS count',
+        ].join('\n'),
+        { draftKey },
+      );
       return { count: resultCount(result, 0) };
     });
   }
@@ -443,6 +510,8 @@ function createQeaDraftSemanticNeo4jStore(dependencies = {}) {
     readRecords,
     upsertRecords,
     deleteRecords,
+    readState,
+    writeState,
     deleteDraft,
   });
 }
@@ -683,7 +752,26 @@ function createQeaDraftSemanticIndex(dependencies = {}) {
       }
     }
 
-    const status = failures.length === 0 && !operationError ? 'passed' : 'degraded';
+    let stateWriteError = null;
+    let stateWritten = false;
+    if (
+      failures.length === 0
+      && !operationError
+      && indexedRevision !== null
+      && typeof store.writeState === 'function'
+    ) {
+      try {
+        await store.writeState(draftKey, {
+          draftRevision: indexedRevision,
+          profileKey,
+          updatedAt,
+        });
+        stateWritten = true;
+      } catch (error) {
+        stateWriteError = error;
+      }
+    }
+    const status = failures.length === 0 && !operationError && !stateWriteError ? 'passed' : 'degraded';
     return buildSyncResult({
       status,
       draftKey,
@@ -701,7 +789,8 @@ function createQeaDraftSemanticIndex(dependencies = {}) {
       embeddingUnavailable,
       unindexed: failures,
       removedIdentities: staleIdentities,
-      error: operationError,
+      error: operationError || stateWriteError,
+      stateWritten,
     });
   }
 
@@ -775,6 +864,7 @@ function buildSyncResult(input) {
       embeddingCalls: input.embeddingCalls,
     }),
     embeddingUnavailable: input.embeddingUnavailable === true,
+    stateWritten: input.stateWritten === true,
     unindexed: Object.freeze([...input.unindexed]),
     removedIdentities: Object.freeze([...input.removedIdentities]),
     error: input.error ? errorSummary(input.error) : null,
@@ -894,6 +984,11 @@ function resultRecord(record) {
   return record && record.record ? record.record : record;
 }
 
+function recordValue(record, key) {
+  if (record && typeof record.get === 'function') return record.get(key);
+  return record ? record[key] : undefined;
+}
+
 function resultCount(result, fallback) {
   const record = result && Array.isArray(result.records) ? result.records[0] : null;
   let value;
@@ -929,6 +1024,7 @@ function cloneRecord(record) {
 
 module.exports = {
   DRAFT_SEMANTIC_BASE_LABEL,
+  DRAFT_SEMANTIC_STATE_LABEL,
   DRAFT_SEMANTIC_NAMESPACE_PREFIX,
   DRAFT_SEMANTIC_SCHEMA_VERSION,
   DRAFT_CHANNELS,

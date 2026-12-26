@@ -8,7 +8,25 @@ const assert = require('node:assert/strict');
 const ROOT = path.resolve(__dirname, '..');
 const PPTX = path.join(ROOT, 'docs', 'ppt', 'output', 'archgraph-coding-business-deck-v4-final.pptx');
 const V3 = path.join(ROOT, 'docs', 'ppt', 'output', 'archgraph-coding-business-deck-v3-final.pptx');
-const PYTHON = 'C:/Users/remoteadmin/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/python.exe';
+let resolvedPython = null;
+function resolvePython() {
+  if (resolvedPython) return resolvedPython;
+  const candidates = [
+    process.env.ARGO_PYTHON,
+    process.platform === 'win32' ? 'python.exe' : 'python3',
+    'python3',
+    'python',
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    const probe = spawnSync(candidate, ['--version'], { encoding: 'utf8' });
+    if (!probe.error && probe.status === 0) {
+      resolvedPython = candidate;
+      return candidate;
+    }
+  }
+  resolvedPython = candidates[0];
+  return resolvedPython;
+}
 
 test('AT coding-business-deck-v4-01: business/application layers and optional RAG modes remain distinct and mapped', () => {
   // GIVEN the v3 historical deck and new v4 audience deliverable
@@ -26,7 +44,7 @@ with zipfile.ZipFile(p) as z:
     notes=' '.join(' '.join(e.text or '' for e in ET.fromstring(z.read(n)).findall('.//a:t',ns)) for n in z.namelist() if n.startswith('ppt/notesSlides/notesSlide') and n.endswith('.xml'))
     print(json.dumps({'slides':slides,'shapeCount':shapes,'notes':notes},ensure_ascii=False))
 `;
-  const result = spawnSync(PYTHON, ['-c', script, PPTX], { encoding: 'utf8', env: { ...process.env, PYTHONIOENCODING: 'utf-8' } });
+  const result = spawnSync(resolvePython(), ['-c', script, PPTX], { encoding: 'utf8', env: { ...process.env, PYTHONIOENCODING: 'utf-8' } });
   assert.equal(result.status, 0, result.stderr || 'v4 PPTX package could not be opened');
   const pkg = JSON.parse(result.stdout.trim());
   assert.equal(pkg.slides.length, 9);

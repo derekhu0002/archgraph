@@ -53,12 +53,40 @@ function createFakeNeo4j() {
   const state = {
     indexes: new Map(),
     nodes: new Map(),
+    states: new Map(),
     queries: [],
   };
 
   function run(cypher, parameters = {}) {
     const query = String(cypher).trim();
     state.queries.push({ cypher: query, parameters });
+
+    if (query.includes('MERGE (state:ArgoQeaDraftSemanticState {draftKey: $draftKey})')) {
+      state.states.set(parameters.draftKey, {
+        draftRevision: parameters.draftRevision,
+        profileKey: parameters.profileKey,
+        updatedAt: parameters.updatedAt,
+      });
+      return { records: [fakeRecord({ count: 1 })] };
+    }
+
+    if (query.includes('RETURN state.draftRevision AS revision')) {
+      const current = state.states.get(parameters.draftKey);
+      return {
+        records: current
+          ? [fakeRecord({
+            revision: current.draftRevision,
+            profileKey: current.profileKey,
+            updatedAt: current.updatedAt,
+          })]
+          : [],
+      };
+    }
+
+    if (query.startsWith('MATCH (semantic:ArgoQeaDraftSemanticState')) {
+      const existing = state.states.delete(parameters.draftKey);
+      return { records: [fakeRecord({ count: existing ? 1 : 0 })] };
+    }
 
     if (query.startsWith('SHOW INDEXES')) {
       const entry = state.indexes.get(parameters.name);
@@ -738,4 +766,65 @@ test('AT-qea-draft-semantic-08: canonical semantic retrieval files are untouched
     'profile change must change the content hash',
   );
   assert.equal(buildDraftQueryEmbeddingInput('find orders', { configuration: { embeddingQueryInstruction: 'Instruct: x\\nQuery: ' } }), 'Instruct: x\nQuery: find orders');
+});
+
+test('AT-qea-draft-semantic-09: a draft-level index state revision is written only by a fully successful sync', async () => {
+  await withDraft(async ({ file }) => {
+    const seeded = seedDraft(file);
+    const expected = snapshotCounts(file);
+    const draftKey = computeDraftKey(file);
+    const neo4j = createFakeNeo4j();
+    const provider = createFakeEmbeddingProvider(BASE_PROFILE.dimensions);
+    const index = createQeaDraftSemanticIndex({
+      driver: neo4j.driver,
+      embeddingProvider: provider,
+      profile: BASE_PROFILE,
+    });
+
+    const revision1 = qea.readDraftSnapshot(file).revision;
+    const first = await index.sync({ qeaPath: file, draftRevision: revision1 });
+    assert.equal(first.status, 'passed');
+    assert.equal(first.stateWritten, true);
+    assert.equal(neo4j.state.states.get(draftKey).draftRevision, revision1);
+
+    const db = new DatabaseSync(file);
+    db.prepare('UPDATE t_object SET Note=? WHERE ea_guid=?')
+      .run('handles customer orders and returns', seeded.elementA);
+    db.close();
+    const revision2 = qea.readDraftSnapshot(file).revision;
+    assert.notEqual(revision2, revision1);
+    const second = await index.sync({ qeaPath: file, draftRevision: revision2 });
+    assert.equal(second.status, 'passed');
+    assert.equal(second.counts.embedded, 1);
+    assert.equal(second.counts.unchanged, expected.working - 1);
+    assert.equal(second.stateWritten, true);
+    assert.equal(neo4j.state.states.get(draftKey).draftRevision, revision2);
+    assert.ok(
+      draftNodes(neo4j.state, draftKey).some(node => node.props.indexedRevision === revision1),
+      'unchanged records keep their old indexedRevision; freshness uses the draft-level state',
+    );
+
+    // A degraded sync (embedding failure) must not advance the state revision.
+    const failingProvider = {
+      async embed() {
+        const error = new Error('embedding down');
+        error.category = 'LIVE_PROVIDER_REQUEST_FAILED';
+        throw error;
+      },
+    };
+    const db2 = new DatabaseSync(file);
+    db2.prepare('UPDATE t_object SET Note=? WHERE ea_guid=?')
+      .run('failing edit', seeded.elementA);
+    db2.close();
+    const revision3 = qea.readDraftSnapshot(file).revision;
+    const failingIndex = createQeaDraftSemanticIndex({
+      driver: neo4j.driver,
+      embeddingProvider: failingProvider,
+      profile: BASE_PROFILE,
+    });
+    const degraded = await failingIndex.sync({ qeaPath: file, draftRevision: revision3 });
+    assert.equal(degraded.status, 'degraded');
+    assert.equal(degraded.stateWritten, false);
+    assert.equal(neo4j.state.states.get(draftKey).draftRevision, revision2);
+  });
 });

@@ -91,8 +91,29 @@ function buildInstallArgs(opts) {
   ];
 }
 
+let resolvedPowerShell = null;
+function resolvePowerShell() {
+  if (resolvedPowerShell) return resolvedPowerShell;
+  const candidates = [
+    process.env.ARGO_POWERSHELL,
+    process.platform === 'win32' ? 'powershell.exe' : 'pwsh',
+    'pwsh',
+    'powershell',
+    'powershell.exe',
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    const probe = spawnSync(candidate, ['-NoProfile', '-Command', 'exit 0'], { encoding: 'utf8' });
+    if (!probe.error && probe.status === 0) {
+      resolvedPowerShell = candidate;
+      return candidate;
+    }
+  }
+  resolvedPowerShell = candidates[0];
+  return resolvedPowerShell;
+}
+
 function runInstall(opts) {
-  return spawnSync('powershell.exe', buildInstallArgs(opts), {
+  return spawnSync(resolvePowerShell(), buildInstallArgs(opts), {
     cwd: ROOT,
     encoding: 'utf8',
     timeout: opts.timeout || 120000,

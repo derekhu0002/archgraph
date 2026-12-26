@@ -321,7 +321,22 @@ function assertSweep(results, cfg, toolsSeen) {
     const qeaSearch = assertNotFailed(results.qeaSemanticSearch, 'qea_semantic_search');
     if (!Array.isArray(qeaSearch.cards) || !qeaSearch.draftRevision) throw new Error('qea_semantic_search missing cards/draftRevision');
     if (!qeaSearch.coverage || typeof qeaSearch.truncated !== 'boolean') throw new Error('qea_semantic_search missing coverage/truncated');
-    detail.QEA = { readModel: 'passed', find: qeaFind.total, changes: qeaChanges.baselineKnown, semanticSearch: qeaSearch.cards.length };
+    if (results.qeaWriteWorkingModel) {
+      assertNotFailed(results.qeaWriteWorkingModel, 'qea_apply_mutations(working-model add)');
+      if (!qeaSearch.indexSync || qeaSearch.indexSync.status !== 'passed') {
+        throw new Error(`qea_semantic_search must auto-index in production wiring: ${JSON.stringify(qeaSearch.indexSync || null).slice(0, 500)}`);
+      }
+      if (!qeaSearch.freshness || qeaSearch.freshness.status !== 'fresh') {
+        throw new Error(`qea_semantic_search must report freshness=fresh after auto-index: ${JSON.stringify(qeaSearch.freshness || null)}`);
+      }
+      if (qeaSearch.degraded !== false || !qeaSearch.mode || qeaSearch.mode.vector !== 'used') {
+        throw new Error(`qea_semantic_search must use the vector channel without degradation: ${JSON.stringify({ degraded: qeaSearch.degraded, mode: qeaSearch.mode, degradation: qeaSearch.degradation })}`);
+      }
+      if (!qeaSearch.cards.some(card => card && card.name === 'Docker QEA Semantic Draft Verification')) {
+        throw new Error('qea_semantic_search must return the auto-indexed working-model element');
+      }
+    }
+    detail.QEA = { readModel: 'passed', find: qeaFind.total, changes: qeaChanges.baselineKnown, semanticSearch: qeaSearch.cards.length, freshness: qeaSearch.freshness && qeaSearch.freshness.status, autoIndex: qeaSearch.indexSync && qeaSearch.indexSync.status };
   }
 
   assertNotFailed(results.validate, 'validateSystemArchitecture');
@@ -412,8 +427,9 @@ async function main() {
         calls.push(
           { key: 'qeaReadModel', name: 'qea_read_model', arguments: { workspaceRoot: cfg.ws, kind: 'package', guid: packageGuid } },
           { key: 'qeaApplyMutations', name: 'qea_apply_mutations', arguments: { workspaceRoot: cfg.ws, dryRun: true, mutations: [{ type: 'addElement', packageGuid, element: { name: 'Docker QEA MCP verification', type: 'Service Node', description: 'Dry-run only.' } }] } },
+          { key: 'qeaWriteWorkingModel', name: 'qea_apply_mutations', arguments: { workspaceRoot: cfg.ws, mutations: [{ type: 'addElement', packageGuid, element: { name: 'Docker QEA Semantic Draft Verification', type: 'Service Node', description: 'working-model draft element for semantic search verification' } }] } },
           { key: 'qeaFind', name: 'qea_find', arguments: { workspaceRoot: cfg.ws, query: 'Team' } },
-          { key: 'qeaSemanticSearch', name: 'qea_semantic_search', arguments: { workspaceRoot: cfg.ws, intent: 'team', purpose: 'general', rerank: false, structure: false } },
+          { key: 'qeaSemanticSearch', name: 'qea_semantic_search', arguments: { workspaceRoot: cfg.ws, intent: 'Docker QEA Semantic Draft Verification', purpose: 'general', rerank: false, structure: false, topK: 5 } },
           { key: 'qeaReadChanges', name: 'qea_read_changes', arguments: { workspaceRoot: cfg.ws, since: 'docker-verification-seed' } },
         );
       }

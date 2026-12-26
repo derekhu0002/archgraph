@@ -79,6 +79,27 @@ function hostPaths(tmp) {
   };
 }
 
+let resolvedPowerShell = null;
+function resolvePowerShell() {
+  if (resolvedPowerShell) return resolvedPowerShell;
+  const candidates = [
+    process.env.ARGO_POWERSHELL,
+    process.platform === 'win32' ? 'powershell.exe' : 'pwsh',
+    'pwsh',
+    'powershell',
+    'powershell.exe',
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    const probe = spawnSync(candidate, ['-NoProfile', '-Command', 'exit 0'], { encoding: 'utf8' });
+    if (!probe.error && probe.status === 0) {
+      resolvedPowerShell = candidate;
+      return candidate;
+    }
+  }
+  resolvedPowerShell = candidates[0];
+  return resolvedPowerShell;
+}
+
 function runInstall(opts) {
   const spawnOpts = { cwd: ROOT, encoding: 'utf8' };
   if (opts.timeout) {
@@ -87,7 +108,7 @@ function runInstall(opts) {
   if (opts.env) {
     spawnOpts.env = { ...process.env, ...opts.env };
   }
-  return spawnSync('powershell.exe', buildInstallArgs(opts), spawnOpts);
+  return spawnSync(resolvePowerShell(), buildInstallArgs(opts), spawnOpts);
 }
 
 test('install-argo.ps1 deploys toolchain, skill, and rules without secrets or temp', () => {
@@ -364,7 +385,7 @@ test('install-argo.ps1 hard-disables the OpenCode system managed config on Windo
     const skipped = runInstall({
       ...paths,
       skipEnv: true,
-      env: { OPENCODE_SYSTEM_CONFIG_PATH: '' },
+      env: { OS: 'Windows_NT', OPENCODE_SYSTEM_CONFIG_PATH: '' },
     });
     assert.equal(skipped.status, 0, `install script exited with ${skipped.status}: ${skipped.stderr}`);
     if (process.platform === 'win32') {
@@ -386,6 +407,7 @@ test('install-argo.ps1 hard-disables the OpenCode system managed config on Windo
       ...paths,
       skipEnv: true,
       openCodeSystemConfigPath: systemConfigPath,
+      env: { OS: 'Windows_NT' },
     });
     assert.equal(forcedFlag.status, 0, `install script exited with ${forcedFlag.status}: ${forcedFlag.stderr}`);
     noSystemTree('explicit flag');
@@ -406,7 +428,7 @@ test('install-argo.ps1 hard-disables the OpenCode system managed config on Windo
     const forcedEnv = runInstall({
       ...paths,
       skipEnv: true,
-      env: { OPENCODE_SYSTEM_CONFIG_PATH: systemConfigPath },
+      env: { OS: 'Windows_NT', OPENCODE_SYSTEM_CONFIG_PATH: systemConfigPath },
     });
     assert.equal(forcedEnv.status, 0, `install script exited with ${forcedEnv.status}: ${forcedEnv.stderr}`);
     noSystemTree('env var');

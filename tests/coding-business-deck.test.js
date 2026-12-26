@@ -27,13 +27,42 @@ const elementById = new Map((graph.elements || []).map((e) => [e.id, e]));
 const pptxPath = path.join(PPT_DIR, 'archgraph-coding-business-deck.pptx');
 const pptxExists = fs.existsSync(pptxPath);
 
+function resolvePython() {
+  const { spawnSync } = require('node:child_process');
+  const candidates = [
+    process.env.ARGO_PYTHON,
+    process.platform === 'win32' ? 'python.exe' : 'python3',
+    'python3',
+    'python',
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    const probe = spawnSync(candidate, ['--version'], { encoding: 'utf8' });
+    if (!probe.error && probe.status === 0) return candidate;
+  }
+  return candidates[0];
+}
+
 function readPptx(file) {
-  const { execFileSync } = require('node:child_process');
-  const list = execFileSync('tar', ['-tf', file], { encoding: 'utf8' }).split(/\r?\n/).filter(Boolean);
+  const { spawnSync } = require('node:child_process');
+  const script = String.raw`
+import sys, zipfile, json
+with zipfile.ZipFile(sys.argv[1]) as z:
+    names = z.namelist()
+    slides = [n for n in names if n.startswith('ppt/slides/slide') and n.endswith('.xml')]
+    print(json.dumps({'names': names, 'xml': {n: z.read(n).decode('utf-8') for n in slides}}, ensure_ascii=False))
+`;
+  const result = spawnSync(resolvePython(), ['-c', script, file], {
+    encoding: 'utf8',
+    maxBuffer: 128 * 1024 * 1024,
+    env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+  });
+  assert.equal(result.status, 0, result.stderr || 'PPTX package could not be opened');
+  const parsed = JSON.parse(result.stdout);
+  const list = parsed.names || [];
   const slides = list.filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n)).sort((a, b) => Number(a.match(/(\d+)/)[1]) - Number(b.match(/(\d+)/)[1]));
   const media = list.filter((n) => n.startsWith('ppt/media/'));
   const xml = {};
-  for (const s of slides) xml[s] = execFileSync('tar', ['-xOf', file, s], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  for (const s of slides) xml[s] = parsed.xml[s] || '';
   return { slides, media, xml };
 }
 const pptx = pptxExists ? readPptx(pptxPath) : null;
