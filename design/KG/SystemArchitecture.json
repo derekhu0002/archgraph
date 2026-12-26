@@ -16228,6 +16228,11 @@
           "name": "commit",
           "value": "67b82fa",
           "description": "design/KG/SystemArchitecture.json（qea-draft-service-001 描述/AT 更新 + 新增 AT-qea-semantic-only-01）"
+        },
+        {
+          "name": "commit",
+          "value": "93af981",
+          "description": "design/KG/SystemArchitecture.json; archgraph.qea（追加 draft model 被回退事故复盘证据与恢复线索）"
         }
       ]
     },
