@@ -4659,7 +4659,7 @@
       "name": "项目总管工作记忆摘要",
       "type": "Business Object",
       "parent": "project-overseer-001",
-      "description": "项目总管工作记忆摘要（会话 · 2026-12-26 · ARG-37 QEA draft 语义索引交付）\n\n【会话目标与进展】人类伙伴经 Paperclip 下发 ARG-37：为 QEA working-model 建立 Neo4j 草稿命名空间语义索引，逐记录内容哈希增量嵌入，复用 canonical 纯件且不改 canonical 检索。已交付 argo/scripts/graph-rag/qeaDraftSemanticIndex.js + tests/qea-draft-semantic-index.test.js（AT-qea-draft-semantic-01..08）+ acceptance guardian 注册（commit 1c38f69；T2 详情 overseer-qea-draft-semantic-index-001）。定向回归 12/12 pass；canonical 检索文件零改动（AT-08 守卫）；validateSystemArchitecture passed。\n\n【关键决策】存储用 Neo4j 草稿专属命名空间（ArgoQeaDraftSemanticRecord / argo_qea_draft_semantic_*，按 draftKey+channel 隔离，不写 canonical argo_production_semantic_*）；新鲜度按逐记录 sha256(embeddingText+'\\n'+profileKey)，仅新增/文本变化/profile 变更重嵌，布局/几何/成员/走线不重嵌；draftRevision 仅诊断/旁路；索引状态不写 .qea；只索引 working-model 跳过 canonical 投影；embedding 不可用时优雅降级。\n\n【当前状态/待办】ARG-37 已完成（done），ARG-38（draft 语义检索）自动解除阻塞可开始；旧 pending：canonical 删除对 QEA draft 引用保护（canonical-qea-draft）仍待确认；原真实业务 QEA draft 验证计划 overseer-validation-qea-fast-001 仍 pending。",
+      "description": "项目总管工作记忆摘要（会话 · 2026-12-26 · ARG-38 QEA draft 语义+混合检索交付）\n\n【会话目标与进展】人类伙伴经 Paperclip 在 ARG-37 解除阻塞后下发 ARG-38：在 QEA draft 语义索引之上提供 draft 语义+全文混合检索，复用 canonical 纯件且不改 canonical 检索代码。已交付 argo/scripts/graph-rag/qeaDraftSemanticRetrieval.js（createQeaDraftSemanticRetrieval / searchQeaDraftSemantic / createQeaDraftSemanticSearchStore）、MCP 只读工具 qea_semantic_search（systemarchitecture-mcp-server + argo-mcp-server 白名单 + cost collector + sandbox verify-all）、离线金标评测 scripts/eval-qea-draft-retrieval.js、验收 tests/qea-draft-semantic-retrieval.test.js（AT-qea-draft-retrieval-01..08）+ acceptance guardian 登记（commit 36f2661；T2 详情 overseer-qea-draft-semantic-retrieval-001）。定向回归：新测试 8/8、既有 QEA 索引/快接口/工具面/写守卫/perf harness/agent-cost 均 pass；validateSystemArchitecture passed。\n\n【关键决策】复用 canonical hybridRetrieval（RRF/权重/开关/sanitize）、rerankRetrieval（env 门控可回退）、semanticRecordText、buildDraftQueryEmbeddingInput/composeQueryEmbeddingInput；draft 只薄编排。范围按 package 子树/diagram 在 Neo4j 投影与快照两侧过滤（结构扩展同样受 scope 约束）；默认混合检索复用 canonical 权重 3:1，rerank 仅 ARGO_SEMANTIC_RERANK=1 生效；阈值沿用 canonical purpose 语义（memory 0.55/audit 0.8，可覆写）。seed 后做结构化扩展（1-2 跳关系/composition-aggregation 父子/所在图示成员）并显式 coverage/truncated（topK/maxCards/maxBytes）；embedding 或索引不可用时降级 snapshot lexical+结构并标注，不抛错；freshness 对比 current draftRevision 与 indexedRevision（fresh/stale/not-indexed/unknown）；布局几何不进结果。\n\n【当前状态/待办】ARG-38 已完成并待人类验收；旧 pending：canonical 删除对 QEA draft 引用保护（canonical-qea-draft）仍待确认；原真实业务 QEA draft 验证计划 overseer-validation-qea-fast-001 仍 pending。",
       "attributes": [
         {
           "name": "memoryTier",
@@ -4682,7 +4682,7 @@
         {
           "name": "lastSummaryAt",
           "value": "2026-12-26",
-          "description": "ARG-37: QEA draft semantic index delivered (1c38f69); AT-qea-draft-semantic-01..08; ARG-38 unblocked"
+          "description": "ARG-38: QEA draft semantic+hybrid retrieval delivered (36f2661); AT-qea-draft-retrieval-01..08"
         },
         {
           "name": "commit",
@@ -5060,13 +5060,13 @@
         },
         {
           "name": "nextAction",
-          "value": "start-ARG-38-qea-draft-semantic-retrieval",
-          "description": "ARG-37 done; ARG-38 (draft semantic retrieval) unblocked"
+          "value": "await-human-review-arg-38",
+          "description": "ARG-38 delivered; ready for human acceptance / next task"
         },
         {
           "name": "sessionHook",
-          "value": "qea-draft-semantic-index-delivered-unblocks-ARG-38",
-          "description": "T2 详情 overseer-qea-draft-semantic-index-001"
+          "value": "qea-draft-semantic-retrieval-delivered",
+          "description": "T2 详情 overseer-qea-draft-semantic-retrieval-001"
         },
         {
           "name": "commit",
@@ -15576,6 +15576,11 @@
           "name": "commit",
           "value": "1c38f69",
           "description": "argo/scripts/graph-rag/qeaDraftSemanticIndex.js; tests/qea-draft-semantic-index.test.js; tests/acceptance-guardian.test.js"
+        },
+        {
+          "name": "commit",
+          "value": "36f2661",
+          "description": "argo/scripts/graph-rag/qeaDraftSemanticRetrieval.js; scripts/eval-qea-draft-retrieval.js; argo/scripts/qea-semantic-mcp.js; argo/scripts/systemarchitecture-mcp-server.js; argo/scripts/argo-mcp-server.js; argo/plugins/argo-cost-collector.js; sandbox/schema-decoupling/verify-all.js; tests/qea-draft-semantic-retrieval.test.js; tests/acceptance-guardian.test.js; tests/argo-mcp-tools.test.js; tests/workspace-write-guard.test.js; tests/qea-draft-perf-eval.test.js（QEA draft 语义+混合检索 + qea_semantic_search + 离线金标评测）"
         }
       ],
       "testcases": [
@@ -15641,6 +15646,13 @@
           "description": "GIVEN a QEA working-model draft snapshot; WHEN the draft semantic index syncs; THEN only working-model element/relationship/view records are embedded into the draft-only Neo4j namespace, a repeat sync is idempotent with 0 embeddings, moving geometry/routes/membership causes 0 re-embeddings, an external EA edit re-embeds only the changed record, deletions clear vectors, a profile change re-embeds all, the draft namespace stays isolated from canonical, unavailable embedding degrades gracefully, and canonical retrieval files stay unmodified.",
           "Input": "tests/qea-draft-semantic-index.test.js",
           "acceptanceCriteria": "tests/qea-draft-semantic-index.test.js"
+        },
+        {
+          "name": "AT-qea-draft-retrieval-01",
+          "type": "Acceptance Test",
+          "description": "GIVEN a QEA draft working model with a synced draft semantic index (including human edits made directly in EA); WHEN qea_semantic_search runs with a natural-language intent; THEN it returns relevant compact working-model cards (ea_guid/name/type/kind/score/snippet/provenance) with draftRevision, explicit freshness (fresh/stale/not-indexed/unknown), explicit coverage/truncated flags (topK/maxCards/maxBytes, never silent truncation) and structural expansion (1-2 relationship hops, composition/aggregation hierarchy, containing diagram members); package/diagram scope only returns objects in that range; unavailable embedding or draft index degrades to lexical snapshot + structure with explicit degraded reasons without error; hybrid weights/RRF and rerank reuse canonical shared config/env gates; canonical retrieval files stay unmodified; and an offline golden evaluation reports repeatable recall@k/MRR/latency.",
+          "Input": "tests/qea-draft-semantic-retrieval.test.js",
+          "acceptanceCriteria": "tests/qea-draft-semantic-retrieval.test.js"
         }
       ]
     },
@@ -16107,6 +16119,35 @@
           "name": "commit",
           "value": "1c38f69",
           "description": "argo/scripts/graph-rag/qeaDraftSemanticIndex.js; tests/qea-draft-semantic-index.test.js; tests/acceptance-guardian.test.js"
+        }
+      ]
+    },
+    {
+      "id": "overseer-qea-draft-semantic-retrieval-001",
+      "type": "Business Object",
+      "name": "任务总结：QEA draft 语义检索（复用 canonical 纯件 + draft 薄编排 + MCP 工具，ARG-38）",
+      "description": "任务记录（2026-12-26 · ARG-38 · 项目经理/项目总管）：QEA draft 语义检索（复用 canonical 纯件 + draft 薄编排 + MCP 工具）。\n\n【结果与证据】新增 argo/scripts/graph-rag/qeaDraftSemanticRetrieval.js：draft 检索薄编排（createQeaDraftSemanticRetrieval.search / searchQeaDraftSemantic）+ draft-only Neo4j 搜索 store（向量/全文查询、index revisions）。同 provider/model/dimensions 复用 liveEmbeddingProviderClient/Config、buildDraftQueryEmbeddingInput→composeQueryEmbeddingInput；混合融合原样调用 hybridRetrieval（fuseChannelSeeds/rrfFuse/hybridWeights/rrfK/hybridTopK/sanitizeFulltextQuery）；可选重排原样调用 rerankRetrieval（isRerankEnabled/rerankConfig/resolveRerankProvider/rerankCandidates/applyRerankOrder，fail-open）；索引文本仍用 canonical semanticRecordText；快照/草稿深读来自 qea-draft-target + qea-semantic-mcp.readDraftSnapshot（共享 draftRevision 算法）。能力：purpose 阈值语义（memory 0.55/audit 0.8，env/阈值可配）、package/diagram scope（Neo4j 与快照/结构扩展双侧约束）、结构化扩展（hops 0-2、composition/aggregation 父子、所在图示成员，可参数化）、紧凑卡片（ea_guid/name/type/kind/score/snippet/provenance + structural reason）、显式 freshness（fresh/stale/not-indexed/unknown）与 coverage/truncated（topK/maxCards/maxBytes/structural cap），布局几何默认不进结果；无 embedding/索引未就绪/索引不可用时退化为 .qea snapshot lexical + structure 并标注 degraded reasons，不报错不阻塞。MCP 只读工具 qea_semantic_search 注册 tools/list + argo-mcp-server 白名单 + cost collector QEA 集 + sandbox verify-all。离线金标评测 scripts/eval-qea-draft-retrieval.js（名称/描述/关系/跨关系/视图 5 问，确定性 token-hash embedding，recall@1=0.2/recall@3=0.8/MRR=0.5，延迟记录，可复跑）。\n验收 tests/qea-draft-semantic-retrieval.test.js（AT-qea-draft-retrieval-01..08）+ tests/acceptance-guardian.test.js 注册 + tests/qea-draft-perf-eval.test.js（QEA 工具 7/all 23）；定向回归 pass；canonical 检索文件零改动（AT-06 守卫）；validateSystemArchitecture passed。\n\n【关键决策与被否】不改 canonical 检索代码，仅原样复用纯件；draft 薄编排新文件；重排沿用 canonical env 门控（仅 ARGO_SEMANTIC_RERANK=1，fail-open）；默认 draft 检索开启 hybrid 融合但权重/RRF 全部取 canonical 共享配置（未复制常量）；阈值复用 canonical 环境变量命名与默认语义；结构扩展默认开启但受 scope 与预算约束。\n\n【陷阱与修复】测试中 MCP 路由会经 ARGO_ENV_FILE/HOME 读到本机 ~/.argo/.env 并真实调用嵌入/Neo4j（约 12s）；以临时 ARGO_ENV_FILE+HOME 指向不存在 .env 强制降级路径实现快速确定性测试。新增第 7 个 QEA 工具导致 perf harness 固定 schema 计数断言（qeaTools 6/allTools 22）需同步更新为 7/23。\n\n【本次 T2 目标】overseer-qea-draft-semantic-retrieval-001",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "ACTIVE"
+        },
+        {
+          "name": "sessionDate",
+          "value": "2026-12-26"
+        },
+        {
+          "name": "issue",
+          "value": "ARG-38"
+        },
+        {
+          "name": "commit",
+          "value": "36f2661",
+          "description": "argo/scripts/graph-rag/qeaDraftSemanticRetrieval.js; scripts/eval-qea-draft-retrieval.js; argo/scripts/qea-semantic-mcp.js; argo/scripts/systemarchitecture-mcp-server.js; argo/scripts/argo-mcp-server.js; argo/plugins/argo-cost-collector.js; sandbox/schema-decoupling/verify-all.js; tests/qea-draft-semantic-retrieval.test.js; tests/acceptance-guardian.test.js; tests/argo-mcp-tools.test.js; tests/workspace-write-guard.test.js; tests/qea-draft-perf-eval.test.js"
         }
       ]
     }
@@ -20403,7 +20444,8 @@
         "overseer-harness-view-relations-001",
         "overseer-rerank-native-qwen-transport-001",
         "overseer-recall-before-acting-001",
-        "overseer-qea-draft-semantic-index-001"
+        "overseer-qea-draft-semantic-index-001",
+        "overseer-qea-draft-semantic-retrieval-001"
       ],
       "included_relationships": []
     },
