@@ -16598,6 +16598,11 @@
         {
           "name": "source",
           "value": "webfetch: 官方产品页/文档 + arXiv API + GitHub API（BAILIAN MCP 未挂载）"
+        },
+        {
+          "name": "commit",
+          "value": "a410b9c",
+          "description": "design/KG/SystemArchitecture.json; archgraph.qea（ARG-41 洞察报告：AI辅助建模与4+1视图业界实践）"
         }
       ]
     },
@@ -16626,6 +16631,11 @@
         {
           "name": "relatedInsight",
           "value": "insight-report-ai-modeling-4plus1-001"
+        },
+        {
+          "name": "commit",
+          "value": "a410b9c",
+          "description": "design/KG/SystemArchitecture.json; archgraph.qea（ARG-41 T2 洞察记忆：AI辅助建模与4+1视图业界能力）"
         }
       ]
     }
