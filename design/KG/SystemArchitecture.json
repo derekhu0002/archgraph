@@ -16499,6 +16499,11 @@
         {
           "name": "issue",
           "value": "ARG-41"
+        },
+        {
+          "name": "commit",
+          "value": "0959b20",
+          "description": "design/KG/SystemArchitecture.json; archgraph.qea（ARG-41 T2 讨论评估：架构师视角人机协同工作模式与 ArchGraph 支持度）"
         }
       ]
     }
