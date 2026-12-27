@@ -26,7 +26,8 @@ const MEMBERS_BY_VIEW = {
     'overseer-diagram-redraw-dark-001', 'overseer-doubao-adaptation-001', 'overseer-email-format-ref-001',
     'overseer-failure-exp-concept-001', 'overseer-federation-center-design-001', 'overseer-federation-vision-001',
     'overseer-memory-tiers-001', 'overseer-milestone-schema-bundle-decoupling-001', 'overseer-paper-writing-001',
-    'overseer-retrieval-recall-first-001', 'overseer-site-refresh-0.26.2-001', 'overseer-vision-001',
+    'overseer-qea-draft-model-aligned-001', 'overseer-retrieval-recall-first-001',
+    'overseer-self-evolution-metrics-routine-001', 'overseer-site-refresh-0.26.2-001', 'overseer-vision-001',
     'overseer-wiki-eval-001', 'schema-ea-mdg-qea',
   ],
   'overseer-rules-001': [
@@ -49,7 +50,8 @@ const MEMBERS_BY_VIEW = {
   ],
   'overseer-product-001': [
     'overseer-agent-model-unification-001', 'overseer-archgraph-intro-pdf-001', 'overseer-codex-adaptation-001',
-    'overseer-community-linkage-001', 'overseer-framework-series-001', 'overseer-homepage-v3-kglibrary-retire-001',
+    'overseer-community-linkage-001', 'overseer-discussion-architect-first-workmode-001',
+    'overseer-framework-series-001', 'overseer-homepage-v3-kglibrary-retire-001',
     'overseer-langgraph-windmill-paperclip-001',
     'overseer-multiagent-delegation-plan-001', 'overseer-site-v2-outline-detail-pages-milestone-001',
     'overseer-teamai-insight-001', 'overseer-view-geometry-route-fix-001',
