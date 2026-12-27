@@ -10303,6 +10303,11 @@
           "name": "commit",
           "value": "006a243",
           "description": "tests/agent-search-diagnosis.test.js（AT-04 边界守卫：skill 脚本不得回到全局 scripts）; tests/acceptance-guardian.test.js（登记 agent-search-diagnosis 交付物覆盖）"
+        },
+        {
+          "name": "commit",
+          "value": "3f6073e",
+          "description": "design/KG/SystemArchitecture.json; archgraph.qea（更新诊断 skill 模型：脚本就近边界、反馈提交能力、AT-01..10）"
         }
       ]
     },
@@ -16564,6 +16569,11 @@
         {
           "name": "issue",
           "value": "ARG-22"
+        },
+        {
+          "name": "commit",
+          "value": "3f6073e",
+          "description": "design/KG/SystemArchitecture.json; archgraph.qea（ARG-22 反馈巡检 Routine + 诊断 skill 边界任务总结记忆）"
         }
       ]
     }
