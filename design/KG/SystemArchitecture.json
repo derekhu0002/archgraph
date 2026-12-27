@@ -16476,6 +16476,31 @@
           "description": "design/KG/SystemArchitecture.json; archgraph.qea（自进化指标契约与周检 Routine 决策记忆）"
         }
       ]
+    },
+    {
+      "id": "overseer-discussion-architect-first-workmode-001",
+      "type": "Business Object",
+      "name": "讨论评估：架构师视角的人机协同工作模式与 ArchGraph 支持度（ARG-41）",
+      "parent": "project-overseer-001",
+      "description": "讨论记录（2026-12-27 · ARG-41 · 项目总管）：评估 ArchGraph 对『架构师视角的人机协同工作模式』的支持度。\n【结论】底座与思路同构（单一意图图谱 + 分层视图/可插拔本体；.qea Draft Model 语义化且 ARG-39 全链路去布局；人类 EA 草稿→语义 diff→Agent 建议→人类裁决写回 WP2792/ea-human-reconcile；AI 写入治理 preview/apply、去重/无损、验收用例/commit 溯源；Actor 组织/分层记忆/正式委派技能；web 图谱编辑器与跨进程写锁），但尚未端到端『很好地支持』，缺三处关键连接：①草图→AI 补全缺显式架构描述状态（sketch/设计中/已实现/已验证/漂移、as-is/to-be）与 AI 补全提议（缺模块/接口/边界问题）；②描述↔现实缺自动校准/漂移检测与模块 verified/freshness；③描述→解耦模块→委派 Agent 缺自动委派契约生成、无 per-actor/per-module 写授权，递归总管委派仍为 PLANNED（overseer-multiagent-delegation-plan-001；护栏：深度 3、扇出上限、权限继承但单调收窄、单写者、压缩摘要回传、产物落图）；④人类掌握上层缺模块地图+模块状态+一键下钻证据的驾驶舱。\n【关键判断/建议】最小闭环分阶段待人类裁决：P0 工作模式建模+kickoff skill；P1 草稿/双态与 AI 补全提议；P2 一致性闭环（可执行验收作证据）；P3 架构绑定分层委派；P4 人类上层 cockpit。批判提醒：架构描述≠系统本身，只能靠可执行验收/运行证据收敛；模块边界是人的决策权；递归委派必须有界且权限收窄。\n【待人类裁决】先落地/登记哪一步（已通过 issue interaction 询问）。\n【目标 T2】overseer-discussion-architect-first-workmode-001\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-discussion-architect-first-workmode-001",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "ACTIVE"
+        },
+        {
+          "name": "sessionDate",
+          "value": "2026-12-27"
+        },
+        {
+          "name": "issue",
+          "value": "ARG-41"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -20796,7 +20821,8 @@
         "overseer-archgraph-intro-pdf-001",
         "overseer-codex-adaptation-001",
         "overseer-site-v2-outline-detail-pages-milestone-001",
-        "overseer-langgraph-windmill-paperclip-001"
+        "overseer-langgraph-windmill-paperclip-001",
+        "overseer-discussion-architect-first-workmode-001"
       ],
       "included_relationships": []
     },
