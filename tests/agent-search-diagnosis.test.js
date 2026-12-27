@@ -218,6 +218,12 @@ test('AT-agent-search-diagnosis-04: the skill + script ship with the framework a
   assert.ok(fs.existsSync(path.join(ROOT, 'argo', 'skills', 'agent-search-diagnosis', 'scripts', 'agentFeedbackSubmit.js')), 'feedback submit script must exist');
   assert.match(skill, /agentFeedbackSubmit\.js/, 'skill must document the feedback submit script');
   assert.match(skill, /\[argo-feedback\]/, 'skill must document the feedback issue marker');
+  // Boundary: skill-specific scripts live under the skill, never in global script dirs.
+  assert.ok(!fs.existsSync(path.join(ROOT, 'argo', 'scripts', 'agentSearchDiagnose.js')), 'diagnose script must not live in argo/scripts');
+  assert.ok(!fs.existsSync(path.join(ROOT, 'scripts', 'agentSearchDiagnose.js')), 'diagnose script must not live in scripts/');
+  assert.ok(!fs.existsSync(path.join(ROOT, 'scripts', 'agentFeedbackSubmit.js')), 'feedback script must not live in scripts/');
+  const skillScripts = fs.readdirSync(path.join(ROOT, 'argo', 'skills', 'agent-search-diagnosis', 'scripts')).sort();
+  assert.deepEqual(skillScripts, ['agentFeedbackSubmit.js', 'agentSearchDiagnose.js'], 'all skill scripts stay colocated under the skill');
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   assert.ok(pkg.files.includes('argo/skills/agent-search-diagnosis'), 'npm package must ship the skill');
   const installer = fs.readFileSync(path.join(ROOT, 'install-argo.ps1'), 'utf8');
