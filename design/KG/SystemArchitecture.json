@@ -10188,7 +10188,7 @@
       ]
     },
     {
-      "description": "Agent 搜索诊断 Skill（2026-09-23，项目总管）。把**一次 Agent 会话**变成一份自包含的『诊断包』：现场出诊断总结 + 聚合关键数据到一个目录，用户打包回传即可进一步分析优化。数据源（人类伙伴选：两者结合）：主=宿主会话 NDJSON（opencode export，含每个工具完整入参/输出+时间戳+tokens）；辅=框架后台日志 <workspace>/.argo/temp/agent-cost-log.ndjson。输出（固定目录，bundle 版本 temp2.2）：<workspace>/.argo/temp/diagnosis/<session-id>/{diagnosis.md, metrics.json, session.ndjson, cost-log.slice.ndjson, manifest.json}。脚本 argo/scripts/agentSearchDiagnose.js（零依赖、确定性、只读）：算 轮次/工具调用(图·仓)/后端往返/双轨耗时(model·mcp·repo)/token 随轮次增长/过度搜索信号(重复调用、重复读同一文件、空结果·失败、最长无进展连续)/最贵调用，并写 diagnosis.md（含启发式建议，供 Agent 复核补解读）。SKILL.md 流程：导出会话→跑脚本→Agent 复核补『根因解读』→交付 bundle 路径供打包。部署：随 argo-deploy 下发到 Copilot/Cursor/OpenCode/DSH/OpenClaw（package.json files + install-argo.ps1 均已加）。验收 tests/agent-search-diagnosis.test.js（AT-01..04）。定位：与 R7 harness（批量化 A/B）、成本日志（后台指标）互补——本 skill 面向『单会话现场诊断』。",
+      "description": "Agent 搜索诊断 Skill（2026-09-23，项目总管）。把**一次 Agent 会话**变成一份自包含的『诊断包』：现场出诊断总结 + 聚合关键数据到一个目录，用户打包回传即可进一步分析优化；如确认是性能/效率问题，还可把聚合指标 + 复核解读提交成 Paperclip 反馈 issue 给框架维护者（title `[argo-feedback]`，body 含 `argo-feedback:v1` 标记）。数据源（人类伙伴选：两者结合）：主=宿主会话 NDJSON（opencode export，含每个工具完整入参/输出+时间戳+tokens）；辅=框架后台日志 <workspace>/.argo/temp/agent-cost-log.ndjson。输出（固定目录，bundle 版本 temp2.2）：<workspace>/.argo/temp/diagnosis/<session-id>/{diagnosis.md, metrics.json, session.ndjson, cost-log.slice.ndjson, manifest.json}。边界：skill 专属脚本全部随 skill 目录就近放置于 `argo/skills/agent-search-diagnosis/scripts/`（不放进全局 `argo/scripts` 或 `scripts/`）。脚本 `agentSearchDiagnose.js`（零依赖、确定性、只读）：算 轮次/工具调用(图·仓)/后端往返/双轨耗时(model·mcp·repo)/token 随轮次增长/过度搜索信号(重复调用、重复读同一文件、空结果·失败、最长无进展连续)/最贵调用，并写 diagnosis.md（含启发式建议，供 Agent 复核补解读）。反馈脚本 `agentFeedbackSubmit.js`：只发送聚合 metrics + `## Agent 复核解读`（绝不内联/上传原始 session.ndjson）；`--submit` 在 Paperclip 环境中按维护者/项目解析后创建反馈 issue，缺少目标时打印移交模板不猜测收件人。SKILL.md 流程：导出会话→跑诊断脚本→Agent 复核补『根因解读』→交付 bundle 路径供打包→（确认性能问题时）构建/提交反馈 issue。部署：仅 OpenCode（会话摄取依赖 opencode export/session JSON；package.json files 含 skill 根目录，install-argo.ps1 拷贝整个 skill 目录含 scripts）。验收 tests/agent-search-diagnosis.test.js（AT-01..10，含脚本就近边界守卫）。定位：与 R7 harness（批量化 A/B）、成本日志（后台指标）互补——本 skill 面向『单会话现场诊断』与反馈闭环。",
       "id": "agent-search-diagnosis-skill-001",
       "name": "agent-search-diagnosis（Agent 搜索诊断 Skill）",
       "parent": "1249",
@@ -10217,8 +10217,29 @@
         {
           "Input": "tests/agent-search-diagnosis.test.js",
           "acceptanceCriteria": "tests/agent-search-diagnosis.test.js",
-          "description": "GIVEN 框架包与安装器；WHEN 检查；THEN skill+脚本存在、npm files 包含该 skill、install-argo 将其部署到各宿主。",
+          "description": "GIVEN 框架包与安装器；WHEN 检查；THEN skill 与其 scripts/ 子目录存在（skill 专属脚本就近放在 skill 下，不回到全局 scripts）、npm files 包含该 skill、install-argo 仅部署到 OpenCode。",
           "name": "AT-agent-search-diagnosis-04",
+          "type": "Acceptance Test"
+        },
+        {
+          "Input": "tests/agent-search-diagnosis.test.js",
+          "acceptanceCriteria": "tests/agent-search-diagnosis.test.js",
+          "description": "GIVEN 会话诊断包；WHEN 构建反馈；THEN 生成标题含 [argo-feedback]、正文含 argo-feedback:v1 与聚合指标/复核解读的反馈，且绝不内联原始 session.ndjson。",
+          "name": "AT-agent-search-diagnosis-08",
+          "type": "Acceptance Test"
+        },
+        {
+          "Input": "tests/agent-search-diagnosis.test.js",
+          "acceptanceCriteria": "tests/agent-search-diagnosis.test.js",
+          "description": "GIVEN Paperclip 环境与维护者/项目信息；WHEN --submit；THEN 解析维护者/项目并创建指派给维护者的反馈 issue，正文含标记且不上传原始会话。",
+          "name": "AT-agent-search-diagnosis-09",
+          "type": "Acceptance Test"
+        },
+        {
+          "Input": "tests/agent-search-diagnosis.test.js",
+          "acceptanceCriteria": "tests/agent-search-diagnosis.test.js",
+          "description": "GIVEN 缺少 Paperclip 目标；WHEN 构建反馈；THEN 不猜测收件人，打印可移交的反馈模板。",
+          "name": "AT-agent-search-diagnosis-10",
           "type": "Acceptance Test"
         }
       ],
@@ -10267,6 +10288,21 @@
         {
           "name": "deliveryStatus",
           "value": "delivered"
+        },
+        {
+          "name": "commit",
+          "value": "0c12da1",
+          "description": "argo/skills/agent-search-diagnosis/SKILL.md; argo/skills/agent-search-diagnosis/scripts/agentSearchDiagnose.js (moved from argo/scripts); argo/skills/agent-search-diagnosis/scripts/agentFeedbackSubmit.js; tests/agent-search-diagnosis.test.js"
+        },
+        {
+          "name": "commit",
+          "value": "4eb16f0",
+          "description": "tests/overseer-ltm-layering.test.js（同步新增 T2 memory cards 后的 LTM 分层守卫）"
+        },
+        {
+          "name": "commit",
+          "value": "006a243",
+          "description": "tests/agent-search-diagnosis.test.js（AT-04 边界守卫：skill 脚本不得回到全局 scripts）; tests/acceptance-guardian.test.js（登记 agent-search-diagnosis 交付物覆盖）"
         }
       ]
     },
@@ -16506,6 +16542,30 @@
           "description": "design/KG/SystemArchitecture.json; archgraph.qea（ARG-41 T2 讨论评估：架构师视角人机协同工作模式与 ArchGraph 支持度）"
         }
       ]
+    },
+    {
+      "id": "overseer-feedback-routine-diagnosis-skill-001",
+      "type": "Business Object",
+      "name": "任务总结：反馈巡检 Routine、诊断 Skill 反馈提交与脚本就近边界（ARG-22）",
+      "description": "任务总结（2026-12-27 · ARG-22 · 项目经理·archgraph）。\n\n【结果与证据】\n1) 建了反馈巡检 Routine『反馈 Issue 巡检（问题反馈 → 诊断 → 优化）』（id c7189719-b68f-4d8f-ad72-ba98b93ce4bf，active，负责人本 Agent，项目 archgraph）：每日 09:00 Asia/Shanghai（cron 0 9 * * *，trigger a7ef98ae-ee85-4679-9a10-6099255a4b91，nextRunAt 2026-12-28T01:00:00Z），concurrency=coalesce_if_active、catchUp=skip_missed、activityGate=require_external_activity（scope=company）。职责：筛出 [argo-feedback]（正文 argo-feedback:v1）等反馈 issue → 判断是否真实性能/效率问题 → 用确定性 harness/diagnosis metrics 复现并做最小改动 → 过护栏（npm test 0 fail、Docker acceptance、validate、覆盖率）才接受 → 回复反馈 issue；无反馈如实报告。原自进化周检 Routine 保持暂停、未改动。\n2) diagnosis skill 增加反馈提交能力：新增 argo/skills/agent-search-diagnosis/scripts/agentFeedbackSubmit.js（构建仅含聚合 metrics + `## Agent 复核解读` 的隐私安全反馈；--submit 走 Paperclip API 按维护者/项目创建 [argo-feedback] issue；缺目标时打印移交模板不猜测），SKILL.md 增第 5 步与隐私红线；诊断脚本 agentSearchDiagnose.js 从 argo/scripts 移入 skill 的 scripts/ 下；install-argo 拷贝整个 skill 目录、package.json files 已含 skill 根目录。提交 0c12da1。\n3) 架构边界落实：新增/加强 tests/agent-search-diagnosis.test.js AT-04 —— 断言 skill 专属脚本只存在于 argo/skills/agent-search-diagnosis/scripts/（argo/scripts 与 scripts/ 不得残留），并在 acceptance-guardian 登记该交付物覆盖；目标测试 17/17 通过。提交 006a243（含 4eb16f0 的 LTM 守卫同步）。\n4) Issue 清理：公司当前 open issue 中仅剩 ARG-41（创建于本次请求之后、已答复的讨论任务，in_review 待用户）；其余均已 done/cancelled，无 [argo-feedback] 待处理。\n5) 图谱登记：本任务更新 agent-search-diagnosis-skill-001 描述（新脚本位置/反馈能力/OpenCode-only 部署/AT-01..10）并登记 commit 0c12da1、4eb16f0、006a243；经 MCP 更新，canonical JSON+QEA 投影+NEO4J 同步通过。\n\n【关键决策】\n- 边界原则（人类伙伴明确要求）：只属于某个 skill 的脚本必须就近放在该 skill 的 scripts/ 下，不进全局 scripts/；全局仅保留跨 skill 共享 harness（如 agent-cost-eval.js）。以 AT-04 断言固化，防止回退。\n- 反馈 issue 只携带聚合指标与 Agent 复核解读，绝不内联/上传原始 session.ndjson（隐私红线）；无 Paperclip 目标时不猜收件人。\n- 反馈巡检 Routine 用 activity gate，静默无外部活动时跳过；每日 09:00 固定时区 Asia/Shanghai。\n\n【先前问题/修复】\n- 症状：图谱中 skill 描述仍指向旧全局脚本路径与旧的 Copilot/Cursor/DSH/OpenClaw 部署范围；原因：0c12da1 只改了代码/测试未同步图；修复：本次经 MCP 更新描述与 testcases（无损门禁确认仅更新过时 token）并登记 commit。\n- 症状：之前的 run 被取消导致只留下 commit 未回复；本次补建 Routine、补边界测试/图谱登记与回复。\n\n【本次 T2 目标】本元素\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-feedback-routine-diagnosis-skill-001",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "ACTIVE"
+        },
+        {
+          "name": "sessionDate",
+          "value": "2026-12-27"
+        },
+        {
+          "name": "issue",
+          "value": "ARG-22"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -20472,7 +20532,8 @@
         "archgraph-argo-0-30-20-qea-draft-wsl",
         "overseer-argo-0-30-22-release-001",
         "overseer-qea-draft-model-aligned-001",
-        "overseer-self-evolution-metrics-routine-001"
+        "overseer-self-evolution-metrics-routine-001",
+        "overseer-feedback-routine-diagnosis-skill-001"
       ],
       "included_relationships": [
         "overseer-wiki-eval-rel-001",
