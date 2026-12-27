@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
-const diag = require('../argo/scripts/agentSearchDiagnose.js');
+const diag = require('../argo/skills/agent-search-diagnosis/scripts/agentSearchDiagnose.js');
 
 function tmpWs() { return fs.mkdtempSync(path.join(os.tmpdir(), 'diag-test-')); }
 function ndjson(events) { return events.map(e => JSON.stringify(e)).join('\n') + '\n'; }
@@ -113,13 +113,111 @@ test('AT-agent-search-diagnosis-06: human wait is separated from agent/tool time
   assert.equal(big.overview.contextBlowup.max, 150000);
 });
 
+test('AT-agent-search-diagnosis-08: feedback builder turns a bundle into a concise, privacy-safe Paperclip issue', () => {
+  const ws = tmpWs();
+  try {
+    const bundle = path.join(ws, '.argo', 'temp', 'diagnosis', 's1');
+    fs.mkdirSync(bundle, { recursive: true });
+    fs.writeFileSync(path.join(bundle, 'metrics.json'), JSON.stringify({
+      bundleVersion: 'temp2.2', schemaVersion: 1, workspace: ws, sessionId: 's1',
+      overview: { steps: 4, toolCalls: 7, roundTrips: 2, tokens: 9000, mcpMs: 1400, repoToolMs: 300, modelMs: 2300, humanWaitMs: 0, toolErrors: 1, emptyResults: 3 },
+      overSearch: { duplicateCalls: [{ tool: 'grep', count: 2 }], repeatedReads: [], emptyOrError: 3, noProgressStreak: 3 },
+    }));
+    fs.writeFileSync(path.join(bundle, 'diagnosis.md'), '# Agent 搜索诊断报告\n\n## 概览\n\n## Agent 复核解读\n\n根因：重复 grep 且未先查图（review-xyz）。\n');
+    fs.writeFileSync(path.join(bundle, 'manifest.json'), JSON.stringify({ bundleVersion: 'temp2.2', schemaVersion: 1, workspace: ws, sessionId: 's1', files: [{ path: 'diagnosis.md', bytes: 10 }] }));
+    fs.writeFileSync(path.join(bundle, 'session.ndjson'), '{"secret":"SECRET_RAW_SESSION_TOKEN"}\n');
+
+    const fb = require('../argo/skills/agent-search-diagnosis/scripts/agentFeedbackSubmit.js');
+    const built = fb.buildFeedback({ bundle, symptom: '检索轮次过多' });
+    assert.ok(built.title.startsWith('[argo-feedback]'), 'title carries the feedback marker');
+    assert.match(built.title, /检索轮次过多/);
+    assert.match(built.body, /argo-feedback:v1/, 'body carries the machine marker');
+    assert.match(built.body, /Agent 复核解读/);
+    assert.match(built.body, /review-xyz/, 'agent review section is carried');
+    assert.match(built.body, /roundTrips|图↔仓往返|往返/);
+    assert.ok(!built.body.includes('SECRET_RAW_SESSION_TOKEN'), 'raw session content must never be inlined');
+  } finally { fs.rmSync(ws, { recursive: true, force: true }); }
+});
+
+test('AT-agent-search-diagnosis-09: --submit files the feedback issue to a maintainer resolved via the Paperclip API', async () => {
+  const http = require('node:http');
+  const ws = tmpWs();
+  const requests = [];
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => {
+      let parsed = null; try { parsed = JSON.parse(body); } catch { /* ignore */ }
+      requests.push({ method: req.method, url: req.url, body: parsed, headers: req.headers });
+      res.setHeader('content-type', 'application/json');
+      if (req.method === 'GET' && /\/agents$/.test(req.url)) {
+        res.end(JSON.stringify([{ id: 'agent-1', name: '项目经理 · archgraph' }]));
+      } else if (req.method === 'GET' && /\/projects$/.test(req.url)) {
+        res.end(JSON.stringify([{ id: 'proj-1', name: 'archgraph' }]));
+      } else if (req.method === 'POST' && /\/issues$/.test(req.url)) {
+        res.statusCode = 201;
+        res.end(JSON.stringify({ id: 'issue-1', identifier: 'ARG-99', title: parsed.title, status: 'todo' }));
+      } else { res.statusCode = 404; res.end('{}'); }
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const bundle = path.join(ws, 'bundle');
+    fs.mkdirSync(bundle, { recursive: true });
+    fs.writeFileSync(path.join(bundle, 'metrics.json'), JSON.stringify({ bundleVersion: 'temp2.2', schemaVersion: 1, workspace: ws, sessionId: 's2', overview: { steps: 2, toolCalls: 3, roundTrips: 1, tokens: 100 }, overSearch: { duplicateCalls: [], repeatedReads: [], emptyOrError: 0, noProgressStreak: 0 } }));
+    fs.writeFileSync(path.join(bundle, 'diagnosis.md'), '# Agent 搜索诊断报告\n## Agent 复核解读\n\n根因=重复调用。\n');
+    fs.writeFileSync(path.join(bundle, 'manifest.json'), JSON.stringify({ bundleVersion: 'temp2.2', schemaVersion: 1, workspace: ws, sessionId: 's2', files: [] }));
+
+    const fb = require('../argo/skills/agent-search-diagnosis/scripts/agentFeedbackSubmit.js');
+    const out = await fb.submitFeedback({
+      bundle, symptom: '图↔仓往返过多',
+      apiUrl: `http://127.0.0.1:${server.address().port}`, token: 'tkn', companyId: 'co-1',
+      maintainerName: '项目经理 · archgraph', projectName: 'archgraph',
+    });
+    assert.equal(out.identifier, 'ARG-99');
+    const post = requests.find((r) => r.method === 'POST');
+    assert.ok(post, 'must POST the issue');
+    assert.equal(post.url, '/api/companies/co-1/issues');
+    assert.equal(post.headers.authorization, 'Bearer tkn');
+    assert.equal(post.body.assigneeAgentId, 'agent-1');
+    assert.equal(post.body.projectId, 'proj-1');
+    assert.ok(post.body.title.startsWith('[argo-feedback]'));
+    assert.match(post.body.description, /argo-feedback:v1/);
+    assert.ok(typeof post.body.idempotencyKey === 'string' && post.body.idempotencyKey.length > 0);
+    assert.ok(requests.some((r) => r.method === 'GET' && /\/agents$/.test(r.url)), 'resolves maintainer by name');
+    assert.ok(requests.some((r) => r.method === 'GET' && /\/projects$/.test(r.url)), 'resolves project by name');
+  } finally {
+    server.close();
+    fs.rmSync(ws, { recursive: true, force: true });
+  }
+});
+
+test('AT-agent-search-diagnosis-10: without a Paperclip target the helper prints a handoff template instead of guessing', () => {
+  const ws = tmpWs();
+  try {
+    const bundle = path.join(ws, 'bundle');
+    fs.mkdirSync(bundle, { recursive: true });
+    fs.writeFileSync(path.join(bundle, 'metrics.json'), JSON.stringify({ bundleVersion: 'temp2.2', schemaVersion: 1, workspace: ws, sessionId: 's3', overview: { steps: 1, toolCalls: 1, roundTrips: 0, tokens: 10 }, overSearch: { duplicateCalls: [], repeatedReads: [], emptyOrError: 0, noProgressStreak: 0 } }));
+    fs.writeFileSync(path.join(bundle, 'diagnosis.md'), '# Agent 搜索诊断报告\n');
+    fs.writeFileSync(path.join(bundle, 'manifest.json'), JSON.stringify({ bundleVersion: 'temp2.2', schemaVersion: 1, workspace: ws, sessionId: 's3', files: [] }));
+    const fb = require('../argo/skills/agent-search-diagnosis/scripts/agentFeedbackSubmit.js');
+    const built = fb.buildFeedback({ bundle, symptom: '检索慢' });
+    assert.equal(built.submitted, undefined, 'buildFeedback never performs network writes');
+    assert.match(built.body, /反馈模板|未指定维护者|人工|转交|提交/);
+    assert.ok(fb.resolveTarget({ env: {} }).missing.includes('apiUrl'), 'missing Paperclip target is reported, not invented');
+  } finally { fs.rmSync(ws, { recursive: true, force: true }); }
+});
+
 test('AT-agent-search-diagnosis-04: the skill + script ship with the framework and deploy to OpenCode only', () => {
   assert.ok(fs.existsSync(path.join(ROOT, 'argo', 'skills', 'agent-search-diagnosis', 'SKILL.md')), 'skill must exist');
-  assert.ok(fs.existsSync(path.join(ROOT, 'argo', 'scripts', 'agentSearchDiagnose.js')), 'script must exist');
+  assert.ok(fs.existsSync(path.join(ROOT, 'argo', 'skills', 'agent-search-diagnosis', 'scripts', 'agentSearchDiagnose.js')), 'script must exist');
   const skill = fs.readFileSync(path.join(ROOT, 'argo', 'skills', 'agent-search-diagnosis', 'SKILL.md'), 'utf8');
   assert.match(skill, /name: agent-search-diagnosis/);
   assert.match(skill, /agentSearchDiagnose\.js/, 'skill must invoke the diagnose script');
   assert.match(skill, /diagnosis\//, 'skill must document the bundle dir');
+  assert.ok(fs.existsSync(path.join(ROOT, 'argo', 'skills', 'agent-search-diagnosis', 'scripts', 'agentFeedbackSubmit.js')), 'feedback submit script must exist');
+  assert.match(skill, /agentFeedbackSubmit\.js/, 'skill must document the feedback submit script');
+  assert.match(skill, /\[argo-feedback\]/, 'skill must document the feedback issue marker');
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   assert.ok(pkg.files.includes('argo/skills/agent-search-diagnosis'), 'npm package must ship the skill');
   const installer = fs.readFileSync(path.join(ROOT, 'install-argo.ps1'), 'utf8');
