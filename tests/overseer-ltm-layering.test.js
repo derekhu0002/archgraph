@@ -27,7 +27,7 @@ const MEMBERS_BY_VIEW = {
     'overseer-failure-exp-concept-001', 'overseer-federation-center-design-001', 'overseer-federation-vision-001',
     'overseer-memory-tiers-001', 'overseer-milestone-schema-bundle-decoupling-001', 'overseer-paper-writing-001',
     'overseer-qea-draft-model-aligned-001', 'overseer-retrieval-recall-first-001',
-    'overseer-self-evolution-metrics-routine-001', 'overseer-site-refresh-0.26.2-001', 'overseer-vision-001',
+    'overseer-feedback-routine-diagnosis-skill-001', 'overseer-self-evolution-metrics-routine-001', 'overseer-site-refresh-0.26.2-001', 'overseer-vision-001',
     'overseer-wiki-eval-001', 'schema-ea-mdg-qea',
   ],
   'overseer-rules-001': [
