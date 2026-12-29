@@ -16660,6 +16660,11 @@
         {
           "name": "issue",
           "value": "ARG-43"
+        },
+        {
+          "name": "commit",
+          "value": "3374062",
+          "description": "design/KG/SystemArchitecture.json; archgraph.qea（ARG-43 项目二 TARA 威胁分析实验建仓、唤醒、核验任务总结 T2 记忆）"
         }
       ]
     }
