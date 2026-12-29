@@ -4,10 +4,17 @@
   "description": "Deploy the ArchGraph ARGO toolchain, skills, and rules (schema, scripts, argo-init skill, global rule) with one command.",
   "license": "MIT",
   "bin": {
+    "archgraph-argo": "bin/archgraph-argo.js",
     "argo-deploy": "bin/argo-deploy.js",
     "argo-init": "bin/argo-init.js"
   },
   "files": [
+    "scripts/ea-web-service.js",
+    "scripts/ea-layout-store.js",
+    "scripts/modeler-cli.js",
+    "scripts/modeler-qea.js",
+    "scripts/modeler-service.js",
+    "web",
     "argo/scripts",
     "argo/schema",
     "argo/defaults",

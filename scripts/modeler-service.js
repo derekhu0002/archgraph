@@ -1,0 +1,430 @@
+'use strict';
+
+// Modeler HTTP service. The workspace .qea model is the only data source: every
+// read is parsed from SQLite and every write goes through modeler-qea's
+// EA-compatible working-model layer (backup + cross-process lock + transaction).
+
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const {
+  resolveQeaTarget,
+  assertQeaModel,
+  loadModelerSchema,
+  readModelerModel,
+  applyModelerMutations,
+} = require('./modeler-qea.js');
+
+const DEFAULT_HOST = '127.0.0.1';
+const DEFAULT_PORT = 8787;
+const MAX_BODY_BYTES = 2 * 1024 * 1024;
+const REPO_ROOT = path.resolve(__dirname, '..');
+
+const MIME = Object.freeze({
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+});
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function sendJson(res, status, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body, 'utf8'),
+  });
+  res.end(body);
+}
+
+function serveStatic(res, filePath, baseDir) {
+  const safe = path.resolve(filePath);
+  const base = path.resolve(baseDir || path.dirname(filePath));
+  if (safe !== base && !safe.startsWith(base + path.sep)) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    return res.end('forbidden');
+  }
+  if (!fs.existsSync(safe)) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    return res.end('not found');
+  }
+  const ext = path.extname(safe).toLowerCase();
+  res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+  return res.end(fs.readFileSync(safe));
+}
+
+function readBody(req, limit) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > limit) {
+        reject(new HttpError(413, `请求体过大（上限 ${limit} 字节）`));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+async function readJsonBody(req, limit) {
+  const payload = await readBody(req, limit);
+  if (!payload.trim()) return {};
+  try {
+    return JSON.parse(payload);
+  } catch (error) {
+    throw new HttpError(400, `JSON 解析失败：${error.message}`);
+  }
+}
+
+function statusForError(error) {
+  if (error instanceof HttpError) return error.status;
+  const message = String(error && error.message ? error.message : error);
+  if (/canonical-owned|read-only/i.test(message)) return 409;
+  if (/not found/i.test(message)) return 404;
+  if (/unsupported|required|must|not declared|no element type|no relationship type|invalid|too |multiple|matched/i.test(message)) return 400;
+  return 500;
+}
+
+function createModelerService(options = {}) {
+  const host = options.host || process.env.MODELER_HOST || DEFAULT_HOST;
+  const port = options.port !== undefined
+    ? options.port
+    : process.env.MODELER_PORT ? Number(process.env.MODELER_PORT) : DEFAULT_PORT;
+  const workspaceRoot = path.resolve(options.workspaceRoot || process.cwd());
+  const target = options.qeaPath
+    ? { qeaPath: path.resolve(options.qeaPath), workspaceRoot, source: options.source || 'explicit' }
+    : resolveQeaTarget({ workspaceRoot, qea: options.qea, env: options.env || process.env });
+  const qeaPath = target.qeaPath;
+  assertQeaModel(qeaPath);
+  const staticDir = path.resolve(options.staticDir || path.join(REPO_ROOT, 'web'));
+  const context = options.context || loadModelerSchema(workspaceRoot);
+
+  function readModel() {
+    return readModelerModel(qeaPath, { typeMapping: context.typeMapping });
+  }
+
+  function info() {
+    const model = readModel();
+    return {
+      workspaceRoot,
+      qeaPath,
+      qeaFile: path.basename(qeaPath),
+      source: target.source,
+      schema: {
+        language: context.language,
+        elementTypes: context.elementTypes,
+        relationshipTypes: context.relationshipTypes,
+        actorElementType: context.ontology.actorElementType || null,
+      },
+      counts: {
+        packages: model.packages.length,
+        elements: model.elements.length,
+        relationships: model.relationships.length,
+        diagrams: model.diagrams.length,
+      },
+      draftRevision: model.draftRevision,
+    };
+  }
+
+  async function mutate(mutations, dryRun) {
+    return applyModelerMutations({
+      qeaPath,
+      workspaceRoot,
+      mutations,
+      dryRun,
+      context,
+      lockOptions: options.lockOptions,
+    });
+  }
+
+  async function singleMutation(mutation, dryRun) {
+    const result = await mutate([mutation], dryRun);
+    return {
+      ok: true,
+      result: result.results[0],
+      draftRevision: result.draftRevision,
+      backup: result.backup || null,
+      dryRun: Boolean(dryRun),
+      written: result.written,
+    };
+  }
+
+  async function handle(req, res) {
+    const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    let pathname;
+    try {
+      pathname = decodeURIComponent(url.pathname);
+    } catch {
+      return sendJson(res, 400, { error: '非法的 URL 编码' });
+    }
+    try {
+      if (req.method === 'GET' && (pathname === '/' || pathname === '/index.html' || pathname === '/modeler.html')) {
+        return serveStatic(res, path.join(staticDir, 'modeler.html'), staticDir);
+      }
+      if (req.method === 'GET' && (pathname === '/modeler.js' || pathname === '/app.js' || pathname === '/style.css')) {
+        const targetName = pathname === '/modeler.js' ? 'modeler.js' : pathname.slice(1);
+        return serveStatic(res, path.join(staticDir, targetName), staticDir);
+      }
+      if (req.method === 'GET' && pathname.startsWith('/vendor/')) {
+        return serveStatic(res, path.join(staticDir, pathname.slice(1)), staticDir);
+      }
+
+      if (req.method === 'GET' && pathname === '/api/modeler/info') {
+        return sendJson(res, 200, info());
+      }
+      if (req.method === 'GET' && pathname === '/api/modeler/schema') {
+        return sendJson(res, 200, {
+          language: context.language,
+          elementTypes: context.elementTypes,
+          relationshipTypes: context.relationshipTypes,
+          actorElementType: context.ontology.actorElementType || null,
+        });
+      }
+      if (req.method === 'GET' && pathname === '/api/modeler/model') {
+        const model = readModel();
+        return sendJson(res, 200, {
+          info: info(),
+          packages: model.packages,
+          elements: model.elements,
+          relationships: model.relationships,
+          diagrams: model.diagrams,
+        });
+      }
+      if (req.method === 'GET' && pathname === '/api/modeler/packages') {
+        return sendJson(res, 200, { packages: readModel().packages });
+      }
+      if (req.method === 'GET' && pathname === '/api/modeler/elements') {
+        return sendJson(res, 200, { elements: readModel().elements });
+      }
+      if (req.method === 'GET' && pathname === '/api/modeler/relationships') {
+        return sendJson(res, 200, { relationships: readModel().relationships });
+      }
+      if (req.method === 'GET' && pathname === '/api/modeler/diagrams') {
+        return sendJson(res, 200, { diagrams: readModel().diagrams });
+      }
+
+      const diagramMatch = pathname.match(/^\/api\/modeler\/diagrams\/([^/]+)$/);
+      if (req.method === 'GET' && diagramMatch) {
+        const model = readModel();
+        const locator = diagramMatch[1];
+        const diagram = model.diagrams.find((entry) => entry.ea_guid === locator || entry.view_id === locator);
+        if (!diagram) throw new HttpError(404, `diagram not found: ${locator}`);
+        return sendJson(res, 200, { diagram });
+      }
+      const geometryMatch = pathname.match(/^\/api\/modeler\/diagrams\/([^/]+)\/geometry$/);
+      if (req.method === 'GET' && geometryMatch) {
+        const model = readModel();
+        const locator = geometryMatch[1];
+        const diagram = model.diagrams.find((entry) => entry.ea_guid === locator || entry.view_id === locator);
+        if (!diagram) throw new HttpError(404, `diagram not found: ${locator}`);
+        return sendJson(res, 200, { diagram: { ea_guid: diagram.ea_guid, view_id: diagram.view_id, name: diagram.view_name, provenance: diagram.provenance }, geometry: diagram.geometry, members: diagram.members });
+      }
+
+      if (req.method === 'POST' && pathname === '/api/modeler/mutations') {
+        const body = await readJsonBody(req, MAX_BODY_BYTES);
+        const result = await mutate(body.mutations, body.dryRun === true);
+        return sendJson(res, 200, result);
+      }
+      if (req.method === 'POST' && pathname === '/api/modeler/elements') {
+        const body = await readJsonBody(req, MAX_BODY_BYTES);
+        return sendJson(res, 200, await singleMutation({
+          type: 'addElement',
+          packageGuid: body.packageGuid,
+          element: body.element || body,
+          diagramGuid: body.diagramGuid || body.diagram_guid,
+          geometry: body.geometry,
+        }, body.dryRun === true));
+      }
+      if (req.method === 'POST' && pathname === '/api/modeler/relationships') {
+        const body = await readJsonBody(req, MAX_BODY_BYTES);
+        return sendJson(res, 200, await singleMutation({
+          type: 'addRelationship',
+          relationship: body.relationship || body,
+          diagramGuid: body.diagramGuid || body.diagram_guid,
+          path: body.path,
+          points: body.points,
+          geometry: body.geometry,
+          edge: body.edge,
+        }, body.dryRun === true));
+      }
+      if (req.method === 'POST' && pathname === '/api/modeler/diagrams') {
+        const body = await readJsonBody(req, MAX_BODY_BYTES);
+        return sendJson(res, 200, await singleMutation({
+          type: 'addDiagram',
+          packageGuid: body.packageGuid,
+          diagram: body.diagram || body,
+        }, body.dryRun === true));
+      }
+
+      const elementMatch = pathname.match(/^\/api\/modeler\/elements\/([^/]+)$/);
+      if (elementMatch) {
+        if (req.method === 'PATCH') {
+          const body = await readJsonBody(req, MAX_BODY_BYTES);
+          return sendJson(res, 200, await singleMutation({ type: 'updateElement', guid: elementMatch[1], patch: body.patch || body }, body.dryRun === true));
+        }
+        if (req.method === 'DELETE') {
+          const body = await readJsonBody(req, MAX_BODY_BYTES);
+          return sendJson(res, 200, await singleMutation({ type: 'removeElement', guid: elementMatch[1] }, body.dryRun === true));
+        }
+      }
+      const relationshipMatch = pathname.match(/^\/api\/modeler\/relationships\/([^/]+)$/);
+      if (relationshipMatch) {
+        if (req.method === 'PATCH') {
+          const body = await readJsonBody(req, MAX_BODY_BYTES);
+          return sendJson(res, 200, await singleMutation({ type: 'updateRelationship', guid: relationshipMatch[1], patch: body.patch || body }, body.dryRun === true));
+        }
+        if (req.method === 'DELETE') {
+          const body = await readJsonBody(req, MAX_BODY_BYTES);
+          return sendJson(res, 200, await singleMutation({ type: 'removeRelationship', guid: relationshipMatch[1] }, body.dryRun === true));
+        }
+      }
+      const diagramIdMatch = pathname.match(/^\/api\/modeler\/diagrams\/([^/]+)$/);
+      if (diagramIdMatch) {
+        if (req.method === 'PATCH') {
+          const body = await readJsonBody(req, MAX_BODY_BYTES);
+          return sendJson(res, 200, await singleMutation({ type: 'updateDiagram', guid: diagramIdMatch[1], patch: body.patch || body }, body.dryRun === true));
+        }
+        if (req.method === 'DELETE') {
+          const body = await readJsonBody(req, MAX_BODY_BYTES);
+          return sendJson(res, 200, await singleMutation({ type: 'removeDiagram', guid: diagramIdMatch[1] }, body.dryRun === true));
+        }
+      }
+      const layoutMatch = pathname.match(/^\/api\/modeler\/diagrams\/([^/]+)\/layout$/);
+      if (req.method === 'POST' && layoutMatch) {
+        const body = await readJsonBody(req, MAX_BODY_BYTES);
+        return sendJson(res, 200, await singleMutation({ type: 'layoutDiagram', diagramGuid: layoutMatch[1], mode: body.mode, options: body.options }, body.dryRun === true));
+      }
+      const diagramElementGeometryMatch = pathname.match(/^\/api\/modeler\/diagrams\/([^/]+)\/elements\/([^/]+)\/geometry$/);
+      if (req.method === 'PUT' && diagramElementGeometryMatch) {
+        const body = await readJsonBody(req, MAX_BODY_BYTES);
+        return sendJson(res, 200, await singleMutation({
+          type: 'setElementGeometry',
+          diagramGuid: diagramElementGeometryMatch[1],
+          guid: diagramElementGeometryMatch[2],
+          geometry: body.geometry || body,
+        }, body.dryRun === true));
+      }
+      const diagramElementMatch = pathname.match(/^\/api\/modeler\/diagrams\/([^/]+)\/elements\/([^/]+)$/);
+      if (diagramElementMatch) {
+        if (req.method === 'POST') {
+          const body = await readJsonBody(req, MAX_BODY_BYTES);
+          return sendJson(res, 200, await singleMutation({
+            type: 'addExistingElementToDiagram',
+            diagramGuid: diagramElementMatch[1],
+            guid: diagramElementMatch[2],
+            geometry: body.geometry,
+          }, body.dryRun === true));
+        }
+        if (req.method === 'DELETE') {
+          const body = await readJsonBody(req, MAX_BODY_BYTES);
+          return sendJson(res, 200, await singleMutation({
+            type: 'removeExistingElementFromDiagram',
+            diagramGuid: diagramElementMatch[1],
+            guid: diagramElementMatch[2],
+          }, body.dryRun === true));
+        }
+      }
+      const diagramRelationshipGeometryMatch = pathname.match(/^\/api\/modeler\/diagrams\/([^/]+)\/relationships\/([^/]+)\/geometry$/);
+      if (req.method === 'PUT' && diagramRelationshipGeometryMatch) {
+        const body = await readJsonBody(req, MAX_BODY_BYTES);
+        return sendJson(res, 200, await singleMutation({
+          type: 'setRelationshipGeometry',
+          diagramGuid: diagramRelationshipGeometryMatch[1],
+          guid: diagramRelationshipGeometryMatch[2],
+          path: body.path,
+          points: body.points,
+          geometry: body.geometry,
+          edge: body.edge,
+        }, body.dryRun === true));
+      }
+      const diagramRelationshipMatch = pathname.match(/^\/api\/modeler\/diagrams\/([^/]+)\/relationships\/([^/]+)$/);
+      if (diagramRelationshipMatch) {
+        if (req.method === 'POST') {
+          const body = await readJsonBody(req, MAX_BODY_BYTES);
+          return sendJson(res, 200, await singleMutation({
+            type: 'addExistingRelationshipToDiagram',
+            diagramGuid: diagramRelationshipMatch[1],
+            guid: diagramRelationshipMatch[2],
+            path: body.path,
+            points: body.points,
+            geometry: body.geometry,
+            edge: body.edge,
+          }, body.dryRun === true));
+        }
+        if (req.method === 'DELETE') {
+          const body = await readJsonBody(req, MAX_BODY_BYTES);
+          return sendJson(res, 200, await singleMutation({
+            type: 'removeExistingRelationshipFromDiagram',
+            diagramGuid: diagramRelationshipMatch[1],
+            guid: diagramRelationshipMatch[2],
+          }, body.dryRun === true));
+        }
+      }
+
+      return sendJson(res, 404, { error: `not found: ${pathname}` });
+    } catch (error) {
+      const status = statusForError(error);
+      if (status >= 500) console.error('[modeler-service]', error);
+      return sendJson(res, status, { error: error.message || String(error) });
+    }
+  }
+
+  const server = http.createServer((req, res) => {
+    handle(req, res).catch((error) => {
+      if (!res.headersSent) sendJson(res, 500, { error: error.message || String(error) });
+    });
+  });
+
+  function start() {
+    return new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(port, host, () => {
+        const address = server.address();
+        resolve({ host, port: address && address.port ? address.port : port });
+      });
+    });
+  }
+
+  function stop() {
+    return new Promise((resolve) => {
+      server.close(() => resolve());
+      if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
+    });
+  }
+
+  return {
+    server,
+    start,
+    stop,
+    handle,
+    info,
+    mutate,
+    qeaPath,
+    workspaceRoot,
+    context,
+  };
+}
+
+module.exports = {
+  DEFAULT_HOST,
+  DEFAULT_PORT,
+  HttpError,
+  createModelerService,
+};

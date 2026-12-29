@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ArchGraph Modeler · .qea</title>
+  <link rel="stylesheet" href="/vendor/maxgraph/maxgraph.css">
+  <style>
+    :root { --bg:#0f1720; --panel:#16212c; --line:#2a3a4a; --text:#e6edf3; --muted:#9fb0c0; --accent:#4da3ff; --warn:#ffb454; }
+    * { box-sizing: border-box; }
+    body { margin:0; font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--text); }
+    header { padding:12px 18px; border-bottom:1px solid var(--line); display:flex; gap:18px; align-items:baseline; flex-wrap:wrap; }
+    header h1 { font-size:18px; margin:0; }
+    .muted { color:var(--muted); font-size:12px; }
+    main { display:grid; grid-template-columns:260px 1fr 320px; height:calc(100vh - 58px); }
+    aside, section { min-height:0; overflow:auto; }
+    aside { background:var(--panel); border-right:1px solid var(--line); padding:12px; }
+    #right { border-right:0; border-left:1px solid var(--line); }
+    h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 8px; }
+    button, select, input, textarea { font:inherit; color:var(--text); background:#0d151d; border:1px solid var(--line); border-radius:6px; padding:6px 8px; }
+    button { cursor:pointer; background:#1d2c3a; }
+    button.primary { background:#1f5fa8; border-color:#2e7ad1; }
+    button:disabled { opacity:.45; cursor:not-allowed; }
+    label { display:block; margin:8px 0 4px; color:var(--muted); font-size:12px; }
+    input, select, textarea { width:100%; }
+    .row { display:flex; gap:8px; align-items:center; }
+    ul { list-style:none; margin:0; padding:0; }
+    #views li { padding:7px 8px; border:1px solid transparent; border-radius:6px; cursor:pointer; }
+    #views li:hover { background:#1c2b3a; }
+    #views li.active { background:#20405f; border-color:#2e7ad1; }
+    #canvas-wrap { position:relative; height:100%; background:#0b1218; }
+    #toolbar { position:absolute; top:10px; left:10px; z-index:2; display:flex; gap:8px; flex-wrap:wrap; }
+    svg { width:100%; height:100%; user-select:none; }
+    .node rect { fill:#1d3044; stroke:#4da3ff; stroke-width:2; rx:6; cursor:grab; }
+    .node.canonical rect { fill:#2c2638; stroke:#b28cff; stroke-dasharray:5 3; }
+    .node text { fill:#e6edf3; font-size:12px; pointer-events:none; }
+    .edge { stroke:#8fb4d9; stroke-width:2; fill:none; marker-end:url(#arrow); }
+    .edge.canonical { stroke:#b28cff; stroke-dasharray:5 3; }
+    .meta { font-size:11px; color:var(--muted); margin-top:6px; word-break:break-all; }
+    .pill { display:inline-block; padding:1px 7px; border-radius:999px; font-size:11px; border:1px solid var(--line); color:var(--muted); }
+    #feedback { margin-top:8px; font-size:12px; color:var(--warn); white-space:pre-wrap; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>ArchGraph Modeler</h1>
+    <span class="muted" id="qea-info">加载中…</span>
+    <span class="muted" id="schema-info"></span>
+  </header>
+  <main>
+    <aside id="left">
+      <h2>模型视图 (Diagrams)</h2>
+      <ul id="views"></ul>
+      <div class="meta" id="packages"></div>
+    </aside>
+    <section id="canvas-wrap">
+      <div id="toolbar">
+        <button id="btn-layout">自动布局</button>
+        <button id="btn-refresh">刷新</button>
+      </div>
+      <svg id="canvas" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="#8fb4d9"></path>
+          </marker>
+        </defs>
+        <g id="viewport"></g>
+      </svg>
+      <div class="meta" style="position:absolute;left:10px;bottom:10px;background:rgba(15,23,32,.85);padding:6px 10px;border-radius:6px;" id="canvas-hint">从左侧选择一个视图开始建模；坐标直接写入 .qea 的 EA 几何表。</div>
+    </section>
+    <aside id="right">
+      <h2>添加元素</h2>
+      <label>名称</label><input id="el-name" placeholder="元素名称">
+      <label>类型（来自工作区 schema）</label><select id="el-type"></select>
+      <label>说明</label><textarea id="el-desc" rows="2"></textarea>
+      <div class="row" style="margin-top:8px"><button class="primary" id="btn-add-element">添加到当前视图</button></div>
+      <h2 style="margin-top:18px;">添加关系</h2>
+      <label>起点</label><select id="rel-source"></select>
+      <label>类型（来自工作区 schema）</label><select id="rel-type"></select>
+      <label>终点</label><select id="rel-target"></select>
+      <label>名称</label><input id="rel-name" placeholder="留空使用关系类型">
+      <div class="row" style="margin-top:8px"><button class="primary" id="btn-add-relationship">添加到当前视图</button></div>
+      <div id="feedback"></div>
+      <div class="meta" id="selection-info"></div>
+    </aside>
+  </main>
+  <script src="/modeler.js"></script>
+</body>
+</html>

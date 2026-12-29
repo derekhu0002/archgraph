@@ -55,13 +55,19 @@ function probeBrowser() {
   if (registryPath && fs.existsSync(registryPath)) {
     return { ok: true, pw, executablePath: registryPath };
   }
-  const base = path.join(os.homedir(), 'AppData', 'Local', 'ms-playwright');
-  if (fs.existsSync(base)) {
+  const bases = [
+    path.join(os.homedir(), 'AppData', 'Local', 'ms-playwright'),
+    path.join(os.homedir(), '.cache', 'ms-playwright'),
+  ];
+  for (const base of bases) {
+    if (!fs.existsSync(base)) continue;
     const dirs = fs.readdirSync(base).filter((name) => /^chromium-\d+$/.test(name)).sort().reverse();
     for (const dir of dirs) {
-      const candidate = path.join(base, dir, 'chrome-win64', 'chrome.exe');
-      if (fs.existsSync(candidate)) {
-        return { ok: true, pw, executablePath: candidate };
+      for (const relative of [path.join('chrome-win64', 'chrome.exe'), path.join('chrome-linux', 'chrome'), path.join('chrome-linux64', 'chrome')]) {
+        const candidate = path.join(base, dir, relative);
+        if (fs.existsSync(candidate)) {
+          return { ok: true, pw, executablePath: candidate };
+        }
       }
     }
   }

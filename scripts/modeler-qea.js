@@ -1,0 +1,972 @@
+'use strict';
+
+// Modeler .qea data layer.
+//
+// The workspace .qea model is the ONLY source of truth for the modeler: reads
+// come from SQLite (semantic reads reuse qea-draft-target + qea-semantic-mcp),
+// writes go back to EA-compatible tables/columns/coordinates. Canonical
+// projection rows (anchored by the schema_id tag / schema_view_id style token)
+// are read-only here. Canonical JSON and Neo4j are never touched.
+
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { DatabaseSync } = require('node:sqlite');
+
+const { withFileLock } = require('../argo/scripts/file-lock.js');
+const syncLib = require('../argo/scripts/ea-qea-sync-lib.js');
+const layoutLib = require('../argo/scripts/ea-diagram-layout.js');
+const { loadSchemaBundleAndOntology, resolveTypeEnums } = require('../argo/scripts/schema-bundle.js');
+const mdg = require('../argo/scripts/ea-mdg.js');
+const draftTarget = require('../argo/scripts/qea-draft-target.js');
+const semanticQea = require('../argo/scripts/qea-semantic-mcp.js');
+
+const text = (value) => String(value === undefined || value === null ? '' : value);
+const newGuid = () => `{${crypto.randomUUID().toUpperCase()}}`;
+const READONLY_MESSAGE = 'canonical-owned QEA object is read-only through this interface; update the canonical graph with ARGO and let projection refresh QEA';
+
+function targetError(message, code) {
+  const error = new Error(message);
+  error.code = code;
+  error.action = 'Set ARGO_EA_QEA (or --qea) to an existing .qea model, or run argo-init to initialize the workspace';
+  return error;
+}
+
+// Resolve the .qea target with the same rules as argo-init/QEA tools:
+// explicit --qea > ARGO_EA_QEA (existing file, inside or outside the workspace)
+// > the single *.qea at the workspace root. Missing/ambiguous targets throw a
+// clear error and never open or modify any file.
+function resolveQeaTarget(options = {}) {
+  const workspaceRoot = path.resolve(options.workspaceRoot || process.cwd());
+  const env = options.env || process.env;
+  const explicit = text(options.qea).trim();
+  if (explicit) {
+    const candidates = path.isAbsolute(explicit)
+      ? [path.resolve(explicit)]
+      : [path.resolve(process.cwd(), explicit), path.resolve(workspaceRoot, explicit)];
+    for (const candidate of candidates) {
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+        return { qeaPath: candidate, workspaceRoot, source: '--qea' };
+      }
+    }
+    throw targetError(`--qea 指定的 .qea 文件不存在: ${explicit}（请检查路径或运行 argo-init）`, 'QEA_TARGET_MISSING');
+  }
+
+  const envTarget = text(env.ARGO_EA_QEA).trim();
+  if (envTarget) {
+    const candidate = path.isAbsolute(envTarget) ? path.resolve(envTarget) : path.resolve(workspaceRoot, envTarget);
+    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+      return { qeaPath: candidate, workspaceRoot, source: 'ARGO_EA_QEA' };
+    }
+    throw targetError(`ARGO_EA_QEA 指向的 .qea 文件不存在: ${envTarget}（请修正 ARGO_EA_QEA，或运行 argo-init）`, 'QEA_TARGET_MISSING');
+  }
+
+  let entries = [];
+  try {
+    entries = fs.readdirSync(workspaceRoot);
+  } catch (error) {
+    throw targetError(`无法读取工作区目录 ${workspaceRoot}: ${error.message}`, 'QEA_TARGET_UNREADABLE');
+  }
+  const qeas = entries.filter((name) => name.toLowerCase().endsWith('.qea')).sort();
+  if (qeas.length === 1) {
+    return { qeaPath: path.resolve(workspaceRoot, qeas[0]), workspaceRoot, source: 'root-*.qea' };
+  }
+  if (qeas.length > 1) {
+    throw targetError(
+      `工作区根目录存在多个 .qea 文件（${qeas.join(', ')}）；请设置 ARGO_EA_QEA 或 --qea 指定唯一模型，并运行 argo-init 确认目标`,
+      'QEA_TARGET_AMBIGUOUS',
+    );
+  }
+  const legacy = entries.filter((name) => /\.(eap|feap)$/i.test(name)).sort();
+  if (legacy.length > 0) {
+    throw targetError(
+      `发现旧格式 EA 模型 ${legacy.join(', ')}（Firebird/Jet）；请转换为 .qea 或设置 ARGO_EA_QEA，并运行 argo-init`,
+      'QEA_TARGET_LEGACY',
+    );
+  }
+  throw targetError(
+    `未找到 .qea 模型文件（请把唯一 *.qea 放到工作区根目录，或设置 ARGO_EA_QEA，或运行 argo-init 初始化工作区）`,
+    'QEA_TARGET_MISSING',
+  );
+}
+
+function assertQeaModel(qeaPath) {
+  let db;
+  try {
+    db = new DatabaseSync(qeaPath, { readOnly: true });
+    const names = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((row) => text(row.name)));
+    for (const table of ['t_object', 't_connector', 't_diagram', 't_package']) {
+      if (!names.has(table)) {
+        throw new Error(`不是有效的 EA .qea 模型（缺少表 ${table}）: ${qeaPath}`);
+      }
+    }
+  } catch (error) {
+    if (/不是有效的 EA \.qea 模型/.test(error.message)) throw error;
+    throw new Error(`无法打开 .qea 模型 ${qeaPath}: ${error.message}`);
+  } finally {
+    if (db) {
+      try { db.close(); } catch { /* ignore */ }
+    }
+  }
+}
+
+function loadModelerSchema(workspaceRoot) {
+  const { bundle, ontology } = loadSchemaBundleAndOntology(workspaceRoot);
+  const mapping = mdg.writeMdgTechnology(workspaceRoot, { writeTechnology: false }).mapping;
+  const enums = resolveTypeEnums(bundle);
+  return {
+    bundle,
+    ontology,
+    typeMapping: mapping,
+    elementTypes: enums.elementTypes,
+    relationshipTypes: enums.relationshipTypes,
+    language: bundle.config?.language || ontology.language || '',
+  };
+}
+
+function rectFromColumns(row) {
+  return layoutLib.rectLoose({
+    left: row.RectLeft,
+    top: row.RectTop,
+    right: row.RectRight,
+    bottom: row.RectBottom,
+  });
+}
+
+function readModelerModel(qeaPath, options = {}) {
+  const typeMapping = options.typeMapping || null;
+  const snapshot = draftTarget.readDraftDocument(qeaPath, { typeMapping });
+  const doc = snapshot.document;
+  let draftRevision = null;
+  try {
+    draftRevision = semanticQea.readDraftSnapshot(qeaPath, {}, { typeMapping }).revision;
+  } catch { /* revision is advisory for reads */ }
+
+  const db = new DatabaseSync(qeaPath, { readOnly: true });
+  try {
+    const packageRows = db.prepare('SELECT Package_ID, Parent_ID, Name, Notes, ea_guid FROM t_package ORDER BY Package_ID').all();
+    const packageGuidById = new Map(packageRows.map((row) => [Number(row.Package_ID), text(row.ea_guid)]));
+    const packages = packageRows.map((row) => ({
+      ea_guid: text(row.ea_guid),
+      name: text(row.Name),
+      description: text(row.Notes),
+      parentGuid: row.Parent_ID ? (packageGuidById.get(Number(row.Parent_ID)) || null) : null,
+    }));
+
+    const diagramRows = db.prepare('SELECT Diagram_ID, ea_guid FROM t_diagram ORDER BY Diagram_ID').all();
+    const geometryByDiagramGuid = new Map();
+    for (const diagramRow of diagramRows) {
+      const diagramId = Number(diagramRow.Diagram_ID);
+      const elementRows = db.prepare(
+        'SELECT o.ea_guid AS ea_guid, o.Name AS name, o.Alias AS alias, d.Sequence AS sequence, '
+        + 'd.RectLeft AS RectLeft, d.RectTop AS RectTop, d.RectRight AS RectRight, d.RectBottom AS RectBottom '
+        + 'FROM t_diagramobjects d JOIN t_object o ON o.Object_ID=d.Object_ID '
+        + 'WHERE d.Diagram_ID=? ORDER BY d.Sequence, d.Object_ID',
+      ).all(diagramId);
+      const elements = elementRows.map((row) => {
+        const geometry = rectFromColumns(row);
+        return {
+          ea_guid: text(row.ea_guid),
+          name: text(row.name),
+          alias: text(row.alias),
+          sequence: Number(row.sequence) || 0,
+          geometry,
+          placed: Boolean(geometry),
+          rawGeometry: {
+            left: Number(row.RectLeft),
+            top: Number(row.RectTop),
+            right: Number(row.RectRight),
+            bottom: Number(row.RectBottom),
+          },
+        };
+      });
+      const linkRows = db.prepare(
+        'SELECT c.ea_guid AS ea_guid, c.Name AS name, dl.Path AS Path, dl.Geometry AS Geometry, '
+        + 'dl.Style AS Style, dl.Hidden AS Hidden '
+        + 'FROM t_diagramlinks dl JOIN t_connector c ON c.Connector_ID=dl.ConnectorID '
+        + 'WHERE dl.DiagramID=? ORDER BY dl.ConnectorID',
+      ).all(diagramId);
+      const links = linkRows.map((row) => {
+        const routePath = text(row.Path);
+        const geometry = text(row.Geometry);
+        return {
+          ea_guid: text(row.ea_guid),
+          name: text(row.name),
+          path: routePath,
+          points: syncLib.parseRoutePoints(routePath),
+          geometry,
+          edge: syncLib.parseEdgeToken(geometry),
+          style: text(row.Style),
+          hidden: Number(row.Hidden) === 1,
+        };
+      });
+      geometryByDiagramGuid.set(text(diagramRow.ea_guid), { elements, links });
+    }
+
+    const diagrams = doc.views.map((view) => {
+      const geometry = geometryByDiagramGuid.get(text(view.ea_guid)) || { elements: [], links: [] };
+      return {
+        ...view,
+        geometry,
+        members: {
+          elements: [...(view.included_elements || [])],
+          relationships: [...(view.included_relationships || [])],
+        },
+      };
+    });
+
+    return {
+      qeaPath,
+      qeaFile: path.basename(qeaPath),
+      draftRevision,
+      packages,
+      elements: doc.elements,
+      relationships: doc.relationships,
+      diagrams,
+    };
+  } finally {
+    db.close();
+  }
+}
+
+function backupQea(qeaPath, workspaceRoot, options = {}) {
+  const backupDir = path.join(workspaceRoot, '.argo', 'temp', 'qea-backups');
+  fs.mkdirSync(backupDir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const base = path.basename(qeaPath, path.extname(qeaPath)) || 'model';
+  let target = path.join(backupDir, `${base}-${stamp}.qea`);
+  if (fs.existsSync(target)) {
+    target = path.join(backupDir, `${base}-${stamp}-${process.pid}-${Math.random().toString(16).slice(2, 8)}.qea`);
+  }
+  fs.copyFileSync(qeaPath, target);
+  const keep = Number.isFinite(Number(options.keep)) && Number(options.keep) > 0 ? Number(options.keep) : 20;
+  try {
+    const backups = fs.readdirSync(backupDir)
+      .filter((name) => name.startsWith(`${base}-`) && name.toLowerCase().endsWith('.qea'))
+      .map((name) => ({ name, mtimeMs: fs.statSync(path.join(backupDir, name)).mtimeMs }))
+      .sort((a, b) => a.mtimeMs - b.mtimeMs || a.name.localeCompare(b.name));
+    while (backups.length > keep) {
+      const oldest = backups.shift();
+      try { fs.unlinkSync(path.join(backupDir, oldest.name)); } catch { /* best-effort retention */ }
+    }
+  } catch { /* retention is best-effort */ }
+  return target;
+}
+
+// ---------------------------------------------------------------------------
+// Write layer (working-model only)
+// ---------------------------------------------------------------------------
+
+function withDb(qeaPath, action, options = {}) {
+  const db = new DatabaseSync(qeaPath);
+  db.exec('PRAGMA busy_timeout=15000');
+  db.exec('PRAGMA foreign_keys=OFF');
+  try {
+    if (options.write) db.exec('BEGIN IMMEDIATE');
+    const result = action(db);
+    if (options.write) db.exec(options.dryRun ? 'ROLLBACK' : 'COMMIT');
+    return result;
+  } catch (error) {
+    if (options.write) {
+      try { db.exec('ROLLBACK'); } catch { /* ignore */ }
+    }
+    throw error;
+  } finally {
+    db.close();
+  }
+}
+
+function packageByGuid(db, value) {
+  const row = db.prepare('SELECT Package_ID, Name, Parent_ID, Notes, ea_guid FROM t_package WHERE ea_guid=?').get(text(value));
+  if (!row) throw new Error('package not found for EA GUID: ' + value);
+  return row;
+}
+
+function isCanonicalObject(db, objectId) {
+  return Boolean(db.prepare("SELECT 1 AS present FROM t_objectproperties WHERE Object_ID=? AND Property='schema_id' LIMIT 1").get(objectId));
+}
+
+function isCanonicalConnector(db, connectorId) {
+  return Boolean(db.prepare("SELECT 1 AS present FROM t_connectortag WHERE ElementID=? AND Property='schema_id' LIMIT 1").get(connectorId));
+}
+
+function isCanonicalDiagramRow(db, row) {
+  if (/(?:^|;|\s)schema_view_id=[^;]+/i.test(text(row.StyleEx))) return true;
+  const hasMeta = db.prepare("SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='kg_sync_meta'").get();
+  if (!hasMeta) return false;
+  return db.prepare("SELECT key FROM kg_sync_meta WHERE kind='view'").all()
+    .some((entry) => syncLib.deterministicGuid('diag:' + entry.key) === text(row.ea_guid));
+}
+
+function assertDraftElement(db, row) {
+  if (isCanonicalObject(db, row.Object_ID)) throw new Error(READONLY_MESSAGE);
+}
+
+function assertDraftRelationship(db, row) {
+  if (isCanonicalConnector(db, row.Connector_ID)) throw new Error(READONLY_MESSAGE);
+}
+
+function assertDraftDiagram(db, row) {
+  if (isCanonicalDiagramRow(db, row)) throw new Error(READONLY_MESSAGE);
+}
+
+function resolveObjectRow(db, locator = {}) {
+  const guidValue = text(locator.guid || locator.elementGuid || locator.element_guid).trim();
+  const idValue = text(locator.id || locator.elementId).trim();
+  if (guidValue) {
+    const row = db.prepare('SELECT * FROM t_object WHERE ea_guid=?').get(guidValue);
+    if (row) return row;
+  }
+  if (idValue) {
+    let row = db.prepare('SELECT * FROM t_object WHERE ea_guid=?').get(idValue);
+    if (row) return row;
+    row = db.prepare(
+      "SELECT o.* FROM t_object o JOIN t_objectproperties p ON p.Object_ID=o.Object_ID "
+      + "WHERE p.Property='schema_id' AND p.Value=? LIMIT 1",
+    ).get(idValue);
+    if (row) return row;
+  }
+  if (locator.name !== undefined || locator.elementName !== undefined) {
+    const nameValue = text(locator.name !== undefined ? locator.name : locator.elementName).trim();
+    const rows = db.prepare('SELECT * FROM t_object WHERE Name=?').all(nameValue);
+    if (rows.length === 1) return rows[0];
+    if (rows.length > 1) throw new Error('element name matched multiple objects: ' + nameValue);
+  }
+  throw new Error('element not found: ' + (guidValue || idValue || '(missing guid)'));
+}
+
+function resolveConnectorRow(db, locator = {}) {
+  const guidValue = text(locator.guid || locator.relationshipGuid || locator.relationship_guid).trim();
+  const idValue = text(locator.id || locator.relationshipId).trim();
+  if (guidValue) {
+    const row = db.prepare('SELECT * FROM t_connector WHERE ea_guid=?').get(guidValue);
+    if (row) return row;
+  }
+  if (idValue) {
+    let row = db.prepare('SELECT * FROM t_connector WHERE ea_guid=?').get(idValue);
+    if (row) return row;
+    row = db.prepare(
+      "SELECT c.* FROM t_connector c JOIN t_connectortag t ON t.ElementID=c.Connector_ID "
+      + "WHERE t.Property='schema_id' AND t.VALUE=? LIMIT 1",
+    ).get(idValue);
+    if (row) return row;
+  }
+  throw new Error('relationship not found: ' + (guidValue || idValue || '(missing guid)'));
+}
+
+function resolveDiagramRow(db, locator = {}) {
+  const candidates = [locator.diagramGuid, locator.view_id, locator.viewId, locator.guid]
+    .map((value) => text(value).trim())
+    .filter((value) => value !== '');
+  if (!candidates.length) throw new Error('diagramGuid is required');
+  for (const candidate of candidates) {
+    let row = db.prepare('SELECT * FROM t_diagram WHERE ea_guid=?').get(candidate);
+    if (row) return row;
+    row = db.prepare('SELECT * FROM t_diagram WHERE StyleEx LIKE ?').get(`%schema_view_id=${candidate};%`);
+    if (row) return row;
+    const deterministic = syncLib.deterministicGuid('diag:' + candidate);
+    row = db.prepare('SELECT * FROM t_diagram WHERE ea_guid=?').get(deterministic);
+    if (row) return row;
+  }
+  throw new Error('diagram not found: ' + candidates[0]);
+}
+
+function validateElementType(context, type) {
+  const value = text(type).trim();
+  if (!value) throw new Error('element.type is required');
+  if (!context.ontology.isSupportedElementType(value)) {
+    throw new Error('element type is not declared by the workspace ontology: ' + value);
+  }
+  const mapped = context.typeMapping?.elements?.[value];
+  if (context.typeMapping?.enabled && !mapped) {
+    throw new Error('EA MDG mapping has no element type: ' + value);
+  }
+  return mapped;
+}
+
+function validateRelationshipType(context, type, sourceRow, targetRow) {
+  const value = text(type).trim();
+  if (!value) throw new Error('relationship.type is required');
+  if (!context.ontology.isSupportedRelationshipType(value)) {
+    throw new Error('relationship type is not declared by the workspace ontology: ' + value);
+  }
+  if (context.ontology && typeof context.ontology.validateRelationshipEndpointTypes === 'function') {
+    const sourceType = semanticQea.canonicalType(context.typeMapping, 'elements', sourceRow.Stereotype, sourceRow.Object_Type);
+    const targetType = semanticQea.canonicalType(context.typeMapping, 'elements', targetRow.Stereotype, targetRow.Object_Type);
+    const errors = context.ontology.validateRelationshipEndpointTypes(
+      { id: 'modeler', type: value },
+      { name: text(sourceRow.Name), type: sourceType },
+      { name: text(targetRow.Name), type: targetType },
+    );
+    if (Array.isArray(errors) && errors.length) throw new Error(errors.join('; '));
+  }
+  const mapped = context.typeMapping?.relationships?.[value];
+  if (context.typeMapping?.enabled && !mapped) {
+    throw new Error('EA MDG mapping has no relationship type: ' + value);
+  }
+  return mapped;
+}
+
+function normalizeGeometry(geometry) {
+  if (geometry === undefined || geometry === null) return null;
+  return layoutLib.normalizeRect(geometry);
+}
+
+function normalizeRouteInput(mutation) {
+  if (mutation.points !== undefined) {
+    if (mutation.points === null) return '';
+    if (!Array.isArray(mutation.points)) throw new Error('points must be an array of {x,y}');
+    return layoutLib.serializeRoutePoints(mutation.points);
+  }
+  if (mutation.path === undefined || mutation.path === null) return null;
+  if (Array.isArray(mutation.path)) return layoutLib.serializeRoutePoints(mutation.path);
+  const raw = text(mutation.path).trim();
+  if (raw === '') return '';
+  const segments = raw.split(';').map((segment) => segment.trim()).filter((segment) => segment !== '');
+  const points = segments.map((segment) => {
+    const parts = segment.split(':');
+    if (parts.length !== 2) throw new Error('path must use the EA route-point format x:y;x:y');
+    const x = Number(parts[0]);
+    const y = Number(parts[1]);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('path must use finite x:y numbers');
+    return { x, y };
+  });
+  return layoutLib.serializeRoutePoints(points);
+}
+
+function normalizeLinkGeometry(mutation) {
+  if (mutation.edge !== undefined && mutation.edge !== null) {
+    const edge = Number(mutation.edge);
+    if (!Number.isFinite(edge)) throw new Error('edge must be a finite number');
+    return `EDGE=${edge};`;
+  }
+  if (mutation.geometry === undefined || mutation.geometry === null) return null;
+  if (typeof mutation.geometry !== 'string') throw new Error('geometry must be a string (EA t_diagramlinks.Geometry)');
+  return mutation.geometry;
+}
+
+function elementOut(db, row, context) {
+  const geometryRow = row.__geometry || null;
+  return {
+    ea_guid: text(row.ea_guid),
+    name: text(row.Name),
+    type: semanticQea.canonicalType(context.typeMapping, 'elements', row.Stereotype, row.Object_Type),
+    description: text(row.Note),
+    status: text(row.Status),
+    alias: text(row.Alias),
+    packageGuid: db.prepare('SELECT ea_guid FROM t_package WHERE Package_ID=?').get(row.Package_ID)?.ea_guid || null,
+    provenance: 'qea-working-model',
+    geometry: geometryRow,
+  };
+}
+
+function relationshipOut(db, row, context) {
+  const source = db.prepare('SELECT ea_guid, Name FROM t_object WHERE Object_ID=?').get(row.Start_Object_ID);
+  const target = db.prepare('SELECT ea_guid, Name FROM t_object WHERE Object_ID=?').get(row.End_Object_ID);
+  return {
+    ea_guid: text(row.ea_guid),
+    name: text(row.Name),
+    type: semanticQea.canonicalType(context.typeMapping, 'relationships', row.Stereotype, row.Connector_Type),
+    description: text(row.Notes),
+    direction: text(row.Direction),
+    source: source ? { ea_guid: text(source.ea_guid), name: text(source.Name) } : null,
+    target: target ? { ea_guid: text(target.ea_guid), name: text(target.Name) } : null,
+    provenance: 'qea-working-model',
+  };
+}
+
+function diagramOut(db, row, context) {
+  const pkg = db.prepare('SELECT ea_guid FROM t_package WHERE Package_ID=?').get(row.Package_ID);
+  return {
+    ea_guid: text(row.ea_guid),
+    name: text(row.Name),
+    type: text(row.Diagram_Type),
+    stereotype: text(row.Stereotype),
+    description: text(row.Notes),
+    packageGuid: pkg ? text(pkg.ea_guid) : null,
+    provenance: 'qea-working-model',
+    elements: [],
+    relationships: [],
+  };
+}
+
+function nextSequence(db, diagramId) {
+  const row = db.prepare('SELECT COALESCE(MAX(Sequence), 0) AS max_sequence FROM t_diagramobjects WHERE Diagram_ID=?').get(diagramId);
+  return Number(row.max_sequence) + 1;
+}
+
+function insertDiagramObject(db, diagramId, objectId, geometry) {
+  const rect = geometry || { left: 0, top: 0, right: 0, bottom: 0 };
+  db.prepare(
+    'INSERT INTO t_diagramobjects (Diagram_ID,Object_ID,RectLeft,RectTop,RectRight,RectBottom,Sequence) VALUES (?,?,?,?,?,?,?)',
+  ).run(diagramId, objectId, rect.left, rect.top, rect.right, rect.bottom, nextSequence(db, diagramId));
+}
+
+function insertDiagramLink(db, diagramId, connectorId, routePath, linkGeometry) {
+  db.prepare(
+    'INSERT INTO t_diagramlinks (DiagramID,ConnectorID,Geometry,Style,Hidden,Path) VALUES (?,?,?,?,0,?)',
+  ).run(diagramId, connectorId, linkGeometry || '', '', routePath || '');
+}
+
+function addElement(db, mutation, context) {
+  const pkg = packageByGuid(db, mutation.packageGuid);
+  const element = mutation.element || {};
+  if (!text(element.name).trim()) throw new Error('addElement requires element.name');
+  const mapped = validateElementType(context, element.type);
+  const eaGuid = newGuid();
+  const baseType = mapped?.baseType || syncLib.elementObjectType(element.type);
+  const stereotype = mapped?.stereotype || syncLib.canonicalArchimateType(element.type);
+  let parentId = null;
+  const parentLocator = element.parentGuid || element.parent;
+  if (parentLocator) {
+    const parentRow = resolveObjectRow(db, { guid: parentLocator, id: parentLocator });
+    parentId = parentRow.Object_ID;
+  }
+  const status = text(element.status) || 'Proposed';
+  db.prepare(
+    'INSERT INTO t_object (Object_Type,Name,Alias,Note,Package_ID,Stereotype,Status,ea_guid,ParentID) VALUES (?,?,?,?,?,?,?,?,?)',
+  ).run(baseType, text(element.name), text(element.alias), text(element.description), pkg.Package_ID, stereotype, status, eaGuid, parentId);
+
+  let geometry = null;
+  if (mutation.diagramGuid) {
+    const diagram = resolveDiagramRow(db, { diagramGuid: mutation.diagramGuid });
+    assertDraftDiagram(db, diagram);
+    geometry = normalizeGeometry(mutation.geometry !== undefined ? mutation.geometry : element.geometry);
+    const objectRow = db.prepare('SELECT * FROM t_object WHERE ea_guid=?').get(eaGuid);
+    insertDiagramObject(db, diagram.Diagram_ID, objectRow.Object_ID, geometry);
+  }
+  const row = db.prepare('SELECT * FROM t_object WHERE ea_guid=?').get(eaGuid);
+  const out = elementOut(db, row, context);
+  out.geometry = geometry;
+  return { element: out };
+}
+
+function updateElement(db, mutation, context) {
+  const row = resolveObjectRow(db, mutation);
+  assertDraftElement(db, row);
+  const patch = mutation.patch || {};
+  const set = [];
+  const args = [];
+  if (Object.hasOwn(patch, 'name')) { set.push('Name=?'); args.push(text(patch.name)); }
+  if (Object.hasOwn(patch, 'description')) { set.push('Note=?'); args.push(text(patch.description)); }
+  if (Object.hasOwn(patch, 'status')) { set.push('Status=?'); args.push(text(patch.status)); }
+  if (Object.hasOwn(patch, 'alias')) { set.push('Alias=?'); args.push(text(patch.alias)); }
+  if (Object.hasOwn(patch, 'type')) {
+    const mapped = validateElementType(context, patch.type);
+    set.push('Object_Type=?');
+    args.push(mapped?.baseType || syncLib.elementObjectType(patch.type));
+    set.push('Stereotype=?');
+    args.push(mapped?.stereotype || syncLib.canonicalArchimateType(patch.type));
+  }
+  if (!set.length) throw new Error('updateElement patch must include name, description, status, alias, or type');
+  db.prepare('UPDATE t_object SET ' + set.join(',') + ' WHERE Object_ID=?').run(...args, row.Object_ID);
+  const updated = db.prepare('SELECT * FROM t_object WHERE Object_ID=?').get(row.Object_ID);
+  return { element: elementOut(db, updated, context) };
+}
+
+function removeElement(db, mutation, context) {
+  const row = resolveObjectRow(db, mutation);
+  assertDraftElement(db, row);
+  const connected = db.prepare('SELECT COUNT(*) AS count FROM t_connector WHERE Start_Object_ID=? OR End_Object_ID=?').get(row.Object_ID, row.Object_ID).count;
+  if (Number(connected) > 0) throw new Error('element still has relationships; remove those relationships first');
+  const deleted = elementOut(db, row, context);
+  db.prepare('DELETE FROM t_diagramobjects WHERE Object_ID=?').run(row.Object_ID);
+  db.prepare('DELETE FROM t_attribute WHERE Object_ID=?').run(row.Object_ID);
+  db.prepare('DELETE FROM t_objecttests WHERE Object_ID=?').run(row.Object_ID);
+  db.prepare('DELETE FROM t_objectproperties WHERE Object_ID=?').run(row.Object_ID);
+  db.prepare('DELETE FROM t_objectconstraint WHERE Object_ID=?').run(row.Object_ID);
+  db.prepare('DELETE FROM t_object WHERE Object_ID=?').run(row.Object_ID);
+  return { deleted };
+}
+
+function addRelationship(db, mutation, context) {
+  const relationship = mutation.relationship || {};
+  if (!text(relationship.name).trim()) throw new Error('addRelationship requires relationship.name');
+  if (!relationship.sourceGuid || !relationship.targetGuid) {
+    throw new Error('addRelationship requires sourceGuid and targetGuid');
+  }
+  const source = resolveObjectRow(db, { guid: relationship.sourceGuid });
+  const target = resolveObjectRow(db, { guid: relationship.targetGuid });
+  const mapped = validateRelationshipType(context, relationship.type, source, target);
+  const baseRelation = syncLib.relationshipMap(relationship.type, context.bundle.config?.eaRelationshipSemantics);
+  const semantics = mapped
+    ? {
+      connectorType: mapped.baseType,
+      direction: mapped.direction || baseRelation.direction,
+      sourceIsAggregate: mapped.sourceIsAggregate ?? baseRelation.sourceIsAggregate,
+      stereotype: mapped.stereotype,
+    }
+    : {
+      ...baseRelation,
+      stereotype: syncLib.canonicalArchimateType(relationship.type),
+    };
+  const eaGuid = newGuid();
+  db.prepare(
+    'INSERT INTO t_connector (Name,Direction,Notes,Connector_Type,Stereotype,Start_Object_ID,End_Object_ID,SourceIsAggregate,DestIsAggregate,ea_guid) VALUES (?,?,?,?,?,?,?,?,?,?)',
+  ).run(
+    text(relationship.name),
+    semantics.direction || 'Source -> Destination',
+    text(relationship.description),
+    semantics.connectorType,
+    semantics.stereotype,
+    source.Object_ID,
+    target.Object_ID,
+    Number(semantics.sourceIsAggregate || 0),
+    0,
+    eaGuid,
+  );
+  const routePath = normalizeRouteInput(mutation);
+  const linkGeometry = normalizeLinkGeometry(mutation);
+  if (mutation.diagramGuid) {
+    const diagram = resolveDiagramRow(db, { diagramGuid: mutation.diagramGuid });
+    assertDraftDiagram(db, diagram);
+  }
+  const connectorRow = db.prepare('SELECT * FROM t_connector WHERE ea_guid=?').get(eaGuid);
+  if (mutation.diagramGuid) {
+    const diagram = resolveDiagramRow(db, { diagramGuid: mutation.diagramGuid });
+    insertDiagramLink(db, diagram.Diagram_ID, connectorRow.Connector_ID, routePath, linkGeometry);
+  }
+  return { relationship: relationshipOut(db, connectorRow, context) };
+}
+
+function updateRelationship(db, mutation, context) {
+  const row = resolveConnectorRow(db, mutation);
+  assertDraftRelationship(db, row);
+  const patch = mutation.patch || {};
+  const set = [];
+  const args = [];
+  if (Object.hasOwn(patch, 'name')) { set.push('Name=?'); args.push(text(patch.name)); }
+  if (Object.hasOwn(patch, 'description')) { set.push('Notes=?'); args.push(text(patch.description)); }
+  if (Object.hasOwn(patch, 'type')) {
+    const source = db.prepare('SELECT * FROM t_object WHERE Object_ID=?').get(row.Start_Object_ID);
+    const target = db.prepare('SELECT * FROM t_object WHERE Object_ID=?').get(row.End_Object_ID);
+    const mapped = validateRelationshipType(context, patch.type, source, target);
+    const baseRelation = syncLib.relationshipMap(patch.type, context.bundle.config?.eaRelationshipSemantics);
+    const semantics = mapped
+      ? {
+        connectorType: mapped.baseType,
+        direction: mapped.direction || baseRelation.direction,
+        sourceIsAggregate: mapped.sourceIsAggregate ?? baseRelation.sourceIsAggregate,
+        stereotype: mapped.stereotype,
+      }
+      : { ...baseRelation, stereotype: syncLib.canonicalArchimateType(patch.type) };
+    set.push('Connector_Type=?'); args.push(semantics.connectorType);
+    set.push('Stereotype=?'); args.push(semantics.stereotype);
+    set.push('Direction=?'); args.push(semantics.direction || 'Source -> Destination');
+    set.push('SourceIsAggregate=?'); args.push(Number(semantics.sourceIsAggregate || 0));
+  }
+  if (!set.length) throw new Error('updateRelationship patch must include name, description, or type');
+  db.prepare('UPDATE t_connector SET ' + set.join(',') + ' WHERE Connector_ID=?').run(...args, row.Connector_ID);
+  const updated = db.prepare('SELECT * FROM t_connector WHERE Connector_ID=?').get(row.Connector_ID);
+  return { relationship: relationshipOut(db, updated, context) };
+}
+
+function removeRelationship(db, mutation, context) {
+  const row = resolveConnectorRow(db, mutation);
+  assertDraftRelationship(db, row);
+  const deleted = relationshipOut(db, row, context);
+  db.prepare('DELETE FROM t_diagramlinks WHERE ConnectorID=?').run(row.Connector_ID);
+  db.prepare('DELETE FROM t_connectorconstraint WHERE ConnectorID=?').run(row.Connector_ID);
+  db.prepare('DELETE FROM t_connectortag WHERE ElementID=?').run(row.Connector_ID);
+  db.prepare('DELETE FROM t_connector WHERE Connector_ID=?').run(row.Connector_ID);
+  return { deleted };
+}
+
+function addDiagram(db, mutation, context) {
+  const pkg = packageByGuid(db, mutation.packageGuid);
+  const diagram = mutation.diagram || {};
+  if (!text(diagram.name).trim()) throw new Error('addDiagram requires diagram.name');
+  const eaGuid = newGuid();
+  const stereotype = text(diagram.stereotype) || text(context.typeMapping?.diagramStereotype);
+  let parentId = null;
+  if (diagram.parentElementGuid) {
+    const parentRow = resolveObjectRow(db, { guid: diagram.parentElementGuid });
+    parentId = parentRow.Object_ID;
+  }
+  db.prepare(
+    'INSERT INTO t_diagram (Package_ID,ParentID,Diagram_Type,Name,Notes,Stereotype,ea_guid) VALUES (?,?,?,?,?,?,?)',
+  ).run(pkg.Package_ID, parentId, text(diagram.type) || 'Logical', text(diagram.name), text(diagram.description), stereotype, eaGuid);
+  const row = db.prepare('SELECT * FROM t_diagram WHERE ea_guid=?').get(eaGuid);
+  return { diagram: diagramOut(db, row, context) };
+}
+
+function updateDiagram(db, mutation, context) {
+  const row = resolveDiagramRow(db, mutation);
+  assertDraftDiagram(db, row);
+  const patch = mutation.patch || {};
+  const set = [];
+  const args = [];
+  if (Object.hasOwn(patch, 'name')) { set.push('Name=?'); args.push(text(patch.name)); }
+  if (Object.hasOwn(patch, 'description')) { set.push('Notes=?'); args.push(text(patch.description)); }
+  if (Object.hasOwn(patch, 'type')) { set.push('Diagram_Type=?'); args.push(text(patch.type)); }
+  if (Object.hasOwn(patch, 'stereotype')) { set.push('Stereotype=?'); args.push(text(patch.stereotype)); }
+  if (!set.length) throw new Error('updateDiagram patch must include name, description, type, or stereotype');
+  db.prepare('UPDATE t_diagram SET ' + set.join(',') + ' WHERE Diagram_ID=?').run(...args, row.Diagram_ID);
+  const updated = db.prepare('SELECT * FROM t_diagram WHERE Diagram_ID=?').get(row.Diagram_ID);
+  return { diagram: diagramOut(db, updated, context) };
+}
+
+function removeDiagram(db, mutation, context) {
+  const row = resolveDiagramRow(db, mutation);
+  assertDraftDiagram(db, row);
+  const deleted = diagramOut(db, row, context);
+  db.prepare('DELETE FROM t_diagramlinks WHERE DiagramID=?').run(row.Diagram_ID);
+  db.prepare('DELETE FROM t_diagramobjects WHERE Diagram_ID=?').run(row.Diagram_ID);
+  db.prepare('DELETE FROM t_diagram WHERE Diagram_ID=?').run(row.Diagram_ID);
+  return { deleted };
+}
+
+function addExistingElementToDiagram(db, mutation, context) {
+  const diagram = resolveDiagramRow(db, mutation);
+  assertDraftDiagram(db, diagram);
+  const row = resolveObjectRow(db, { guid: mutation.guid, id: mutation.id });
+  const existing = db.prepare('SELECT * FROM t_diagramobjects WHERE Diagram_ID=? AND Object_ID=?').get(diagram.Diagram_ID, row.Object_ID);
+  if (existing) {
+    return {
+      diagram: { ea_guid: text(diagram.ea_guid), name: text(diagram.Name) },
+      element: elementOut(db, row, context),
+      geometry: rectFromColumns(existing),
+      created: false,
+      updated: false,
+    };
+  }
+  const geometry = normalizeGeometry(mutation.geometry);
+  insertDiagramObject(db, diagram.Diagram_ID, row.Object_ID, geometry);
+  return {
+    diagram: { ea_guid: text(diagram.ea_guid), name: text(diagram.Name) },
+    element: elementOut(db, row, context),
+    geometry,
+    created: true,
+    updated: false,
+  };
+}
+
+function removeExistingElementFromDiagram(db, mutation, context) {
+  const diagram = resolveDiagramRow(db, mutation);
+  assertDraftDiagram(db, diagram);
+  const row = resolveObjectRow(db, { guid: mutation.guid, id: mutation.id });
+  const existing = db.prepare('SELECT rowid AS row_id FROM t_diagramobjects WHERE Diagram_ID=? AND Object_ID=?').get(diagram.Diagram_ID, row.Object_ID);
+  if (!existing) throw new Error('element is not a member of this diagram: ' + (mutation.guid || mutation.id));
+  const removedLinks = db.prepare(
+    'SELECT dl.rowid AS row_id, c.ea_guid, c.Name FROM t_diagramlinks dl '
+    + 'JOIN t_connector c ON c.Connector_ID=dl.ConnectorID '
+    + 'WHERE dl.DiagramID=? AND (c.Start_Object_ID=? OR c.End_Object_ID=?)',
+  ).all(diagram.Diagram_ID, row.Object_ID, row.Object_ID);
+  for (const link of removedLinks) db.prepare('DELETE FROM t_diagramlinks WHERE rowid=?').run(link.row_id);
+  db.prepare('DELETE FROM t_diagramobjects WHERE rowid=?').run(existing.row_id);
+  return {
+    diagram: { ea_guid: text(diagram.ea_guid), name: text(diagram.Name) },
+    removed: {
+      element: elementOut(db, row, context),
+      relationships: removedLinks.map((link) => ({ ea_guid: text(link.ea_guid), name: text(link.Name) })),
+    },
+  };
+}
+
+function addExistingRelationshipToDiagram(db, mutation, context) {
+  const diagram = resolveDiagramRow(db, mutation);
+  assertDraftDiagram(db, diagram);
+  const row = resolveConnectorRow(db, { guid: mutation.guid, id: mutation.id });
+  const existing = db.prepare('SELECT * FROM t_diagramlinks WHERE DiagramID=? AND ConnectorID=?').get(diagram.Diagram_ID, row.Connector_ID);
+  if (existing) {
+    return {
+      diagram: { ea_guid: text(diagram.ea_guid), name: text(diagram.Name) },
+      relationship: relationshipOut(db, row, context),
+      created: false,
+    };
+  }
+  const routePath = normalizeRouteInput(mutation);
+  const linkGeometry = normalizeLinkGeometry(mutation);
+  insertDiagramLink(db, diagram.Diagram_ID, row.Connector_ID, routePath, linkGeometry);
+  return {
+    diagram: { ea_guid: text(diagram.ea_guid), name: text(diagram.Name) },
+    relationship: relationshipOut(db, row, context),
+    created: true,
+    path: routePath || '',
+    geometry: linkGeometry || '',
+  };
+}
+
+function removeExistingRelationshipFromDiagram(db, mutation, context) {
+  const diagram = resolveDiagramRow(db, mutation);
+  assertDraftDiagram(db, diagram);
+  const row = resolveConnectorRow(db, { guid: mutation.guid, id: mutation.id });
+  const existing = db.prepare('SELECT rowid AS row_id FROM t_diagramlinks WHERE DiagramID=? AND ConnectorID=?').get(diagram.Diagram_ID, row.Connector_ID);
+  if (!existing) throw new Error('relationship is not shown on this diagram: ' + (mutation.guid || mutation.id));
+  db.prepare('DELETE FROM t_diagramlinks WHERE rowid=?').run(existing.row_id);
+  return {
+    diagram: { ea_guid: text(diagram.ea_guid), name: text(diagram.Name) },
+    deleted: relationshipOut(db, row, context),
+  };
+}
+
+function setElementGeometry(db, mutation, context) {
+  const diagram = resolveDiagramRow(db, mutation);
+  assertDraftDiagram(db, diagram);
+  const row = resolveObjectRow(db, { guid: mutation.guid, id: mutation.id });
+  assertDraftElement(db, row);
+  const membership = db.prepare('SELECT rowid AS row_id FROM t_diagramobjects WHERE Diagram_ID=? AND Object_ID=?').get(diagram.Diagram_ID, row.Object_ID);
+  if (!membership) throw new Error('element is not a member of this diagram: ' + (mutation.guid || mutation.id));
+  const geometry = layoutLib.normalizeRect(mutation.geometry);
+  db.prepare('UPDATE t_diagramobjects SET RectLeft=?,RectTop=?,RectRight=?,RectBottom=? WHERE rowid=?')
+    .run(geometry.left, geometry.top, geometry.right, geometry.bottom, membership.row_id);
+  return {
+    diagram: { ea_guid: text(diagram.ea_guid), name: text(diagram.Name) },
+    element: elementOut(db, row, context),
+    geometry,
+  };
+}
+
+function setRelationshipGeometry(db, mutation, context) {
+  const diagram = resolveDiagramRow(db, mutation);
+  assertDraftDiagram(db, diagram);
+  const row = resolveConnectorRow(db, { guid: mutation.guid, id: mutation.id });
+  assertDraftRelationship(db, row);
+  const link = db.prepare('SELECT rowid AS rowid, * FROM t_diagramlinks WHERE DiagramID=? AND ConnectorID=?').get(diagram.Diagram_ID, row.Connector_ID);
+  if (!link) throw new Error('relationship is not shown on this diagram: ' + (mutation.guid || mutation.id));
+  const routePath = normalizeRouteInput(mutation);
+  const linkGeometry = normalizeLinkGeometry(mutation);
+  if (routePath === null && linkGeometry === null) throw new Error('setRelationshipGeometry requires path, points, geometry, or edge');
+  const nextPath = routePath === null ? text(link.Path) : routePath;
+  const nextGeometry = linkGeometry === null ? text(link.Geometry) : linkGeometry;
+  db.prepare('UPDATE t_diagramlinks SET Path=?,Geometry=? WHERE rowid=?').run(nextPath, nextGeometry, link.rowid);
+  return {
+    diagram: { ea_guid: text(diagram.ea_guid), name: text(diagram.Name) },
+    relationship: relationshipOut(db, row, context),
+    path: nextPath,
+    points: syncLib.parseRoutePoints(nextPath),
+    geometry: nextGeometry,
+    edge: syncLib.parseEdgeToken(nextGeometry),
+  };
+}
+
+function layoutDiagram(db, mutation, context) {
+  const diagram = resolveDiagramRow(db, mutation);
+  assertDraftDiagram(db, diagram);
+  const members = db.prepare(
+    'SELECT d.rowid AS rowid, o.ea_guid AS ea_guid, d.RectLeft AS RectLeft, d.RectTop AS RectTop, '
+    + 'd.RectRight AS RectRight, d.RectBottom AS RectBottom '
+    + 'FROM t_diagramobjects d JOIN t_object o ON o.Object_ID=d.Object_ID WHERE d.Diagram_ID=?',
+  ).all(diagram.Diagram_ID);
+  const nodes = members.map((row) => ({ id: text(row.ea_guid) }));
+  const links = db.prepare(
+    'SELECT s.ea_guid AS source, t.ea_guid AS target FROM t_diagramlinks dl '
+    + 'JOIN t_connector c ON c.Connector_ID=dl.ConnectorID '
+    + 'JOIN t_object s ON s.Object_ID=c.Start_Object_ID '
+    + 'JOIN t_object t ON t.Object_ID=c.End_Object_ID WHERE dl.DiagramID=?',
+  ).all(diagram.Diagram_ID);
+  const pinned = {};
+  for (const row of members) {
+    const rect = rectFromColumns(row);
+    if (rect) pinned[text(row.ea_guid)] = rect;
+  }
+  const mode = mutation.mode === 'preserve' || mutation.mode === 'relayout' ? mutation.mode : 'relayout';
+  const result = layoutLib.layoutDiagramNodes({ nodes, edges: links, pinned, mode, options: mutation.options });
+  const byGuid = new Map(members.map((row) => [text(row.ea_guid), row]));
+  const applied = {};
+  for (const [id, rect] of Object.entries(result.positions || {})) {
+    const member = byGuid.get(id);
+    if (!member) continue;
+    db.prepare('UPDATE t_diagramobjects SET RectLeft=?,RectTop=?,RectRight=?,RectBottom=? WHERE rowid=?')
+      .run(rect.left, rect.top, rect.right, rect.bottom, member.rowid);
+    applied[id] = rect;
+  }
+  return {
+    diagram: { ea_guid: text(diagram.ea_guid), name: text(diagram.Name) },
+    mode,
+    positions: applied,
+    pinned: result.pinned || [],
+    placed: result.placed || [],
+  };
+}
+
+function dispatchMutation(db, mutation, context) {
+  switch (mutation.type) {
+    case 'addElement': return addElement(db, mutation, context);
+    case 'updateElement': return updateElement(db, mutation, context);
+    case 'removeElement': return removeElement(db, mutation, context);
+    case 'addRelationship': return addRelationship(db, mutation, context);
+    case 'updateRelationship': return updateRelationship(db, mutation, context);
+    case 'removeRelationship': return removeRelationship(db, mutation, context);
+    case 'addDiagram': return addDiagram(db, mutation, context);
+    case 'updateDiagram': return updateDiagram(db, mutation, context);
+    case 'removeDiagram': return removeDiagram(db, mutation, context);
+    case 'addExistingElementToDiagram': return addExistingElementToDiagram(db, mutation, context);
+    case 'removeExistingElementFromDiagram': return removeExistingElementFromDiagram(db, mutation, context);
+    case 'addExistingRelationshipToDiagram': return addExistingRelationshipToDiagram(db, mutation, context);
+    case 'removeExistingRelationshipFromDiagram': return removeExistingRelationshipFromDiagram(db, mutation, context);
+    case 'setElementGeometry': return setElementGeometry(db, mutation, context);
+    case 'setRelationshipGeometry': return setRelationshipGeometry(db, mutation, context);
+    case 'layoutDiagram': return layoutDiagram(db, mutation, context);
+    default: throw new Error('unsupported modeler mutation: ' + text(mutation.type));
+  }
+}
+
+function readRevision(qeaPath, context) {
+  try {
+    return semanticQea.readDraftSnapshot(qeaPath, {}, { typeMapping: context?.typeMapping }).revision;
+  } catch {
+    return null;
+  }
+}
+
+// Apply a batch of working-model mutations atomically under a cross-process
+// lock and a pre-write backup. Pure layout mutations only touch geometry
+// columns (never semantic rows), so the semantic snapshot/revision is stable.
+async function applyModelerMutations(options = {}) {
+  const qeaPath = path.resolve(options.qeaPath);
+  const workspaceRoot = path.resolve(options.workspaceRoot || path.dirname(qeaPath));
+  const mutations = options.mutations;
+  if (!Array.isArray(mutations) || mutations.length === 0) {
+    throw new Error('mutations must be a non-empty array');
+  }
+  const context = options.context || loadModelerSchema(workspaceRoot);
+  const dryRun = options.dryRun === true;
+
+  const execute = () => withDb(qeaPath, (db) => {
+    const results = [];
+    for (const input of mutations) {
+      if (!input || typeof input !== 'object') throw new Error('each mutation must be an object');
+      const typed = { ...input };
+      const result = dispatchMutation(db, typed, context);
+      results.push({ type: typed.type, ...result });
+    }
+    return results;
+  }, { write: true, dryRun });
+
+  if (dryRun) {
+    const results = execute();
+    return {
+      status: 'passed',
+      written: false,
+      dryRun: true,
+      results,
+      draftRevision: readRevision(qeaPath, context),
+    };
+  }
+
+  let backupPath = null;
+  const results = await withFileLock(`${qeaPath}.lock`, async () => {
+    backupPath = backupQea(qeaPath, workspaceRoot, { keep: options.backupKeep });
+    return execute();
+  }, options.lockOptions);
+  return {
+    status: 'passed',
+    written: true,
+    dryRun: false,
+    results,
+    backup: backupPath,
+    draftRevision: readRevision(qeaPath, context),
+  };
+}
+
+module.exports = {
+  resolveQeaTarget,
+  assertQeaModel,
+  loadModelerSchema,
+  readModelerModel,
+  applyModelerMutations,
+  backupQea,
+  normalizeGeometry,
+  normalizeRouteInput,
+};
