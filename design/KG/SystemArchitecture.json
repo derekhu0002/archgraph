@@ -16947,6 +16947,36 @@
           "description": "design/KG/SystemArchitecture.json; archgraph.qea"
         }
       ]
+    },
+    {
+      "id": "modeler-t4-001",
+      "type": "Work Package",
+      "name": "自研建模工具 T4：EA 一致的操作界面体验（archgraph-argo modeler）",
+      "parent": "1249",
+      "description": "ARG-62 / ARG-22（2026-12-29）：在 T2/T3 建模与视图/布局能力之上，把 npx archgraph-argo modeler 的操作界面体验对齐 EA 常用工作流；数据源仍为工作区 .qea，零构建静态资源随包分发。\n\n交付：\n1. EA 风格外壳：顶部菜单栏（文件/编辑/视图/创建/帮助）+ 工具栏 + 左侧模型浏览器（包/视图树、最近打开、新建/当前视图、模型树）+ 中间画布 + 右侧属性/创建/成员面板 + 底部状态栏（保存状态、.qea 路径、schema、draft、选中对象、缩放、模式）；三栏可折叠、可拖动分隔条调整宽度，窄屏抽屉式折叠可用。\n2. 画布交互：缩放/平移（空白画布左键拖动）/适应画布/100%；网格显示、20px 对齐吸附、对齐辅助线；Shift+拖拽框选与多选；节点拖动按 EA 几何落盘；连接模式显示虚线、起点高亮与目标框提示；画布/模型树/属性面板/成员列表选中联动与高亮；右键上下文菜单。\n3. 菜单/工具栏/快捷键：撤销/重做/删除/新建元素/关系/视图/自动布局/重新布线/导出 JSON；Ctrl+Z、Ctrl+Y、Ctrl+Shift+Z、Delete、Esc、Ctrl+F、F、? 等；快捷键说明与关于对话框。\n4. 搜索与导航：按名称搜索元素/关系/视图并定位画布与属性；视图快速切换下拉；最近打开视图；当前 .qea 绝对路径提示。\n5. 保存与反馈：已保存/未保存修改/保存中/保存失败状态指示；成功/错误 toast 与对话框；加载遮罩；属性与视图校验错误定位到字段（aria-invalid + 焦点）。\n6. 测试：tests/modeler-t4-e2e.test.js（Playwright：外壳/菜单/面板折叠与调整/缩放平移网格吸附框选拖动连线反馈/选中联动/上下文菜单/快捷键与撤销重做/搜索导航/保存与校验/主流程持久化，以及窄屏可用；无控制台错误），acceptance-guardian 登记。",
+      "testcases": [
+        {
+          "name": "AT-modeler-t4-01",
+          "type": "Acceptance Test",
+          "Input": "tests/modeler-t4-e2e.test.js",
+          "acceptanceCriteria": "tests/modeler-t4-e2e.test.js",
+          "description": "GIVEN 临时 .qea fixture 与真实浏览器；WHEN 使用 EA 风格外壳/菜单/工具栏/状态栏并执行面板折叠与缩放、画布缩放平移网格吸附框选拖动连线反馈、选中联动、上下文菜单、快捷键、搜索导航、保存与字段级校验以及主流程建图建模布局刷新持久化撤销重做；THEN 所有交互生效且变更落盘 .qea，刷新后保持，无控制台错误。"
+        },
+        {
+          "name": "AT-modeler-t4-02",
+          "type": "Acceptance Test",
+          "Input": "tests/modeler-t4-e2e.test.js",
+          "acceptanceCriteria": "tests/modeler-t4-e2e.test.js",
+          "description": "GIVEN 窄屏视口；WHEN 打开 modeler 并通过折叠/展开左右面板创建视图与元素；THEN 三栏以抽屉方式可用、画布保持主要操作区域且无控制台错误。"
+        }
+      ],
+      "attributes": [
+        {
+          "name": "commit",
+          "value": "e8fd062",
+          "description": "web/modeler.html; web/modeler.js; tests/modeler-t4-e2e.test.js; tests/acceptance-guardian.test.js"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -20288,7 +20318,8 @@
         "ea-tooling-diagram-001",
         "modeler-t1-001",
         "modeler-t3-001",
-        "modeler-t2-001"
+        "modeler-t2-001",
+        "modeler-t4-001"
       ],
       "included_relationships": [
         "1980",
