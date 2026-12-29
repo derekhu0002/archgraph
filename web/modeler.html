@@ -96,6 +96,12 @@
     #member-list button, #link-list button { padding:2px 6px; font-size:11px; }
 
     #canvas-wrap { position:relative; background:#ffffff; overflow:hidden; min-width:0; min-height:0; }
+    #connector-handles { position:absolute; inset:0; overflow:hidden; z-index:8; pointer-events:none; }
+    #connector-handles .connector-bend { position:absolute; transform:translate(-50%,-50%); padding:0; width:10px; height:10px; min-width:0; border:1px solid #184879; background:#d1ebff; pointer-events:auto; cursor:move; touch-action:none; }
+    #connector-handles .connector-bend:hover, #connector-handles .connector-bend:focus { background:#3878b8; outline:2px solid #a8cfee; }
+    #connector-tip { padding:3px 0; line-height:1.45; }
+    #context-menu .line-style { display:flex; gap:6px; align-items:center; padding:4px 8px; white-space:nowrap; }
+    #context-menu .line-style select { width:auto; flex:1; }
     #graph-container { position:absolute; inset:0; }
     #graph-container.grid-on {
       background-image:radial-gradient(circle, #dedede .45px, transparent .78px);
@@ -372,7 +378,8 @@
           <li><button type="button" role="menuitem" data-action="toggle-snap">对齐吸附</button></li>
           <li><button type="button" role="menuitem" data-action="toggle-guides">对齐辅助线</button></li>
           <li><button type="button" role="menuitem" data-action="layout" title="自动布局与布线">自动布局</button></li>
-          <li><button type="button" role="menuitem" data-action="route" title="重新布线">布线</button></li>
+          <li><button type="button" role="menuitem" data-action="route" title="仅更新自动路由">重新布线</button></li>
+          <li><button type="button" role="menuitem" data-action="auto-all">全图切换为自动路由…</button></li>
           <li><button type="button" role="menuitem" data-action="toggle-left">显示/隐藏左栏</button></li>
           <li><button type="button" role="menuitem" data-action="toggle-right">显示/隐藏右栏</button></li>
         </ul>
@@ -496,7 +503,8 @@
       </aside>
       <div id="sheet-strip"><span id="sheet-title"></span></div>
     <section id="canvas-wrap" aria-label="画布">
-      <div id="graph-container"></div>
+      <div id="graph-container" tabindex="-1"></div>
+      <div id="connector-handles"></div>
       <div id="toolbox-ghost" hidden></div>
       <svg id="connect-overlay" xmlns="http://www.w3.org/2000/svg">
         <defs>
@@ -533,6 +541,11 @@
       <form id="props-form" hidden>
         <input type="hidden" id="prop-kind">
         <div class="endpoints" id="prop-endpoints" hidden></div>
+        <div id="connector-fields" hidden>
+          <label for="connector-style">连线样式 · Line Style</label>
+          <select id="connector-style"></select>
+          <div class="meta" id="connector-tip"></div>
+        </div>
         <label>名称</label><input id="prop-name">
         <label>类型（来自工作区 schema）</label><select id="prop-type"></select>
         <div id="prop-element-fields">

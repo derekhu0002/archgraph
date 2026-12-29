@@ -194,7 +194,7 @@ function createModelerService(options = {}) {
       if (req.method === 'GET' && (pathname === '/' || pathname === '/index.html' || pathname === '/modeler.html')) {
         return serveStatic(res, path.join(staticDir, 'modeler.html'), staticDir);
       }
-      if (req.method === 'GET' && (pathname === '/modeler.js' || pathname === '/app.js' || pathname === '/style.css')) {
+      if (req.method === 'GET' && (pathname === '/modeler.js' || pathname === '/modeler-routes.js' || pathname === '/modeler-connectors.js' || pathname === '/app.js' || pathname === '/style.css')) {
         const targetName = pathname === '/modeler.js' ? 'modeler.js' : pathname.slice(1);
         return serveStatic(res, path.join(staticDir, targetName), staticDir);
       }
@@ -317,6 +317,7 @@ function createModelerService(options = {}) {
           points: body.points,
           geometry: body.geometry,
           edge: body.edge,
+          mode: body.mode, tree: body.tree, style: body.style,
         }, body.dryRun === true));
       }
       if (req.method === 'POST' && pathname === '/api/modeler/diagrams') {
@@ -425,6 +426,7 @@ function createModelerService(options = {}) {
           points: body.points,
           geometry: body.geometry,
           edge: body.edge,
+          mode: body.mode, tree: body.tree, style: body.style,
         }, body.dryRun === true));
       }
       const diagramRelationshipMatch = pathname.match(/^\/api\/modeler\/diagrams\/([^/]+)\/relationships\/([^/]+)$/);
@@ -439,6 +441,7 @@ function createModelerService(options = {}) {
             points: body.points,
             geometry: body.geometry,
             edge: body.edge,
+            mode: body.mode, tree: body.tree, style: body.style,
           }, body.dryRun === true));
         }
         if (req.method === 'DELETE') {

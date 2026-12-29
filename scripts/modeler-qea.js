@@ -16,6 +16,7 @@ const { DatabaseSync } = require('node:sqlite');
 const { withFileLock } = require('../argo/scripts/file-lock.js');
 const syncLib = require('../argo/scripts/ea-qea-sync-lib.js');
 const layoutLib = require('../argo/scripts/ea-diagram-layout.js');
+const { docked } = require('../web/modeler-routes.js');
 const { loadSchemaBundleAndOntology, resolveTypeEnums } = require('../argo/scripts/schema-bundle.js');
 const mdg = require('../argo/scripts/ea-mdg.js');
 const draftTarget = require('../argo/scripts/qea-draft-target.js');
@@ -227,7 +228,7 @@ function readModelerModel(qeaPath, options = {}) {
           points: syncLib.parseRoutePoints(routePath),
           geometry,
           edge: syncLib.parseEdgeToken(geometry),
-          style: text(row.Style),
+          ...linkStyle(row.Style),
           hidden: Number(row.Hidden) === 1,
         };
       });
@@ -542,15 +543,45 @@ function normalizeRouteInput(mutation) {
   return layoutLib.serializeRoutePoints(points);
 }
 
-function normalizeLinkGeometry(mutation) {
-  if (mutation.edge !== undefined && mutation.edge !== null) {
+// EA stores routing on each diagram occurrence (Style.Mode / Style.TREE).
+// Geometry.EDGE is independent and the rest of Geometry includes dock and label overrides.
+function linkStyle(raw) {
+  const style = text(raw);
+  const tree = /(?:^|;)TREE=([^;]*)/i.exec(style)?.[1]?.toUpperCase() || '';
+  const mode = Number(/(?:^|;)Mode=(\d+)/i.exec(style)?.[1] || (tree ? 3 : 2));
+  return { style, mode, tree };
+}
+
+function replaceToken(raw, key, value) {
+  const token = value === '' ? '' : key + '=' + value + ';';
+  const pattern = new RegExp('(^|;)' + key + '=[^;]*(;|$)', 'i');
+  if (pattern.test(raw)) return raw.replace(pattern, (_, separator) => separator + token);
+  if (!token) return raw;
+  return raw + (raw && !raw.endsWith(';') ? ';' : '') + token;
+}
+
+function normalizeLinkStyle(mutation, previous = '') {
+  if (mutation.style !== undefined && typeof mutation.style !== 'string') throw new Error('style must be a string');
+  const base = mutation.style ?? previous;
+  if (mutation.mode === undefined && mutation.tree === undefined) return base;
+  const tree = mutation.tree ?? '';
+  if (!['', 'OS', 'OR', 'LV', 'LH', 'V', 'H'].includes(tree)) throw new Error('invalid EA TREE style');
+  const mode = mutation.mode ?? (tree ? 3 : linkStyle(base).mode);
+  if (![1, 2, 3, 8].includes(mode)) throw new Error('invalid EA link mode');
+  if (tree && mode !== 3) throw new Error('EA TREE style requires mode 3');
+  return replaceToken(replaceToken(base, 'Mode', mode), 'TREE', tree);
+}
+
+function normalizeLinkGeometry(mutation, previous = '') {
+  if (mutation.geometry != null && typeof mutation.geometry !== 'string') {
+    throw new Error('geometry must be a string (EA t_diagramlinks.Geometry)');
+  }
+  if (mutation.edge != null) {
     const edge = Number(mutation.edge);
     if (!Number.isFinite(edge)) throw new Error('edge must be a finite number');
-    return `EDGE=${edge};`;
+    return replaceToken(mutation.geometry ?? previous, 'EDGE', edge);
   }
-  if (mutation.geometry === undefined || mutation.geometry === null) return null;
-  if (typeof mutation.geometry !== 'string') throw new Error('geometry must be a string (EA t_diagramlinks.Geometry)');
-  return mutation.geometry;
+  return mutation.geometry ?? null;
 }
 
 function resolveProvidedGuid(value, label = 'ea_guid') {
@@ -667,23 +698,31 @@ function insertDiagramObject(db, diagramId, objectId, geometry) {
   ).run(diagramId, objectId, rect.left, rect.top, rect.right, rect.bottom, nextSequence(db, diagramId));
 }
 
-function insertDiagramLink(db, diagramId, connectorId, routePath, linkGeometry) {
+function insertDiagramLink(db, diagramId, connectorId, routePath, linkGeometry, style) {
   db.prepare(
     'INSERT INTO t_diagramlinks (DiagramID,ConnectorID,Geometry,Style,Hidden,Path) VALUES (?,?,?,?,0,?)',
-  ).run(diagramId, connectorId, linkGeometry || '', '', routePath || '');
+  ).run(diagramId, connectorId, linkGeometry || '', style, routePath || '');
 }
 
-function diagramRectMap(db, diagramId) {
+function diagramRoutingBoxes(db, diagramId) {
   const rows = db.prepare(
     'SELECT o.ea_guid AS ea_guid, d.RectLeft AS RectLeft, d.RectTop AS RectTop, d.RectRight AS RectRight, d.RectBottom AS RectBottom '
     + 'FROM t_diagramobjects d JOIN t_object o ON o.Object_ID=d.Object_ID WHERE d.Diagram_ID=?',
   ).all(diagramId);
   const rects = new Map();
   for (const row of rows) {
-    const rect = rectFromColumns(row);
-    if (rect) rects.set(text(row.ea_guid), rect);
+    const r = rectFromColumns(row);
+    if (r) rects.set(text(row.ea_guid), { x: r.left, y: -r.top, width: r.right - r.left, height: r.top - r.bottom });
   }
   return rects;
+}
+
+// Use the canvas router in positive-down coordinates. Existing automatic routes in
+// QEA include their two box intersections. Custom routes contain only user bends.
+function autoPath(a, b, obstacles, geometry) {
+  if (!a || !b) return [];
+  return docked(a, b, obstacles, 'auto', geometry)
+    .map(p => ({ x: Math.round(p.x), y: Math.round(-p.y) || 0 }));
 }
 
 // Generate deterministic orthogonal routes for diagram links and persist them
@@ -691,9 +730,10 @@ function diagramRectMap(db, diagramId) {
 // token when empty). Only geometry columns are touched. Existing paths are
 // preserved unless reroute is explicitly requested.
 function routeDiagramLinks(db, diagramId, options = {}) {
-  const rects = diagramRectMap(db, diagramId);
+  const boxes = diagramRoutingBoxes(db, diagramId);
+  const obstacles = [...boxes.values()];
   const linkRows = db.prepare(
-    'SELECT dl.rowid AS row_id, dl.Path AS Path, dl.Geometry AS Geometry, '
+    'SELECT dl.rowid AS row_id, dl.Path AS Path, dl.Geometry AS Geometry, dl.Style, '
     + 'c.ea_guid AS connector_guid, s.ea_guid AS source_guid, t.ea_guid AS target_guid '
     + 'FROM t_diagramlinks dl '
     + 'JOIN t_connector c ON c.Connector_ID=dl.ConnectorID '
@@ -703,20 +743,25 @@ function routeDiagramLinks(db, diagramId, options = {}) {
   ).all(diagramId);
   const onlyGuid = options.connectorGuid ? text(options.connectorGuid) : null;
   const routes = {};
+  const saveRoute = db.prepare('UPDATE t_diagramlinks SET Path=?,Geometry=? WHERE rowid=?');
   for (const link of linkRows) {
     const connectorGuid = text(link.connector_guid);
     if (onlyGuid && connectorGuid !== onlyGuid) continue;
+    if (options.movedGuid && link.source_guid !== options.movedGuid && link.target_guid !== options.movedGuid) continue;
+    // Custom/Bezier Path holds user bends. Direct links have no bends to recompute.
+    if (linkStyle(link.Style).mode !== 2) continue;
     if (!options.reroute && text(link.Path).trim() !== '') continue;
-    const points = layoutLib.routeOrthogonal(rects.get(text(link.source_guid)), rects.get(text(link.target_guid)));
+    const points = autoPath(boxes.get(link.source_guid), boxes.get(link.target_guid), obstacles, link.Geometry);
     if (!points.length) continue;
     const path = layoutLib.serializeRoutePoints(points);
     const geometry = text(link.Geometry).trim() ? text(link.Geometry) : 'EDGE=1;';
-    db.prepare('UPDATE t_diagramlinks SET Path=?,Geometry=? WHERE rowid=?').run(path, geometry, link.row_id);
+    saveRoute.run(path, geometry, link.row_id);
     routes[connectorGuid] = {
       path,
       points: syncLib.parseRoutePoints(path),
       geometry,
       edge: syncLib.parseEdgeToken(geometry),
+      ...linkStyle(link.Style),
     };
   }
   return routes;
@@ -990,7 +1035,8 @@ function addRelationship(db, mutation, context) {
     0,
     eaGuid,
   );
-  const routePath = normalizeRouteInput(mutation);
+  const style = normalizeLinkStyle(mutation, 'Mode=2;');
+  const routePath = mutation.mode === 1 ? '' : normalizeRouteInput(mutation);
   const linkGeometry = normalizeLinkGeometry(mutation);
   if (mutation.diagramGuid) {
     const diagram = resolveDiagramRow(db, { diagramGuid: mutation.diagramGuid });
@@ -1003,7 +1049,7 @@ function addRelationship(db, mutation, context) {
   let autoRoute = null;
   if (mutation.diagramGuid) {
     const diagram = resolveDiagramRow(db, { diagramGuid: mutation.diagramGuid });
-    insertDiagramLink(db, diagram.Diagram_ID, connectorRow.Connector_ID, routePath, linkGeometry);
+    insertDiagramLink(db, diagram.Diagram_ID, connectorRow.Connector_ID, routePath, linkGeometry, style);
     if (routePath === null) {
       const routes = routeDiagramLinks(db, diagram.Diagram_ID, { connectorGuid: eaGuid, reroute: true });
       autoRoute = routes[eaGuid] || null;
@@ -1198,9 +1244,10 @@ function addExistingRelationshipToDiagram(db, mutation, context) {
       created: false,
     };
   }
-  const routePathInput = normalizeRouteInput(mutation);
+  const style = normalizeLinkStyle(mutation, 'Mode=2;');
+  const routePathInput = mutation.mode === 1 ? '' : normalizeRouteInput(mutation);
   const linkGeometry = normalizeLinkGeometry(mutation);
-  insertDiagramLink(db, diagram.Diagram_ID, row.Connector_ID, routePathInput, linkGeometry);
+  insertDiagramLink(db, diagram.Diagram_ID, row.Connector_ID, routePathInput, linkGeometry, style);
   let routePath = routePathInput || '';
   let finalGeometry = linkGeometry || '';
   if (routePathInput === null) {
@@ -1219,6 +1266,7 @@ function addExistingRelationshipToDiagram(db, mutation, context) {
     points: syncLib.parseRoutePoints(routePath),
     geometry: finalGeometry,
     edge: syncLib.parseEdgeToken(finalGeometry),
+    ...linkStyle(style),
   };
 }
 
@@ -1245,10 +1293,12 @@ function setElementGeometry(db, mutation, context) {
   const geometry = layoutLib.normalizeRect(mutation.geometry);
   db.prepare('UPDATE t_diagramobjects SET RectLeft=?,RectTop=?,RectRight=?,RectBottom=? WHERE rowid=?')
     .run(geometry.left, geometry.top, geometry.right, geometry.bottom, membership.row_id);
+  const routes = routeDiagramLinks(db, diagram.Diagram_ID, { movedGuid: row.ea_guid, reroute: true });
   return {
     diagram: { ea_guid: text(diagram.ea_guid), name: text(diagram.Name) },
     element: elementOut(db, row, context),
     geometry,
+    routes,
   };
 }
 
@@ -1260,11 +1310,28 @@ function setRelationshipGeometry(db, mutation, context) {
   const link = db.prepare('SELECT rowid AS rowid, * FROM t_diagramlinks WHERE DiagramID=? AND ConnectorID=?').get(diagram.Diagram_ID, row.Connector_ID);
   if (!link) throw new Error('relationship is not shown on this diagram: ' + (mutation.guid || mutation.id));
   const routePath = normalizeRouteInput(mutation);
-  const linkGeometry = normalizeLinkGeometry(mutation);
-  if (routePath === null && linkGeometry === null) throw new Error('setRelationshipGeometry requires path, points, geometry, or edge');
-  const nextPath = routePath === null ? text(link.Path) : routePath;
-  const nextGeometry = linkGeometry === null ? text(link.Geometry) : linkGeometry;
-  db.prepare('UPDATE t_diagramlinks SET Path=?,Geometry=? WHERE rowid=?').run(nextPath, nextGeometry, link.rowid);
+  const linkGeometry = normalizeLinkGeometry(mutation, text(link.Geometry));
+  const style = normalizeLinkStyle(mutation, text(link.Style));
+  if (routePath === null && linkGeometry === null && mutation.mode === undefined &&
+      mutation.tree === undefined && mutation.style === undefined) {
+    throw new Error('setRelationshipGeometry requires path, points, geometry, edge or style');
+  }
+  let nextPath = routePath ?? text(link.Path);
+  let nextGeometry = linkGeometry ?? text(link.Geometry);
+  // Full raw style + path snapshots restore undo data verbatim. Mode changes discard
+  // generated end coordinates: a custom Path contains only the intermediate bends.
+  if (mutation.mode === 1 || (routePath === null && (mutation.mode === 3 || mutation.mode === 8 || mutation.tree) &&
+      linkStyle(link.Style).mode === 2)) nextPath = '';
+  db.prepare('UPDATE t_diagramlinks SET Path=?,Geometry=?,Style=? WHERE rowid=?')
+    .run(nextPath, nextGeometry, style, link.rowid);
+  if (mutation.mode === 2) {
+    const guid = text(row.ea_guid);
+    const auto = routeDiagramLinks(db, diagram.Diagram_ID, { connectorGuid: guid, reroute: true })[guid];
+    if (auto) {
+      nextPath = auto.path;
+      nextGeometry = auto.geometry;
+    }
+  }
   return {
     diagram: { ea_guid: text(diagram.ea_guid), name: text(diagram.Name) },
     relationship: relationshipOut(db, row, context),
@@ -1272,6 +1339,7 @@ function setRelationshipGeometry(db, mutation, context) {
     points: syncLib.parseRoutePoints(nextPath),
     geometry: nextGeometry,
     edge: syncLib.parseEdgeToken(nextGeometry),
+    ...linkStyle(style),
   };
 }
 

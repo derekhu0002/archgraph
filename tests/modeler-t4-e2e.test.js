@@ -986,3 +986,203 @@ test('AT-modeler-t4-06：共享 Notes 跟随选择，编辑已有属性并保留
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('AT-modeler-t4-07：拖动连线端点不脱离，移动元素自动布线，直连与自定义拐点可撤销并重开', async t => {
+  const probe = probeBrowser();
+  if (!probe.ok) return t.skip(probe.reason);
+  const { dir, file, service, base } = await startFixture('modeler-connector-');
+  const browser = await probe.pw.chromium.launch({ headless: true, executablePath: probe.executablePath });
+  try {
+    // GIVEN two offset elements and one EA relationship in a fresh working diagram.
+    const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const packageGuid = (await fetchModel(base)).packages.find(p => !p.parentGuid).ea_guid;
+    const [diagramGuid, sourceGuid, targetGuid, relationshipGuid] = Array.from({ length: 4 },
+      () => '{' + require('node:crypto').randomUUID().toUpperCase() + '}');
+    const node = (name, guid, x, y) => ({
+      type: 'addElement', packageGuid, diagramGuid,
+      element: { ea_guid: guid, name, type: 'Application Component' },
+      geometry: { left: x, top: -y, right: x + 160, bottom: -y - 80 },
+    });
+    const response = await page.request.post(base + '/api/modeler/mutations', { data: { mutations: [
+      { type: 'addDiagram', packageGuid, diagram: { ea_guid: diagramGuid, name: 'Routing' } },
+      node('Source', sourceGuid, 60, 100), node('Target', targetGuid, 500, 340),
+      { type: 'addRelationship', diagramGuid, relationship: { ea_guid: relationshipGuid,
+        name: 'uses', type: 'Association', sourceGuid, targetGuid } },
+    ] } });
+    assert.equal(response.status(), 200, await response.text());
+    await page.goto(base);
+    await waitLoaded(page);
+    page.setDefaultTimeout(8000);
+    const line = page.locator('[data-connector-guid="' + relationshipGuid + '"]').first();
+    const shape = guid => page.locator('[data-modeler-guid="' + guid + '"]').first();
+    const style = page.locator('#connector-style');
+    const bends = page.locator('.connector-bend:visible');
+    const point = ratio => line.evaluate((path, r) => {
+      const p = path.getPointAtLength(path.getTotalLength() * r).matrixTransform(path.getScreenCTM());
+      return [p.x, p.y];
+    }, ratio);
+    const center = async locator => {
+      const b = await locator.boundingBox();
+      return [b.x + b.width / 2, b.y + b.height / 2];
+    };
+    const attached = async label => {
+      for (const [guid, ratio] of [[sourceGuid, 0], [targetGuid, 1]]) {
+        const b = await shape(guid).boundingBox();
+        const [x, y] = await point(ratio);
+        const dx = Math.abs(x - b.x - b.width / 2) - b.width / 2;
+        const dy = Math.abs(y - b.y - b.height / 2) - b.height / 2;
+        assert.ok(Math.abs(Math.max(dx, dy)) <= 8, label + ': detached endpoint ' + JSON.stringify({ ratio, x, y, b }));
+      }
+    };
+    const drag = async ([x, y], dx, dy, check) => {
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + dx, y + dy, { steps: 12 });
+      if (check) await check();
+      await page.mouse.up();
+    };
+    const save = async action => {
+      const [result] = await Promise.all([
+        page.waitForResponse(r => r.url().endsWith('/api/modeler/mutations') && r.request().method() === 'POST'),
+        action(),
+      ]);
+      assert.equal(result.status(), 200, await result.text());
+      await page.waitForSelector('#btn-undo:enabled');
+    };
+    const selectLine = async () => {
+      await page.mouse.click(...await point(0.28));
+      await style.waitFor();
+      return style.inputValue();
+    };
+    const route = () => queryDb(file, db => db.prepare(
+      'SELECT l.Path, l.Style, s.ea_guid AS source, t.ea_guid AS target FROM t_diagramlinks l '
+      + 'JOIN t_connector c ON c.Connector_ID=l.ConnectorID JOIN t_object s ON s.Object_ID=c.Start_Object_ID '
+      + 'JOIN t_object t ON t.Object_ID=c.End_Object_ID WHERE c.ea_guid=?',
+    ).get(relationshipGuid));
+    // WHEN dragging the line as a whole THEN both path terminals stay on the two element outlines.
+    await attached('initial');
+    const initialCenter = await center(shape(sourceGuid));
+    assert.equal(await selectLine(), 'auto');
+    assert.deepEqual(await center(shape(sourceGuid)), initialCenter, 'selecting a line must not pan the viewport');
+    const automaticGrip = await point(0.31);
+    await save(() => drag(automaticGrip, 45, 74, () => attached('during line drag')));
+    await attached('after line drag');
+    const adjustedGrip = await point(0.31);
+    assert.ok(Math.hypot(adjustedGrip[0] - automaticGrip[0], adjustedGrip[1] - automaticGrip[1]) > 8,
+      'Auto dragging adjusts the route within the terminal boundaries');
+    assert.deepEqual(await center(shape(sourceGuid)), initialCenter, 'dragging a line must not move either terminal box');
+    assert.equal(route().source, sourceGuid);
+    assert.equal(route().target, targetGuid);
+    // WHEN moving the source THEN the attached automatic path follows the new position.
+    const start = await point(0);
+    const from = await center(shape(sourceGuid));
+    await save(() => drag(from, 25, 110, async () => {
+      const live = await center(shape(sourceGuid));
+      assert.ok(live[1] > from[1] + 40, 'element preview must move before pointer release');
+      await attached('during element drag');
+    }));
+    await attached('after element drag');
+    const moved = await point(0);
+    assert.ok(Math.hypot(moved[0] - start[0], moved[1] - start[1]) > 40);
+    assert.equal(await selectLine(), 'auto');
+    const [begin, end] = [await point(0), await point(1)];
+    const manhattan = Math.abs(begin[0] - end[0]) + Math.abs(begin[1] - end[1]);
+    assert.ok(Math.abs(await line.evaluate(p => p.getTotalLength()) - manhattan) < 2,
+      'unobstructed automatic route must use horizontal and vertical segments');
+    // WHEN changing to Direct THEN the displayed path is a straight chord with no saved waypoints.
+    await save(() => style.selectOption('direct'));
+    await attached('direct');
+    assert.ok(!route().Path);
+    assert.match(route().Style, /(?:^|;)Mode=1(?:;|$)/i);
+    const [a, b] = [await point(0), await point(1)];
+    const length = await line.evaluate(p => p.getTotalLength());
+    assert.ok(Math.abs(length - Math.hypot(a[0] - b[0], a[1] - b[1])) < 1);
+    const directGrip = await point(0.31);
+    await save(() => drag(directGrip, 45, 74, () => attached('during direct drag')));
+    await attached('after direct drag');
+    const relocated = await point(0.31);
+    assert.ok(Math.hypot(relocated[0] - directGrip[0], relocated[1] - directGrip[1]) > 8,
+      'Direct dragging adjusts the route within the terminal boundaries');
+    const [c, d] = [await point(0), await point(1)];
+    assert.ok(Math.abs(await line.evaluate(p => p.getTotalLength()) - Math.hypot(c[0] - d[0], c[1] - d[1])) < 1);
+    assert.ok(!route().Path);
+    // WHEN Ctrl-clicking a Custom line and dragging its bend THEN it persists and can be undone.
+    await save(() => style.selectOption('custom'));
+    assert.match(route().Style, /(?:^|;)Mode=3(?:;|$)/i);
+    const insert = await point(0.34);
+    await page.keyboard.down('Control');
+    try { await save(() => page.mouse.click(...insert)); } finally { await page.keyboard.up('Control'); }
+    await bends.first().waitFor();
+    assert.equal(await bends.count(), 1);
+    const original = route().Path;
+    assert.ok(original);
+    const handle = await center(bends.first());
+    assert.ok(Math.hypot(handle[0] - insert[0], handle[1] - insert[1]) < 16);
+    await save(() => drag(handle, 8, 98, () => attached('during bend drag')));
+    const edited = route().Path;
+    assert.notEqual(edited, original);
+    await attached('after bend drag');
+    await page.click('#btn-undo');
+    await page.waitForSelector('#btn-redo:enabled');
+    assert.equal(route().Path, original);
+    await save(() => page.click('#btn-redo'));
+    assert.equal(route().Path, edited);
+    await page.reload();
+    await waitLoaded(page);
+    assert.equal(await selectLine(), 'custom');
+    await attached('reopened custom');
+    assert.equal(await bends.count(), 1);
+    assert.equal(route().Path, edited);
+    const target = await center(shape(targetGuid));
+    await save(() => drag(target, -35, 80));
+    await attached('custom after target drag');
+    assert.equal(route().Path, edited, 'moving a terminal must not overwrite a user bend');
+    assert.equal(await selectLine(), 'custom');
+    await save(() => bends.first().click({ modifiers: ['Control'] }));
+    assert.ok(!route().Path, 'Ctrl-click removes an existing bend');
+    assert.equal(await bends.count(), 0);
+    await attached('removed bend');
+    // WHEN using the EA context menu or shortcuts THEN the same diagram-local line style changes.
+    await page.mouse.click(...await point(0.28), { button: 'right' });
+    await save(() => page.locator('#context-menu select').selectOption('auto'));
+    await attached('auto again');
+    assert.equal(await bends.count(), 0);
+    for (const [key, mode] of [['d', 'direct'], ['c', 'custom'], ['a', 'auto']]) {
+      await selectLine();
+      await save(() => page.keyboard.press('Control+Shift+' + key));
+      assert.equal(await style.inputValue(), mode);
+      await attached('shortcut ' + mode);
+    }
+    // WHEN changing style family THEN the rendered elbows and orientation agree with the selected mode.
+    for (const mode of ['tree-vertical', 'tree-horizontal', 'lateral-vertical', 'lateral-horizontal',
+      'orthogonal-square', 'orthogonal-rounded']) {
+      await save(() => style.selectOption(mode));
+      await attached(mode);
+      assert.equal(await style.inputValue(), mode);
+      const d = await line.getAttribute('d');
+      if (mode.startsWith('orthogonal-')) {
+        assert.equal(/[QC]/i.test(d), mode === 'orthogonal-rounded', mode + ' corner treatment');
+      } else {
+        assert.equal(d.match(/L/g)?.length, mode.startsWith('tree-') ? 3 : 2, mode + ' segment count');
+        const [p, q] = [await point(0), await point(0.02)];
+        const fixed = mode.endsWith('vertical') ? 0 : 1;
+        assert.ok(Math.abs(p[fixed] - q[fixed]) < 1, mode + ' first segment orientation');
+      }
+    }
+    // WHEN explicitly converting the sheet to Auto THEN undo restores the previous style.
+    await page.click('[data-menu-trigger="view"]');
+    page.once('dialog', dialog => dialog.accept());
+    await save(() => page.click('[data-action="auto-all"]'));
+    assert.equal(await style.inputValue(), 'auto');
+    await page.click('#btn-undo');
+    await page.waitForSelector('#btn-redo:enabled');
+    assert.equal(await style.inputValue(), 'orthogonal-rounded');
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await service.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

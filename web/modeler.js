@@ -1,4 +1,5 @@
 import '/vendor/maxgraph/maxgraph.js';
+import { connectorTools } from './modeler-connectors.js';
 
 'use strict';
 
@@ -206,6 +207,7 @@ function drawOverview() {
 }
 
 function updateCanvasChrome() {
+  connectors.displayHandles();
   updateQuickLink();
   drawOverview();
   const graph = state.graph;
@@ -1810,6 +1812,7 @@ function renderProperties() {
     if (field.id === 'prop-kind') continue;
     field.disabled = readonly && !field.closest('#attribute-list');
   }
+  connectors.inspect();
   if (readonly) {
     el('prop-endpoints').textContent = sel.kind === 'relationship' ? el('prop-endpoints').textContent : '';
   }
@@ -1823,6 +1826,7 @@ function parseCellId(id) {
 }
 
 function applySelectionMarkers() {
+  connectors.displayHandles();
   if (!state.graph) return;
   const container = el('graph-container');
   if (!container) return;
@@ -1851,7 +1855,7 @@ function selectObject(kind, eaGuid, options = {}) {
   renderMembers();
   applySelectionMarkers();
   updateStatusBar();
-  if (options.focus) focusCanvasCell(kind, eaGuid);
+  if (options.focus || options.selectCell) focusCanvasCell(kind, eaGuid, Boolean(options.focus));
 }
 
 function clearSelection() {
@@ -1870,12 +1874,12 @@ function clearSelection() {
   updateStatusBar();
 }
 
-function focusCanvasCell(kind, eaGuid) {
+function focusCanvasCell(kind, eaGuid, scroll = true) {
   if (!state.graph) return;
   const cellId = `${kind === 'element' ? 'n' : 'e'}-${eaGuid}`;
   const cell = state.graph.getDataModel().getCell(cellId);
   if (!cell) return;
-  try { state.graph.scrollCellToVisible(cell, true); } catch { /* focus best-effort */ }
+  try { if (scroll) state.graph.scrollCellToVisible(cell, true); } catch { /* focus best-effort */ }
   state.syncingSelection = true;
   try { state.graph.setSelectionCell(cell); } finally { state.syncingSelection = false; }
   applySelectionMarkers();
@@ -1974,15 +1978,19 @@ function vertexStyle(element) {
   };
 }
 
-function edgeStyle(rel) {
+const connectors = connectorTools({ state, el, diagramLocator, edgeCellId, vertexCellId, findRelationship,
+  selectObject, runCommand, hideContextMenu, showContextMenu, toast });
+
+function edgeStyle(rel, link) {
   const canonical = Boolean(rel && rel.provenance === 'canonical-projection');
   const type = rel?.type;
   const diamond = type === 'Aggregation' || type === 'Composition';
   const triangle = type === 'Realization' || type === 'Specialization';
   const dashed = ['Access', 'Realization', 'Influence', 'Flow'].includes(type);
   return {
-    edgeStyle: 'orthogonalEdgeStyle',
-    rounded: 0,
+    movable: false, disconnectable: false, bendable: false, cloneable: false,
+    rounded: connectors.modeOf(link) === 'orthogonal-rounded',
+    curved: connectors.modeOf(link) === 'bezier',
     startArrow: diamond ? 'diamond' : 'none',
     startFill: type === 'Composition' ? 1 : 0,
     endArrow: diamond ? 'none' : triangle ? 'block' : 'open',
@@ -1996,6 +2004,7 @@ function edgeStyle(rel) {
 }
 
 function renderCanvas() {
+  el('connector-handles').replaceChildren();
   cancelConnector();
   destroyGraph();
   const container = el('graph-container');
@@ -2014,6 +2023,7 @@ function renderCanvas() {
   const graph = new lib.Graph(container);
   state.graph = graph;
   graph.setCellsEditable(false);
+  connectors.install(graph, diagram);
   const defaultLabel = graph.getLabel.bind(graph);
   graph.getLabel = cell => cell?.value instanceof HTMLElement ? cell.value : defaultLabel(cell);
   graph.setPanning(true);
@@ -2065,20 +2075,14 @@ function renderCanvas() {
       const source = dataModel.getCell(vertexCellId(sourceGuid));
       const target = dataModel.getCell(vertexCellId(targetGuid));
       if (!source || !target) continue;
-      const edge = graph.insertEdge({
+      graph.insertEdge({
         parent,
         id: edgeCellId(link.ea_guid),
         value: rel.name || rel.type || '',
         source,
         target,
-        style: edgeStyle(rel),
+        style: edgeStyle(rel, link),
       });
-      if (Array.isArray(link.points) && link.points.length) {
-        try {
-          const geometry = edge.getGeometry();
-          if (geometry) geometry.points = link.points.map((point) => ({ x: point.x, y: -point.y }));
-        } catch { /* route points are cosmetic */ }
-      }
     }
   });
 
@@ -2236,7 +2240,15 @@ async function handleCellsMoved(move) {
     inverse.push({ type: 'setElementGeometry', diagramGuid: locator, guid: placed.ea_guid, geometry: previous });
   }
   if (!forward.length) return;
-  await runCommand({ label: '移动元素', forward, inverse });
+  const movedIds = new Set(forward.map(m => m.guid));
+  for (const link of diagram.geometry.links) {
+    const rel = findRelationship(link.ea_guid);
+    if (!movedIds.has(rel?.source_id) && !movedIds.has(rel?.target_id)) continue;
+    const stripEndpoints = connectors.legacyMove(link);
+    if (stripEndpoints) forward.push(stripEndpoints);
+    if (stripEndpoints || (link.mode === 2 && rel?.provenance !== 'canonical-projection')) inverse.push(connectors.snapshot(link));
+  }
+  await runCommand({ label: '移动元素', forward, inverse, viewport: connectors.viewport() });
 }
 
 function relationshipsForElement(guid) {
@@ -2248,7 +2260,7 @@ function diagramLinksForRelationship(guid) {
   for (const diagram of state.model.diagrams) {
     for (const link of (diagram.geometry && diagram.geometry.links) || []) {
       if (link.ea_guid === guid) {
-        links.push({ diagramGuid: diagramLocator(diagram), path: link.path, geometry: link.geometry });
+        links.push({ diagramGuid: diagramLocator(diagram), path: link.path, geometry: link.geometry, style: link.style });
       }
     }
   }
@@ -2272,11 +2284,13 @@ function relationshipRestoreMutations(rel, links) {
   if (list.length) {
     const first = list[0];
     const mutation = { type: 'addRelationship', diagramGuid: first.diagramGuid, relationship: base };
+    mutation.style = first.style || '';
     if (first.path !== undefined && first.path !== null) mutation.path = first.path;
     if (first.geometry !== undefined && first.geometry !== null) mutation.geometry = first.geometry;
     mutations.push(mutation);
     for (const link of list.slice(1)) {
       const extra = { type: 'addExistingRelationshipToDiagram', diagramGuid: link.diagramGuid, guid: rel.ea_guid };
+      extra.style = link.style || '';
       if (link.path !== undefined && link.path !== null) extra.path = link.path;
       if (link.geometry !== undefined && link.geometry !== null) extra.geometry = link.geometry;
       mutations.push(extra);
@@ -2361,7 +2375,7 @@ function buildDeleteDiagramCommand(diagram) {
   }
   for (const link of diagram.geometry.links || []) {
     const entry = { type: 'addExistingRelationshipToDiagram', diagramGuid: locator, guid: link.ea_guid };
-    if (link.path) entry.path = link.path;
+    Object.assign(entry, { path: link.path || '', style: link.style || '' });
     if (link.geometry) entry.geometry = link.geometry;
     inverse.push(entry);
   }
@@ -2556,7 +2570,7 @@ async function removeElementFromView(guid) {
     const targetGuid = rel.target_id || (rel.target && rel.target.ea_guid);
     if (sourceGuid !== guid && targetGuid !== guid) continue;
     const entry = { type: 'addExistingRelationshipToDiagram', diagramGuid: locator, guid: link.ea_guid };
-    if (link.path) entry.path = link.path;
+    Object.assign(entry, { path: link.path || '', style: link.style || '' });
     if (link.geometry) entry.geometry = link.geometry;
     inverse.push(entry);
   }
@@ -2574,7 +2588,7 @@ async function removeRelationshipFromView(guid) {
   const link = (diagram.geometry.links || []).find((entry) => entry.ea_guid === guid);
   if (!link) return;
   const inverse = { type: 'addExistingRelationshipToDiagram', diagramGuid: locator, guid };
-  if (link.path) inverse.path = link.path;
+  Object.assign(inverse, { path: link.path || '', style: link.style || '' });
   if (link.geometry) inverse.geometry = link.geometry;
   await runCommand({
     label: '从视图移除连线',
@@ -3022,6 +3036,7 @@ function runAutoLayout() {
     layout: el('layout-algo').value,
     route: true,
   }];
+  before.push(...state.currentDiagram.geometry.links.map(connectors.snapshot));
   state.needFit = true;
   runCommand({ label: `自动布局 (${el('layout-algo').value})`, forward, inverse: before });
 }
@@ -3031,7 +3046,7 @@ function runReroute() {
   const locator = diagramLocator(state.currentDiagram);
   const inverse = [];
   for (const link of state.currentDiagram.geometry.links || []) {
-    inverse.push({ type: 'setRelationshipGeometry', diagramGuid: locator, guid: link.ea_guid, path: link.path || '', geometry: link.geometry || '' });
+    inverse.push(connectors.snapshot(link));
   }
   runCommand({ label: '重新布线', forward: [{ type: 'routeDiagram', diagramGuid: locator, reroute: true }], inverse });
 }
@@ -3089,6 +3104,8 @@ function openShortcutsDialog() {
     '<tr><td>双击属性 / Enter / F2</td><td>打开属性表，切换行可保留未保存的修改</td></tr>',
     '<tr><td>↑ / ↓</td><td>在浏览器中选择相邻对象，注释随选择切换</td></tr>',
     '<tr><td>Ctrl+S</td><td>保存当前注释或表单。在属性窗口中保存所有已修改的行</td></tr>',
+    '<tr><td>Ctrl+Shift+A / C / D</td><td>选中连线后切换自动路由、自定义或直连</td></tr>',
+    '<tr><td>Ctrl + 单击</td><td>在自定义或正交线上添加拐点，单击已有拐点移除</td></tr>',
     '<tr><td>Ctrl+Z</td><td>撤销上一步建模操作（写入 .qea 的原子反向变更）</td></tr>',
     '<tr><td>Ctrl+Y / Ctrl+Shift+Z</td><td>重做</td></tr>',
     '<tr><td>Delete / Backspace</td><td>删除选中元素或关系（可撤销）</td></tr>',
@@ -3141,6 +3158,7 @@ function openContextMenu(clientX, clientY, target) {
     head.textContent = `${target.kind === 'element' ? '元素' : '关系'}: ${(item && (item.name || item.ea_guid)) || target.guid}`;
     menu.appendChild(head);
     const canonical = Boolean(item && item.provenance === 'canonical-projection');
+    if (target.kind === 'relationship') connectors.context(menu, target.guid, clientX, clientY);
     addContextItem(menu, '查看/编辑属性', 'focus-property', target, { disabled: canonical });
     if (target.kind === 'element' && item && item.type !== 'Package' && !canonical) {
       addContextItem(menu, '新建属性 (Attribute)…', 'new-attribute', target);
@@ -3256,6 +3274,9 @@ function handleAction(action, payload) {
       break;
     case 'layout':
       runAutoLayout();
+      break;
+    case 'auto-all':
+      connectors.autoAll();
       break;
     case 'route':
       runReroute();
@@ -3417,6 +3438,7 @@ function bindSplitter(splitterId, side) {
 
 function bindEvents() {
   bindNotes();
+  connectors.bind();
   bindToolbox();
   el('browser-cancel').onclick = () => el('browser-dialog').close();
   function showProject(project) {
@@ -3657,7 +3679,7 @@ function bindEvents() {
   });
 
   for (const node of document.querySelectorAll('#props-form input, #props-form select, #props-form textarea')) {
-    if (node.id === 'prop-kind') continue;
+    if (node.id === 'prop-kind' || node.id === 'connector-style') continue;
     const onEdit = () => {
       if (node.classList.contains('invalid')) {
         node.classList.remove('invalid');
@@ -3752,6 +3774,7 @@ function bindEvents() {
     const tag = (event.target && event.target.tagName) || '';
     const editing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag);
     if (el('attribute-dialog').open || el('browser-dialog').open || (!relationshipMenu.hidden && event.key !== 'Escape')) return;
+    if ((!editing || event.target.id === 'connector-style') && connectors.keydown(event)) { event.preventDefault(); return; }
     if (event.key === 'Escape') {
       if (state.dragConnect || !relationshipMenu.hidden) { event.preventDefault(); cancelConnector(); return; }
       if (!el('dialog-backdrop').hidden) { event.preventDefault(); closeDialog(); return; }

@@ -335,6 +335,91 @@ test('T3 auto layout + routing: switchable layouts persist EA geometry and route
   }
 });
 
+test('GIVEN EA link styles WHEN vertices move or routes change THEN auto reflows and custom bends, dock tokens and endpoint identities survive', async t => {
+  const { dir, file, context, pkg, diagramGuid } = await createViewFixture('modeler-route-modes-');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const apply = (...mutations) => modeler.applyModelerMutations({
+    qeaPath: file, workspaceRoot: dir, context,
+    mutations: mutations.map(m => ({ diagramGuid, ...m })),
+  });
+  const created = await apply(...['A', 'B', 'C'].map((name, i) => ({
+    type: 'addElement', packageGuid: pkg, element: { name, type: 'Application Component' },
+    geometry: { left: i * 300, right: i * 300 + 160, top: -60, bottom: -140 },
+  })));
+  const [a, b, c] = created.results.map(r => r.element.ea_guid);
+  const links = await apply(...[[a, b], [b, c], [a, c]].map(([sourceGuid, targetGuid]) => ({
+    type: 'addRelationship', relationship: { name: 'joins', sourceGuid, targetGuid, type: 'Association' },
+  })));
+  const [auto, custom, direct] = links.results.map(r => r.relationship.ea_guid);
+  const read = guid => modeler.readModelerModel(file, { typeMapping: context.typeMapping }).diagrams
+    .find(d => d.ea_guid === diagramGuid).geometry.links.find(l => l.ea_guid === guid);
+  const set = (guid, args) => ({ type: 'setRelationshipGeometry', guid, ...args });
+  const oldStyle = 'Mode=3;EOID=1234;Color=-1;TREE=OS;LWidth=2;';
+  const oldGeometry = 'EDGE=4;SX=5;SY=-8;EX=1;EY=4;$LLB=;LLT=HDN=0;';
+  const bends = [{ x: 530, y: -230 }];
+  await apply(set(custom, { style: oldStyle, geometry: oldGeometry, points: bends }), set(direct, { mode: 1 }));
+  const original = read(auto);
+  const bypass = read(direct);
+  await apply(set(direct, { mode: 2 }));
+  const detour = read(direct).points;
+  assertOrthogonal(detour, 'auto obstacle detour');
+  assert.ok(detour.length > 2, 'the third box between A and C blocks their centerline');
+  for (let i = 1; i < detour.length; i++) {
+    const p = detour[i - 1], q = detour[i];
+    assert.ok(Math.max(p.x, q.x) < 300 || Math.min(p.x, q.x) > 460 || Math.max(p.y, q.y) < -140 || Math.min(p.y, q.y) > -60);
+  }
+  await apply(set(direct, { style: bypass.style, geometry: bypass.geometry, path: bypass.path }));
+  assert.deepEqual(read(direct), bypass, 'style snapshot restores direct line exactly');
+  const otherGuid = (await apply({ type: 'addDiagram', packageGuid: pkg, diagram: { name: 'Independent links', type: 'Logical' } })).results[0].diagram.ea_guid;
+  await apply(...[a, b].map((guid, i) => ({ type: 'addExistingElementToDiagram', diagramGuid: otherGuid, guid,
+    geometry: { left: i * 300, right: i * 300 + 160, top: -60, bottom: -140 } })),
+  { type: 'addExistingRelationshipToDiagram', diagramGuid: otherGuid, guid: auto, mode: 3, tree: 'LH', points: bends });
+  const readOther = () => modeler.readModelerModel(file, { typeMapping: context.typeMapping }).diagrams
+    .find(d => d.ea_guid === otherGuid).geometry.links[0];
+  const other = readOther();
+  assert.equal(other.mode, 3);
+  assert.equal(other.tree, 'LH');
+  const endpoints = snapshotSemanticTables(file);
+  assert.equal(original.mode, 2);
+  assert.equal(original.style, 'Mode=2;');
+  assert.deepEqual(original.points, [{ x: 160, y: -100 }, { x: 300, y: -100 }]);
+  assert.equal(read(custom).tree, 'OS');
+  assert.equal(read(custom).edge, 4);
+  assert.equal(read(direct).mode, 1);
+  assert.equal(read(direct).path, '');
+  await apply(set(custom, { mode: 3, points: bends, edge: 2 }));
+  const edited = read(custom);
+  assert.equal(edited.mode, 3);
+  assert.equal(edited.tree, '');
+  assert.equal(edited.style, oldStyle.replace('TREE=OS;', ''));
+  assert.equal(edited.geometry, oldGeometry.replace('EDGE=4;', 'EDGE=2;'));
+  const move = { type: 'setElementGeometry', guid: b, geometry: { left: 350, right: 510, top: -300, bottom: -380 } };
+  await apply(move);
+  const moved = read(auto);
+  assert.notEqual(moved.path, original.path);
+  assertOrthogonal(moved.points, 'automatic move');
+  assert.deepEqual(moved.points, [{ x: 160, y: -100 }, { x: 430, y: -100 }, { x: 430, y: -300 }]);
+  assert.deepEqual(read(custom), edited);
+  await apply({ type: 'routeDiagram', reroute: true });
+  assert.deepEqual(read(custom), edited, 'automatic reroute must not overwrite manually placed bends');
+  assert.equal(read(direct).path, '');
+  await apply(set(custom, { mode: 8, points: bends }));
+  assert.equal(read(custom).mode, 8);
+  await apply(set(custom, { mode: 2 }));
+  assertOrthogonal(read(custom).points, 'return to auto');
+  await apply(set(custom, { mode: 3, tree: 'OR', points: bends }));
+  assert.equal(read(custom).tree, 'OR');
+  await assert.rejects(apply(set(custom, { mode: 7 })), /mode/i);
+  await assert.rejects(apply(set(custom, { tree: 'BOGUS' })), /tree/i);
+  await apply({ type: 'removeExistingRelationshipFromDiagram', guid: custom },
+    { type: 'addExistingRelationshipToDiagram', guid: custom, style: oldStyle, geometry: oldGeometry, points: bends });
+  assert.equal(read(custom).style, oldStyle);
+  assert.equal(read(custom).geometry, oldGeometry);
+  assert.deepEqual(read(custom).points, bends);
+  assert.deepEqual(readOther(), other, 'per-diagram link styles do not leak across views of the same connector');
+  assert.deepEqual(snapshotSemanticTables(file), endpoints);
+});
+
 test('T3 geometry storage: pure layout/route writes touch only .qea geometry, keep revision and canonical rows stable', async () => {
   const { dir, file, context, pkg, diagramGuid } = await createViewFixture('modeler-t3-storage-');
   try {
@@ -478,6 +563,14 @@ test('T3 service API: tree, diagram CRUD, switchable layout and route endpoints 
     assert.equal(summary.status, 200);
     assert.equal(summary.payload.geometry.links.length, 1);
     assert.match(summary.payload.geometry.links[0].path, EA_PATH_RE);
+
+    const changed = await json(`/api/modeler/diagrams/${encodeURIComponent(diagramGuid)}/relationships/${encodeURIComponent(rel.payload.result.relationship.ea_guid)}/geometry`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 3, tree: 'LV', style: 'Color=127;', points: [{ x: 67, y: -62 }] }),
+    });
+    assert.equal(changed.status, 200);
+    assert.equal(changed.payload.result.style, 'Color=127;Mode=3;TREE=LV;');
+    assert.equal(changed.payload.result.path, '67:-62');
 
     const deleted = await json(`/api/modeler/diagrams/${encodeURIComponent(diagramGuid)}`, { method: 'DELETE' });
     assert.equal(deleted.status, 200);

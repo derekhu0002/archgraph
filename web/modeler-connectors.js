@@ -1,0 +1,379 @@
+import './modeler-routes.js';
+
+// EA stores routing on the diagram occurrence, independent of the UML connector type.
+const styles = [
+  ['auto', '自动路由 · Auto Routing', 2],
+  ['custom', '自定义 · Custom', 3],
+  ['direct', '直连 · Direct', 1],
+  ['orthogonal-square', '正交 · 直角', 3, 'OS'],
+  ['orthogonal-rounded', '正交 · 圆角', 3, 'OR'],
+  ['tree-vertical', '树形 · 垂直', 3, 'V'],
+  ['tree-horizontal', '树形 · 水平', 3, 'H'],
+  ['lateral-vertical', '侧向 · 垂直', 3, 'LV'],
+  ['lateral-horizontal', '侧向 · 水平', 3, 'LH'],
+  ['bezier', '曲线 · Bezier', 8],
+];
+const modeOf = link => styles.find(([, , mode, tree]) =>
+  mode === link.mode && (tree || '') === (link.tree || ''))?.[0] || 'auto';
+const editableBends = mode => ['custom', 'orthogonal-square', 'orthogonal-rounded', 'bezier'].includes(mode);
+const toView = (view, point) => {
+  const result = view.translate.clone();
+  result.x = (point.x + view.translate.x) * view.scale;
+  result.y = (point.y + view.translate.y) * view.scale;
+  return result;
+};
+const toModel = (view, pt) => ({ x: pt.x / view.scale - view.translate.x, y: pt.y / view.scale - view.translate.y });
+const contains = (box, p) => p.x >= box.x && p.x <= box.x + box.width && p.y >= box.y && p.y <= box.y + box.height;
+
+
+export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCellId, findRelationship,
+  selectObject, runCommand, hideContextMenu, showContextMenu, toast }) {
+  const layer = el('connector-handles');
+  const canvas = el('graph-container');
+  const current = guid => state.currentDiagram?.geometry.links.find(l => l.ea_guid === guid);
+  const selected = () => state.selection?.kind === 'relationship' && current(state.selection.eaGuid);
+  const writable = link => link && state.currentDiagram.provenance !== 'canonical-projection'
+    && findRelationship(link.ea_guid)?.provenance !== 'canonical-projection';
+  let drag = null;
+  let slide = null;
+  let links = new Map();
+  const legacy = new WeakMap();
+
+  function viewport() {
+    const view = state.graph.getView();
+    return { diagram: diagramLocator(state.currentDiagram), scale: view.scale, x: view.translate.x, y: view.translate.y };
+  }
+
+  function snapshot(link) {
+    return { type: 'setRelationshipGeometry', diagramGuid: diagramLocator(state.currentDiagram),
+      guid: link.ea_guid, style: link.style || '', geometry: link.geometry || '', path: link.path || '' };
+  }
+
+  function change(link, name, bends = []) {
+    if (!writable(link) || state.busy) return;
+    const [, label, mode, tree = ''] = styles.find(([key]) => key === name);
+    const mutation = { type: 'setRelationshipGeometry', diagramGuid: diagramLocator(state.currentDiagram),
+      guid: link.ea_guid, mode, tree, points: bends.map(p => ({ x: Math.round(p.x), y: -Math.round(p.y) })) };
+    return runCommand({ label: '连线样式 ' + label, forward: [mutation], inverse: [snapshot(link)], viewport: viewport() });
+  }
+
+  function chooseStyle(link, name) {
+    if (!link || modeOf(link) === name) return;
+    const bends = editableBends(name) && editableBends(modeOf(link)) ? controls(link) : [];
+    return change(link, name, bends);
+  }
+
+  function edgeState(link) {
+    const graph = state.graph;
+    return graph?.getView().getState(graph.getDataModel().getCell(edgeCellId(link.ea_guid)));
+  }
+
+  function controls(link) {
+    if (drag?.link === link) return drag.points;
+    return legacy.get(link) || (link.points || []).map(p => ({ x: p.x, y: -p.y }));
+  }
+
+  // Compute docks on live bounds for sliding styles. For editable bends MaxGraph
+  // computes both perimeter intersections after this callback, also during preview.
+  function route(edge, source, target, hints, result) {
+    if (!source || !target) return;
+    const link = links.get(edge.cell.getId());
+    const view = edge.view;
+    const mode = modeOf(link);
+    const rect = node => ({ ...toModel(view, node), width: node.width / view.scale, height: node.height / view.scale });
+    const a = rect(source), b = rect(target);
+    const obstacles = [];
+    if (mode === 'auto') {
+      for (const placed of state.currentDiagram.geometry.elements) {
+        const cell = view.graph.getDataModel().getCell(vertexCellId(placed.ea_guid));
+        const node = cell && view.getState(cell);
+        if (node && node !== source && node !== target && node.width) obstacles.push(rect(node));
+      }
+    }
+    if (mode === 'auto' || mode === 'direct') {
+      const active = slide?.link === link ? slide : null;
+      const path = window.ModelerRoutes.docked(a, b, obstacles, mode, link.geometry, active?.delta);
+      if (active) active.geometry = window.ModelerRoutes.withDocks(link.geometry, a, b, path);
+      result[0] = toView(view, path[0]);
+      edge.setAbsoluteTerminalPoint(toView(view, path.at(-1)), false);
+      for (const point of path.slice(1, -1)) result.push(toView(view, point));
+      return;
+    }
+    let points;
+    if (mode === 'bezier') {
+      points = controls(link).filter(p => !contains(a, p) && !contains(b, p));
+      if (!points.length) points = [{ x: (a.x + b.x) / 2 + (a.width + b.width) / 4 + (b.y - a.y) / 5,
+        y: (a.y + b.y) / 2 + (a.height + b.height) / 4 - (b.x - a.x) / 5 }];
+    } else points = window.ModelerRoutes.routes(a, b, obstacles, mode, editableBends(mode) ? controls(link) : []);
+    for (const p of points) result.push(toView(view, p));
+  }
+
+  function install(graph, diagram) {
+    drag = slide = null;
+    layer.replaceChildren();
+    links = new Map(diagram.geometry.links.map(link => [edgeCellId(link.ea_guid), link]));
+    const boxes = new Map(diagram.geometry.elements.map(e => {
+      const r = e.geometry;
+      return [e.ea_guid, r && { x: r.left, y: -r.top, width: r.right - r.left, height: r.top - r.bottom }];
+    }));
+    for (const link of links.values()) {
+      if (modeOf(link) !== 'custom') continue;
+      const rel = findRelationship(link.ea_guid);
+      const points = controls(link);
+      const bends = window.ModelerRoutes.manualBends(boxes.get(rel?.source_id), boxes.get(rel?.target_id), points);
+      if (bends.length < points.length) legacy.set(link, bends);
+    }
+    graph.setCellsDisconnectable(false);
+    graph.setDisconnectOnMove(false);
+    graph.setAllowDanglingEdges(false);
+    graph.setEdgeLabelsMovable(false);
+    graph.setCellsBendable(false);
+    graph.setConnectable(false);
+    const selection = graph.getPlugin('SelectionCellsHandler');
+    // Replace detachable native edge handles, retaining normal vertex editing.
+    if (selection) selection.getHandledSelectionCells = () => graph.getSelectionCells().filter(c => !c.isEdge());
+    const handler = graph.getPlugin('SelectionHandler');
+    if (handler) { handler.maxLivePreview = 100; handler.allowLivePreview = true; }
+    const view = graph.getView();
+    const original = view.getEdgeStyle.bind(view);
+    view.getEdgeStyle = (edge, points, source, target) =>
+      links.has(edge.cell.getId()) && source && target && source !== target ? route : original(edge, points, source, target);
+    const redraw = graph.cellRenderer.redraw.bind(graph.cellRenderer);
+    graph.cellRenderer.redraw = (cellState, ...args) => {
+      const result = redraw(cellState, ...args);
+      const link = links.get(cellState.cell.getId());
+      if (link) {
+        const node = cellState.shape?.node;
+        const path = node?.querySelector('path');
+        if (path) {
+          node.dataset.modelerKind = 'relationship';
+          node.dataset.modelerGuid = link.ea_guid;
+          path.dataset.connectorGuid = link.ea_guid;
+          node.style.cursor = 'pointer';
+        }
+      }
+      return result;
+    };
+  }
+
+  function graphPoint(event) {
+    const bounds = canvas.getBoundingClientRect();
+    return toModel(state.graph.getView(), { x: event.clientX - bounds.left + canvas.scrollLeft,
+      y: event.clientY - bounds.top + canvas.scrollTop });
+  }
+  function insideTerminal(edge, p) {
+    const pt = toView(edge.view, p);
+    return [edge.visibleSourceState, edge.visibleTargetState].some(node => node && contains(node, pt));
+  }
+  function addBend(link, p) {
+    const edge = edgeState(link);
+    if (!edge || insideTerminal(edge, p)) return;
+    const mode = modeOf(link);
+    const path = edge.absolutePoints.filter(Boolean).map(pt => toModel(edge.view, pt));
+    if (path.length < 2) return;
+    const polyline = [path[0], ...controls(link), path.at(-1)];
+    const points = window.ModelerRoutes.insertBend(polyline, p);
+    change(link, mode, points);
+  }
+
+  function redrawEdge(link) {
+    const edge = edgeState(link);
+    if (!edge) return;
+    edge.view.invalidate(edge.cell);
+    edge.view.validate();
+  }
+
+  function displayHandles() {
+    if (drag) return;
+    layer.replaceChildren();
+    const link = selected();
+    if (!writable(link) || !editableBends(modeOf(link))) return;
+    const edge = edgeState(link);
+    if (!edge) return;
+    controls(link).forEach((p, index) => {
+      if (insideTerminal(edge, p)) return;
+      const handle = document.createElement('button');
+      handle.className = 'connector-bend';
+      handle.title = '拖动拐点 · Ctrl+单击或 Delete 移除';
+      handle.setAttribute('aria-label', '拐点 ' + (index + 1));
+      const pt = toView(edge.view, p);
+      handle.style.left = pt.x - canvas.scrollLeft + 'px';
+      handle.style.top = pt.y - canvas.scrollTop + 'px';
+      const remove = () => change(link, modeOf(link), controls(link).filter((_, i) => i !== index));
+      handle.onkeydown = event => {
+        if (event.key === 'Delete' || event.key === 'Backspace') {
+          event.preventDefault(); event.stopPropagation(); remove();
+        }
+      };
+      handle.oncontextmenu = event => { event.preventDefault(); bendMenu(event, remove); };
+      handle.onpointerdown = event => {
+        if (state.busy || event.button !== 0) return;
+        event.stopPropagation();
+        if (event.ctrlKey || event.shiftKey) { remove(); return; }
+        drag = { link, index, points: controls(link), pointerId: event.pointerId, handle };
+        handle.setPointerCapture(event.pointerId);
+      };
+      handle.onpointermove = event => {
+        if (!drag || drag.pointerId !== event.pointerId) return;
+        const point = graphPoint(event);
+        if (insideTerminal(edge, point)) return;
+        drag.points[index] = point;
+        drag.moved = true;
+        handle.style.left = toView(edge.view, point).x - canvas.scrollLeft + 'px';
+        handle.style.top = toView(edge.view, point).y - canvas.scrollTop + 'px';
+        redrawEdge(link);
+      };
+      handle.onpointerup = () => finishDrag(true);
+      handle.onpointercancel = handle.onlostpointercapture = () => finishDrag(false);
+      layer.append(handle);
+    });
+  }
+
+  function finishDrag(commit) {
+    if (!drag) return;
+    const { link, points, moved } = drag;
+    drag = null;
+    if (commit && moved) change(link, modeOf(link), points);
+    else { redrawEdge(link); displayHandles(); }
+  }
+
+  function menuButton(menu, label, action) {
+    const button = document.createElement('button');
+    button.textContent = label;
+    button.setAttribute('role', 'menuitem');
+    button.onclick = () => { hideContextMenu(); action(); };
+    menu.append(button);
+  }
+
+  function bendMenu(event, remove) {
+    const menu = el('context-menu');
+    menu.replaceChildren();
+    menuButton(menu, '删除拐点 · 拉直', remove);
+    showContextMenu(menu, event.clientX, event.clientY);
+  }
+
+  function fillStyles(select, link) {
+    select.replaceChildren();
+    for (const [key, label] of styles) {
+      if (key === 'bezier' && modeOf(link) !== key && !/flow|transition/i.test(findRelationship(link.ea_guid)?.type)) continue;
+      select.add(new Option(label, key));
+    }
+    select.value = modeOf(link);
+    select.disabled = !writable(link);
+    select.onchange = () => {
+      hideContextMenu();
+      chooseStyle(link, select.value);
+    };
+  }
+
+  function context(menu, guid, clientX, clientY) {
+    const link = current(guid);
+    if (!link) return;
+    const label = document.createElement('label');
+    label.className = 'line-style';
+    label.textContent = '连线样式';
+    const select = document.createElement('select');
+    fillStyles(select, link);
+    label.append(select);
+    menu.append(label);
+    if (writable(link) && editableBends(modeOf(link))) {
+      const p = graphPoint({ clientX, clientY });
+      menuButton(menu, '在此添加拐点', () => addBend(link, p));
+      if (controls(link).length) menuButton(menu, '清除所有拐点', () => change(link, modeOf(link)));
+    }
+  }
+
+  function inspect() {
+    const link = selected();
+    el('connector-fields').hidden = !link;
+    if (!link) return;
+    fillStyles(el('connector-style'), link);
+    el('connector-tip').textContent = !writable(link) ? '当前连线只读' : editableBends(modeOf(link))
+      ? 'Ctrl + 单击线条添加拐点，拖动调整，再按 Ctrl 单击移除。'
+      : 'Ctrl+Shift+A 自动　C 自定义　D 直连';
+  }
+
+  function finishSlide(commit) {
+    if (!slide) return;
+    const { link, geometry, pointerId } = slide;
+    slide = null;
+    if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
+    if (!commit || !geometry || geometry === link.geometry) {
+      if (geometry) redrawEdge(link);
+      return;
+    }
+    runCommand({ label: '调整连线位置', viewport: viewport(), inverse: [snapshot(link)],
+      forward: [{ type: 'setRelationshipGeometry', diagramGuid: diagramLocator(state.currentDiagram),
+        guid: link.ea_guid, mode: link.mode, geometry }] });
+  }
+
+  function keydown(event) {
+    if (slide && event.key === 'Escape') {
+      finishSlide(false);
+      return true;
+    }
+    if (drag && event.key === 'Escape') {
+      finishDrag(false);
+      return true;
+    }
+    if (!event.ctrlKey || !event.shiftKey || !writable(selected())) return false;
+    const mode = { a: 'auto', c: 'custom', d: 'direct' }[event.key.toLowerCase()];
+    if (!mode) return false;
+    chooseStyle(selected(), mode);
+    return true;
+  }
+
+  function bind() {
+    canvas.addEventListener('pointerdown', event => {
+      if (event.button !== 0 || state.connectMode || state.busy) return;
+      const node = event.target.closest('[data-modeler-kind="relationship"]');
+      const link = node && current(node.dataset.modelerGuid);
+      if (!link) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      canvas.focus({ preventScroll: true });
+      selectObject('relationship', link.ea_guid, { selectCell: true });
+      if ((event.ctrlKey || event.shiftKey) && writable(link)) {
+        if (editableBends(modeOf(link))) addBend(link, graphPoint(event));
+        else toast('切换到自定义线型后可添加拐点 (Ctrl+Shift+C)', 'info');
+      } else if (writable(link) && ['direct', 'auto'].includes(modeOf(link))) {
+        slide = { link, start: graphPoint(event), pointerId: event.pointerId };
+        canvas.setPointerCapture(event.pointerId);
+      }
+    }, true);
+    canvas.addEventListener('pointermove', event => {
+      if (!slide || slide.pointerId !== event.pointerId) return;
+      const point = graphPoint(event);
+      slide.delta = { x: point.x - slide.start.x, y: point.y - slide.start.y };
+      if (!slide.geometry && Math.hypot(slide.delta.x, slide.delta.y) < 2) return;
+      redrawEdge(slide.link);
+    });
+    canvas.addEventListener('pointerup', event => {
+      if (slide?.pointerId === event.pointerId) finishSlide(true);
+    });
+    for (const type of ['pointercancel', 'lostpointercapture']) {
+      canvas.addEventListener(type, event => {
+        if (slide?.pointerId === event.pointerId) finishSlide(false);
+      });
+    }
+    canvas.addEventListener('scroll', displayHandles);
+  }
+
+  function legacyMove(link) {
+    if (!legacy.has(link) || !writable(link)) return null;
+    return { type: 'setRelationshipGeometry', diagramGuid: diagramLocator(state.currentDiagram),
+      guid: link.ea_guid, points: legacy.get(link).map(p => ({ x: p.x, y: -p.y })) };
+  }
+
+  function autoAll() {
+    if (!state.currentDiagram || state.busy) return;
+    const changed = state.currentDiagram.geometry.links.filter(link => writable(link) && modeOf(link) !== 'auto');
+    if (!changed.length) return toast('当前图没有需要切换的可编辑连线', 'info');
+    if (!window.confirm('将当前图的 ' + changed.length + ' 条连线改为自动路由？手动拐点将被替换，可一次撤销。')) return;
+    const diagramGuid = diagramLocator(state.currentDiagram);
+    runCommand({ label: '切换到自动路由', viewport: viewport(), inverse: changed.map(snapshot),
+      forward: changed.map(link => ({ type: 'setRelationshipGeometry', diagramGuid, guid: link.ea_guid, mode: 2 })) });
+  }
+
+  return { install, bind, context, inspect, keydown, displayHandles, viewport, snapshot, modeOf, legacyMove, autoAll };
+}
