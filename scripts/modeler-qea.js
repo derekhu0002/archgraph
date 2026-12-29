@@ -159,12 +159,13 @@ function readModelerModel(qeaPath, options = {}) {
       parentGuid: row.Parent_ID ? (packageGuidById.get(Number(row.Parent_ID)) || null) : null,
     }));
 
-    const diagramRows = db.prepare('SELECT Diagram_ID, Package_ID, Diagram_Type, Name, Notes, ea_guid FROM t_diagram ORDER BY Diagram_ID').all();
+    const diagramRows = db.prepare('SELECT Diagram_ID, Package_ID, Diagram_Type, Name, Notes, Stereotype, ea_guid FROM t_diagram ORDER BY Diagram_ID').all();
     const diagramMetaByGuid = new Map(diagramRows.map((row) => [
       text(row.ea_guid),
       {
         name: text(row.Name),
         type: text(row.Diagram_Type),
+        stereotype: text(row.Stereotype),
         description: text(row.Notes),
         packageGuid: packageGuidById.get(Number(row.Package_ID)) || null,
       },
@@ -226,6 +227,7 @@ function readModelerModel(qeaPath, options = {}) {
         name: meta.name || text(view.view_name),
         type: meta.type || 'Logical',
         description: meta.description !== undefined ? meta.description : text(view.description),
+        stereotype: meta.stereotype || '',
         packageGuid: meta.packageGuid || null,
         geometry,
         members: {
@@ -235,13 +237,48 @@ function readModelerModel(qeaPath, options = {}) {
       };
     });
 
+    const elementProps = new Map();
+    for (const row of db.prepare(
+      "SELECT o.ea_guid AS guid, p.Property AS property, p.Value AS value "
+      + "FROM t_object o JOIN t_objectproperties p ON p.Object_ID=o.Object_ID "
+      + "WHERE p.Property<>'schema_id' ORDER BY p.PropertyID",
+    ).all()) {
+      const guid = text(row.guid);
+      if (!elementProps.has(guid)) elementProps.set(guid, {});
+      elementProps.get(guid)[text(row.property)] = text(row.value);
+    }
+    const relationshipProps = new Map();
+    for (const row of db.prepare(
+      "SELECT c.ea_guid AS guid, t.Property AS property, t.VALUE AS value "
+      + "FROM t_connector c JOIN t_connectortag t ON t.ElementID=c.Connector_ID "
+      + "WHERE t.Property<>'schema_id' ORDER BY t.PropertyID",
+    ).all()) {
+      const guid = text(row.guid);
+      if (!relationshipProps.has(guid)) relationshipProps.set(guid, {});
+      relationshipProps.get(guid)[text(row.property)] = text(row.value);
+    }
+    const parentByGuid = new Map();
+    for (const row of db.prepare(
+      'SELECT o.ea_guid AS guid, p.ea_guid AS parentGuid FROM t_object o '
+      + 'JOIN t_object p ON p.Object_ID=o.ParentID WHERE o.ParentID IS NOT NULL AND o.ParentID<>0',
+    ).all()) {
+      parentByGuid.set(text(row.guid), text(row.parentGuid));
+    }
+
     return {
       qeaPath,
       qeaFile: path.basename(qeaPath),
       draftRevision,
       packages,
-      elements: doc.elements,
-      relationships: doc.relationships,
+      elements: doc.elements.map((element) => ({
+        ...element,
+        properties: { ...(elementProps.get(text(element.ea_guid)) || {}) },
+        parentGuid: parentByGuid.get(text(element.ea_guid)) || null,
+      })),
+      relationships: doc.relationships.map((relationship) => ({
+        ...relationship,
+        properties: { ...(relationshipProps.get(text(relationship.ea_guid)) || {}) },
+      })),
       diagrams,
     };
   } finally {
@@ -474,8 +511,60 @@ function normalizeLinkGeometry(mutation) {
   return mutation.geometry;
 }
 
+function resolveProvidedGuid(value, label = 'ea_guid') {
+  const raw = text(value).trim();
+  if (!raw) return null;
+  const guid = /^\{[^{}]+\}$/.test(raw) ? raw : `{${raw}}`;
+  if (!/^\{[^{}]+\}$/.test(guid)) throw new Error(`${label} must be an EA GUID like {XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}`);
+  return guid;
+}
+
+function assertGuidFree(db, table, guid, label = 'EA GUID') {
+  if (!guid) return;
+  const conflict = db.prepare(`SELECT 1 AS present FROM ${table} WHERE ea_guid=? LIMIT 1`).get(guid);
+  if (conflict) throw new Error(`${label} already exists: ${guid}`);
+}
+
+function readTagMap(db, table, idColumn, id) {
+  const valueColumn = table === 't_connectortag' ? 'VALUE' : 'Value';
+  const rows = db.prepare(`SELECT Property AS property, ${valueColumn} AS value FROM ${table} WHERE ${idColumn}=? ORDER BY PropertyID`).all(id);
+  const tags = {};
+  for (const row of rows) {
+    const key = text(row.property);
+    if (!key || key === 'schema_id') continue;
+    tags[key] = text(row.value);
+  }
+  return tags;
+}
+
+function applyTagPatch(db, table, idColumn, id, properties) {
+  if (properties === undefined || properties === null) return false;
+  if (typeof properties !== 'object' || Array.isArray(properties)) {
+    throw new Error('properties must be an object mapping tagged value names to values');
+  }
+  const valueColumn = table === 't_connectortag' ? 'VALUE' : 'Value';
+  const notesColumn = table === 't_connectortag' ? 'NOTES' : 'Notes';
+  for (const [rawKey, rawValue] of Object.entries(properties)) {
+    const key = text(rawKey).trim();
+    if (!key) throw new Error('tagged value name must not be empty');
+    if (key === 'schema_id') throw new Error('schema_id is a canonical anchor and cannot be modified');
+    const value = rawValue === null || rawValue === undefined ? '' : String(rawValue);
+    const existing = db.prepare(`SELECT rowid AS row_id FROM ${table} WHERE ${idColumn}=? AND Property=?`).get(id, key);
+    if (value === '') {
+      if (existing) db.prepare(`DELETE FROM ${table} WHERE rowid=?`).run(existing.row_id);
+    } else if (existing) {
+      db.prepare(`UPDATE ${table} SET ${valueColumn}=? WHERE rowid=?`).run(value, existing.row_id);
+    } else {
+      db.prepare(`INSERT INTO ${table} (${idColumn},Property,${valueColumn},${notesColumn},ea_guid) VALUES (?,?,?,?,?)`)
+        .run(id, key, value, '', newGuid());
+    }
+  }
+  return true;
+}
+
 function elementOut(db, row, context) {
   const geometryRow = row.__geometry || null;
+  const parentRow = row.ParentID ? db.prepare('SELECT ea_guid FROM t_object WHERE Object_ID=?').get(row.ParentID) : null;
   return {
     ea_guid: text(row.ea_guid),
     name: text(row.Name),
@@ -483,6 +572,8 @@ function elementOut(db, row, context) {
     description: text(row.Note),
     status: text(row.Status),
     alias: text(row.Alias),
+    properties: readTagMap(db, 't_objectproperties', 'Object_ID', row.Object_ID),
+    parentGuid: parentRow ? text(parentRow.ea_guid) : null,
     packageGuid: db.prepare('SELECT ea_guid FROM t_package WHERE Package_ID=?').get(row.Package_ID)?.ea_guid || null,
     provenance: 'qea-working-model',
     geometry: geometryRow,
@@ -498,6 +589,7 @@ function relationshipOut(db, row, context) {
     type: semanticQea.canonicalType(context.typeMapping, 'relationships', row.Stereotype, row.Connector_Type),
     description: text(row.Notes),
     direction: text(row.Direction),
+    properties: readTagMap(db, 't_connectortag', 'ElementID', row.Connector_ID),
     source: source ? { ea_guid: text(source.ea_guid), name: text(source.Name) } : null,
     target: target ? { ea_guid: text(target.ea_guid), name: text(target.Name) } : null,
     provenance: 'qea-working-model',
@@ -591,7 +683,8 @@ function addElement(db, mutation, context) {
   const element = mutation.element || {};
   if (!text(element.name).trim()) throw new Error('addElement requires element.name');
   const mapped = validateElementType(context, element.type);
-  const eaGuid = newGuid();
+  const eaGuid = resolveProvidedGuid(element.ea_guid || element.eaGuid || mutation.ea_guid) || newGuid();
+  assertGuidFree(db, 't_object', eaGuid);
   const baseType = mapped?.baseType || syncLib.elementObjectType(element.type);
   const stereotype = mapped?.stereotype || syncLib.canonicalArchimateType(element.type);
   let parentId = null;
@@ -604,13 +697,16 @@ function addElement(db, mutation, context) {
   db.prepare(
     'INSERT INTO t_object (Object_Type,Name,Alias,Note,Package_ID,Stereotype,Status,ea_guid,ParentID) VALUES (?,?,?,?,?,?,?,?,?)',
   ).run(baseType, text(element.name), text(element.alias), text(element.description), pkg.Package_ID, stereotype, status, eaGuid, parentId);
+  const objectRow = db.prepare('SELECT * FROM t_object WHERE ea_guid=?').get(eaGuid);
+  if (element.properties !== undefined) {
+    applyTagPatch(db, 't_objectproperties', 'Object_ID', objectRow.Object_ID, element.properties);
+  }
 
   let geometry = null;
   if (mutation.diagramGuid) {
     const diagram = resolveDiagramRow(db, { diagramGuid: mutation.diagramGuid });
     assertDraftDiagram(db, diagram);
     geometry = normalizeGeometry(mutation.geometry !== undefined ? mutation.geometry : element.geometry);
-    const objectRow = db.prepare('SELECT * FROM t_object WHERE ea_guid=?').get(eaGuid);
     insertDiagramObject(db, diagram.Diagram_ID, objectRow.Object_ID, geometry);
   }
   const row = db.prepare('SELECT * FROM t_object WHERE ea_guid=?').get(eaGuid);
@@ -625,7 +721,10 @@ function updateElement(db, mutation, context) {
   const patch = mutation.patch || {};
   const set = [];
   const args = [];
-  if (Object.hasOwn(patch, 'name')) { set.push('Name=?'); args.push(text(patch.name)); }
+  if (Object.hasOwn(patch, 'name')) {
+    if (!text(patch.name).trim()) throw new Error('element.name must not be empty');
+    set.push('Name=?'); args.push(text(patch.name));
+  }
   if (Object.hasOwn(patch, 'description')) { set.push('Note=?'); args.push(text(patch.description)); }
   if (Object.hasOwn(patch, 'status')) { set.push('Status=?'); args.push(text(patch.status)); }
   if (Object.hasOwn(patch, 'alias')) { set.push('Alias=?'); args.push(text(patch.alias)); }
@@ -636,25 +735,62 @@ function updateElement(db, mutation, context) {
     set.push('Stereotype=?');
     args.push(mapped?.stereotype || syncLib.canonicalArchimateType(patch.type));
   }
-  if (!set.length) throw new Error('updateElement patch must include name, description, status, alias, or type');
-  db.prepare('UPDATE t_object SET ' + set.join(',') + ' WHERE Object_ID=?').run(...args, row.Object_ID);
+  const hasProperties = Object.hasOwn(patch, 'properties');
+  if (!set.length && !hasProperties) throw new Error('updateElement patch must include name, description, status, alias, type, or properties');
+  if (set.length) db.prepare('UPDATE t_object SET ' + set.join(',') + ' WHERE Object_ID=?').run(...args, row.Object_ID);
+  if (hasProperties) applyTagPatch(db, 't_objectproperties', 'Object_ID', row.Object_ID, patch.properties);
   const updated = db.prepare('SELECT * FROM t_object WHERE Object_ID=?').get(row.Object_ID);
   return { element: elementOut(db, updated, context) };
+}
+
+function connectorDiagramLinks(db, connectorId) {
+  return db.prepare(
+    'SELECT d.ea_guid AS diagram_guid, dl.Path AS Path, dl.Geometry AS Geometry, dl.Style AS Style, dl.Hidden AS Hidden '
+    + 'FROM t_diagramlinks dl JOIN t_diagram d ON d.Diagram_ID=dl.DiagramID '
+    + 'WHERE dl.ConnectorID=? ORDER BY d.Diagram_ID',
+  ).all(connectorId).map((link) => ({
+    diagramGuid: text(link.diagram_guid),
+    path: text(link.Path),
+    geometry: text(link.Geometry),
+    style: text(link.Style),
+    hidden: Number(link.Hidden) === 1,
+  }));
 }
 
 function removeElement(db, mutation, context) {
   const row = resolveObjectRow(db, mutation);
   assertDraftElement(db, row);
-  const connected = db.prepare('SELECT COUNT(*) AS count FROM t_connector WHERE Start_Object_ID=? OR End_Object_ID=?').get(row.Object_ID, row.Object_ID).count;
-  if (Number(connected) > 0) throw new Error('element still has relationships; remove those relationships first');
+  const connectors = db.prepare(
+    'SELECT * FROM t_connector WHERE Start_Object_ID=? OR End_Object_ID=? ORDER BY Connector_ID',
+  ).all(row.Object_ID, row.Object_ID);
+  for (const connector of connectors) {
+    if (isCanonicalConnector(db, connector.Connector_ID)) throw new Error(READONLY_MESSAGE);
+  }
   const deleted = elementOut(db, row, context);
+  const memberships = db.prepare(
+    'SELECT d.ea_guid AS diagram_guid, do.RectLeft AS RectLeft, do.RectTop AS RectTop, do.RectRight AS RectRight, do.RectBottom AS RectBottom '
+    + 'FROM t_diagramobjects do JOIN t_diagram d ON d.Diagram_ID=do.Diagram_ID WHERE do.Object_ID=? ORDER BY d.Diagram_ID',
+  ).all(row.Object_ID).map((entry) => ({
+    diagramGuid: text(entry.diagram_guid),
+    geometry: rectFromColumns(entry),
+  }));
+  const removedRelationships = connectors.map((connector) => ({
+    ...relationshipOut(db, connector, context),
+    links: connectorDiagramLinks(db, connector.Connector_ID),
+  }));
+  for (const connector of connectors) {
+    db.prepare('DELETE FROM t_diagramlinks WHERE ConnectorID=?').run(connector.Connector_ID);
+    db.prepare('DELETE FROM t_connectorconstraint WHERE ConnectorID=?').run(connector.Connector_ID);
+    db.prepare('DELETE FROM t_connectortag WHERE ElementID=?').run(connector.Connector_ID);
+    db.prepare('DELETE FROM t_connector WHERE Connector_ID=?').run(connector.Connector_ID);
+  }
   db.prepare('DELETE FROM t_diagramobjects WHERE Object_ID=?').run(row.Object_ID);
   db.prepare('DELETE FROM t_attribute WHERE Object_ID=?').run(row.Object_ID);
   db.prepare('DELETE FROM t_objecttests WHERE Object_ID=?').run(row.Object_ID);
   db.prepare('DELETE FROM t_objectproperties WHERE Object_ID=?').run(row.Object_ID);
   db.prepare('DELETE FROM t_objectconstraint WHERE Object_ID=?').run(row.Object_ID);
   db.prepare('DELETE FROM t_object WHERE Object_ID=?').run(row.Object_ID);
-  return { deleted };
+  return { deleted, removedRelationships, memberships };
 }
 
 function addRelationship(db, mutation, context) {
@@ -678,7 +814,8 @@ function addRelationship(db, mutation, context) {
       ...baseRelation,
       stereotype: syncLib.canonicalArchimateType(relationship.type),
     };
-  const eaGuid = newGuid();
+  const eaGuid = resolveProvidedGuid(relationship.ea_guid || relationship.eaGuid || mutation.ea_guid) || newGuid();
+  assertGuidFree(db, 't_connector', eaGuid);
   db.prepare(
     'INSERT INTO t_connector (Name,Direction,Notes,Connector_Type,Stereotype,Start_Object_ID,End_Object_ID,SourceIsAggregate,DestIsAggregate,ea_guid) VALUES (?,?,?,?,?,?,?,?,?,?)',
   ).run(
@@ -700,6 +837,9 @@ function addRelationship(db, mutation, context) {
     assertDraftDiagram(db, diagram);
   }
   const connectorRow = db.prepare('SELECT * FROM t_connector WHERE ea_guid=?').get(eaGuid);
+  if (relationship.properties !== undefined) {
+    applyTagPatch(db, 't_connectortag', 'ElementID', connectorRow.Connector_ID, relationship.properties);
+  }
   let autoRoute = null;
   if (mutation.diagramGuid) {
     const diagram = resolveDiagramRow(db, { diagramGuid: mutation.diagramGuid });
@@ -719,28 +859,51 @@ function updateRelationship(db, mutation, context) {
   const patch = mutation.patch || {};
   const set = [];
   const args = [];
-  if (Object.hasOwn(patch, 'name')) { set.push('Name=?'); args.push(text(patch.name)); }
-  if (Object.hasOwn(patch, 'description')) { set.push('Notes=?'); args.push(text(patch.description)); }
-  if (Object.hasOwn(patch, 'type')) {
-    const source = db.prepare('SELECT * FROM t_object WHERE Object_ID=?').get(row.Start_Object_ID);
-    const target = db.prepare('SELECT * FROM t_object WHERE Object_ID=?').get(row.End_Object_ID);
-    const mapped = validateRelationshipType(context, patch.type, source, target);
-    const baseRelation = syncLib.relationshipMap(patch.type, context.bundle.config?.eaRelationshipSemantics);
-    const semantics = mapped
-      ? {
-        connectorType: mapped.baseType,
-        direction: mapped.direction || baseRelation.direction,
-        sourceIsAggregate: mapped.sourceIsAggregate ?? baseRelation.sourceIsAggregate,
-        stereotype: mapped.stereotype,
-      }
-      : { ...baseRelation, stereotype: syncLib.canonicalArchimateType(patch.type) };
-    set.push('Connector_Type=?'); args.push(semantics.connectorType);
-    set.push('Stereotype=?'); args.push(semantics.stereotype);
-    set.push('Direction=?'); args.push(semantics.direction || 'Source -> Destination');
-    set.push('SourceIsAggregate=?'); args.push(Number(semantics.sourceIsAggregate || 0));
+  let source = db.prepare('SELECT * FROM t_object WHERE Object_ID=?').get(row.Start_Object_ID);
+  let target = db.prepare('SELECT * FROM t_object WHERE Object_ID=?').get(row.End_Object_ID);
+  let endpointsChanged = false;
+  if (Object.hasOwn(patch, 'sourceGuid')) {
+    source = resolveObjectRow(db, { guid: patch.sourceGuid });
+    set.push('Start_Object_ID=?'); args.push(source.Object_ID);
+    endpointsChanged = true;
   }
-  if (!set.length) throw new Error('updateRelationship patch must include name, description, or type');
-  db.prepare('UPDATE t_connector SET ' + set.join(',') + ' WHERE Connector_ID=?').run(...args, row.Connector_ID);
+  if (Object.hasOwn(patch, 'targetGuid')) {
+    target = resolveObjectRow(db, { guid: patch.targetGuid });
+    set.push('End_Object_ID=?'); args.push(target.Object_ID);
+    endpointsChanged = true;
+  }
+  if (Object.hasOwn(patch, 'name')) {
+    if (!text(patch.name).trim()) throw new Error('relationship.name must not be empty');
+    set.push('Name=?'); args.push(text(patch.name));
+  }
+  if (Object.hasOwn(patch, 'description')) { set.push('Notes=?'); args.push(text(patch.description)); }
+  const effectiveType = Object.hasOwn(patch, 'type')
+    ? patch.type
+    : semanticQea.canonicalType(context.typeMapping, 'relationships', row.Stereotype, row.Connector_Type);
+  if (Object.hasOwn(patch, 'type') || endpointsChanged) {
+    const mapped = validateRelationshipType(context, effectiveType, source, target);
+    if (Object.hasOwn(patch, 'type')) {
+      const baseRelation = syncLib.relationshipMap(effectiveType, context.bundle.config?.eaRelationshipSemantics);
+      const semantics = mapped
+        ? {
+          connectorType: mapped.baseType,
+          direction: mapped.direction || baseRelation.direction,
+          sourceIsAggregate: mapped.sourceIsAggregate ?? baseRelation.sourceIsAggregate,
+          stereotype: mapped.stereotype,
+        }
+        : { ...baseRelation, stereotype: syncLib.canonicalArchimateType(effectiveType) };
+      set.push('Connector_Type=?'); args.push(semantics.connectorType);
+      set.push('Stereotype=?'); args.push(semantics.stereotype);
+      set.push('Direction=?'); args.push(semantics.direction || 'Source -> Destination');
+      set.push('SourceIsAggregate=?'); args.push(Number(semantics.sourceIsAggregate || 0));
+    }
+  }
+  const hasProperties = Object.hasOwn(patch, 'properties');
+  if (!set.length && !hasProperties) {
+    throw new Error('updateRelationship patch must include name, description, type, sourceGuid, targetGuid, or properties');
+  }
+  if (set.length) db.prepare('UPDATE t_connector SET ' + set.join(',') + ' WHERE Connector_ID=?').run(...args, row.Connector_ID);
+  if (hasProperties) applyTagPatch(db, 't_connectortag', 'ElementID', row.Connector_ID, patch.properties);
   const updated = db.prepare('SELECT * FROM t_connector WHERE Connector_ID=?').get(row.Connector_ID);
   return { relationship: relationshipOut(db, updated, context) };
 }
@@ -760,7 +923,8 @@ function addDiagram(db, mutation, context) {
   const pkg = packageByGuid(db, mutation.packageGuid);
   const diagram = mutation.diagram || {};
   if (!text(diagram.name).trim()) throw new Error('addDiagram requires diagram.name');
-  const eaGuid = newGuid();
+  const eaGuid = resolveProvidedGuid(diagram.ea_guid || diagram.eaGuid || mutation.ea_guid) || newGuid();
+  assertGuidFree(db, 't_diagram', eaGuid);
   const stereotype = text(diagram.stereotype) || text(context.typeMapping?.diagramStereotype);
   const diagramType = validateDiagramType(text(diagram.type).trim() || 'Logical');
   let parentId = null;
@@ -781,7 +945,10 @@ function updateDiagram(db, mutation, context) {
   const patch = mutation.patch || {};
   const set = [];
   const args = [];
-  if (Object.hasOwn(patch, 'name')) { set.push('Name=?'); args.push(text(patch.name)); }
+  if (Object.hasOwn(patch, 'name')) {
+    if (!text(patch.name).trim()) throw new Error('diagram.name must not be empty');
+    set.push('Name=?'); args.push(text(patch.name));
+  }
   if (Object.hasOwn(patch, 'description')) { set.push('Notes=?'); args.push(text(patch.description)); }
   if (Object.hasOwn(patch, 'type')) { set.push('Diagram_Type=?'); args.push(validateDiagramType(patch.type)); }
   if (Object.hasOwn(patch, 'stereotype')) { set.push('Stereotype=?'); args.push(text(patch.stereotype)); }

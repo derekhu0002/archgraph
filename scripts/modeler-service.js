@@ -99,7 +99,7 @@ function statusForError(error) {
   const message = String(error && error.message ? error.message : error);
   if (/canonical-owned|read-only/i.test(message)) return 409;
   if (/not found/i.test(message)) return 404;
-  if (/unsupported|required|must|not declared|no element type|no relationship type|invalid|too |multiple|matched/i.test(message)) return 400;
+  if (/unsupported|required|must|not declared|no element type|no relationship type|invalid|too |multiple|matched|violates|cannot|already exists|EA GUID/i.test(message)) return 400;
   return 500;
 }
 
@@ -185,6 +185,10 @@ function createModelerService(options = {}) {
       }
       if (req.method === 'GET' && pathname.startsWith('/vendor/')) {
         return serveStatic(res, path.join(staticDir, pathname.slice(1)), staticDir);
+      }
+      if (req.method === 'GET' && pathname === '/favicon.ico') {
+        res.writeHead(204);
+        return res.end();
       }
 
       if (req.method === 'GET' && pathname === '/api/modeler/info') {
