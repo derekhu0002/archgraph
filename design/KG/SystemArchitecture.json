@@ -16696,6 +16696,30 @@
           "description": "design/KG/SystemArchitecture.json; archgraph.qea（ARG-46 文章 2/4 发布稿与授权互动准备 T2 记忆）"
         }
       ]
+    },
+    {
+      "id": "overseer-arg47-tara-article-001",
+      "type": "Business Object",
+      "name": "任务总结：项目二 TARA 详解文章撰写与平台适配（ARG-47）",
+      "description": "任务总结（2026-12-29 · ARG-47 · 项目经理·archgraph）。\n\n【结果与证据】\n1) 先读 /mnt/d/Projects/tara-threat-modeling 最终产物（commits 8b0599a、e510373）并复核：3 个验收测试（validate-ontology/model/docs）全部 PASS；图谱 56 元素 / 84 关系 / 12 视图；standalone TARA 本体 14 元素类型 / 15 关系类型（无 extends，actorElementType=TARA Analyst）。\n2) 撰写项目二详解文章：中文版全文 + English version + 平台适配文案（Dev.to frontmatter、Hashnode、Reddit text post + 候选版块、Hacker News Show HN 标题 ≤80 字符 + 首条评论、LessWrong/AIF 角度、中文知乎/掘金标题摘要），保存为 Paperclip ARG-47 issue 文档 article（revision 761fb37c-a615-4674-bb23-42f0a14613d5，31,180 字符）。\n3) 核查发布授权：环境变量无论坛 token；Paperclip Connections 目录 devto / hashnode / reddit / hackernews / wordpress 均为 available 未连接（via Composio，无 connectionId）；Medium / LessWrong / 知乎 / 掘金 / InfoQ 无可用连接。未发布任何平台，未伪造公开链接。\n4) 创建 ask_user_questions 互动 84d0a078-ffee-447f-8e8a-03a83203d386（pending，human_only，wake_assignee）询问目标平台/授权方式/细节；PATCH ARG-47 为 in_review 并评论汇报（共享 bridge 多 poller 导致 4 条相同汇报评论重复）。\n\n【关键决策】\n- 文章事实严格以仓库与 commit 为准：standalone 非继承原因、14/15 类型、56/84/12 统计、风险值 12/12/6/2、4 处置/6 缓解/4 残余风险、3 验收测试；明确披露素材改编与实时抓取超时、评分示例、AI 辅助实验性质、不做 4+1 视图。\n- 无账号授权时不伪造发布：准备可直接粘贴/提交的平台文案，创建 ask_user_questions 互动 + issue 设 in_review。\n- 待人工决定：首发平台（canonical URL）、是否公开实验仓库 tara-threat-modeling（当前 GitHub 404，仅引用 ArchGraph 框架仓库与 commit）。\n\n【踩坑与修复】\n- 症状：API 127.0.0.1:42689 connection refused；原因：本次 run 的 paperclip-bridge-server 中途消失（后台进程组被超时终止影响）；修复：用 setsid 重启 bridge server（PAPERCLIP_BRIDGE_TOKEN=$PAPERCLIP_API_KEY，PORT=42689），API 恢复并完成写入。\n- 症状：写接口偶发 409 Issue run ownership conflict，评论重复 4 条；原因：queue_v1 共享 queue 目录被多个 run 的 host poller 抢处理，bridge 剥离 X-Paperclip-Run-Id，错误 poller 返回 409 但正确 poller 仍落地写入；修复：写后 GET 校验确认落地；互动使用确定性 idempotencyKey 保证只创建 1 条。\n\n【本次 T2 目标】overseer-ltm-001 下元素 overseer-arg47-tara-article-001\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-arg47-tara-article-001",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "ACTIVE"
+        },
+        {
+          "name": "sessionDate",
+          "value": "2026-12-29"
+        },
+        {
+          "name": "issue",
+          "value": "ARG-47"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -20666,7 +20690,8 @@
         "overseer-feedback-routine-diagnosis-skill-001",
         "overseer-insight-ai-modeling-4plus1-001",
         "overseer-arg43-tara-experiment-001",
-        "overseer-arg46-article2-publish-001"
+        "overseer-arg46-article2-publish-001",
+        "overseer-arg47-tara-article-001"
       ],
       "included_relationships": [
         "overseer-wiki-eval-rel-001",
