@@ -549,3 +549,61 @@ test('AT-modeler-t4-02：窄屏下三栏可折叠/可用，面板与画布保持
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('AT-modeler-t4-03：工具箱搜索、缩放后拖放定位、撤销重做与持久化', async (t) => {
+  const probe = probeBrowser();
+  if (!probe.ok) return t.skip(probe.reason);
+  const { dir, service, base } = await startFixture('modeler-toolbox-');
+  const browser = await probe.pw.chromium.launch({ headless: true, executablePath: probe.executablePath });
+  try {
+    // GIVEN a writable empty diagram at a non-default zoom.
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(base);
+    await waitLoaded(page);
+    await createViewViaUi(page, 'Toolbox View');
+    assert.equal(await page.innerText('#zoom-display'), '100%');
+    await page.click('#toolbox-tab');
+    await page.fill('#toolbox-search', '应用组件');
+    const tool = page.locator('#toolbox-list button:visible');
+    assert.equal(await tool.count(), 1);
+    assert.equal(await tool.getAttribute('data-type'), 'Application Component');
+    await page.click('#btn-zoom-in');
+    const scale = await page.innerText('#zoom-display');
+    const target = page.locator('#graph-container');
+    const bounds = await target.boundingBox();
+    // WHEN dropping at a known canvas position.
+    await tool.dragTo(target, { targetPosition: { x: 260, y: 220 } });
+    await waitFeedback(page, '创建元素', 'ok');
+    // THEN the new QEA node is centered on the snapped drop point without changing zoom.
+    const diagram = model => model.diagrams.find(d => d.name === 'Toolbox View');
+    const model = await fetchModel(base);
+    const [placed] = diagram(model).geometry.elements;
+    assert.equal(model.elements.find(e => e.ea_guid === placed.ea_guid).type, 'Application Component');
+    const box = await page.locator(`[data-modeler-guid="${placed.ea_guid}"]`).boundingBox();
+    assert.equal(await page.innerText('#zoom-display'), scale);
+    assert.ok(Math.abs(box.x + box.width / 2 - bounds.x - 260) < 16);
+    assert.ok(Math.abs(box.y + box.height / 2 - bounds.y - 220) < 16);
+    await page.click('#btn-undo');
+    await waitForModel(base, m => !diagram(m).geometry.elements.length, 'undo toolbox');
+    await page.click('#btn-redo');
+    await waitForModel(base, m => diagram(m).geometry.elements.length === 1, 'redo toolbox');
+    await page.reload();
+    await waitLoaded(page);
+    assert.deepEqual(diagram(await fetchModel(base)).geometry.elements[0].geometry, placed.geometry);
+    await page.fill('#toolbox-search', 'Application Component');
+    assert.equal(await tool.count(), 1);
+    await page.click('#toolbox-groups');
+    assert.equal(await tool.count(), 0);
+    await page.click('#toolbox-groups');
+    assert.equal(await tool.count(), 1);
+    await page.click('#toolbox-close');
+    assert.ok(await page.isHidden('#toolbox'));
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await service.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

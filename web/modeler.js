@@ -685,7 +685,183 @@ function currentDiagramElements() {
     .filter(Boolean);
 }
 
+// Labels are presentation only. The workspace schema controls which tools exist.
+const toolboxLabels = new Map(Object.entries({
+  'Application Component': '应用组件', 'Application Collaboration': '应用协作',
+  'Application Event': '应用事件', 'Application Interface': '应用接口',
+  'Application Function': '应用功能', 'Application Service': '应用服务',
+  'Application Interaction': '应用交互', 'Application Process': '应用程序流程',
+  'Data Object': '数据对象', 'Business Actor': '业务参与者', 'Business Role': '业务角色',
+  'Business Collaboration': '业务协作', 'Business Interface': '业务接口',
+  'Business Process': '业务流程', 'Business Function': '业务功能',
+  'Business Interaction': '业务交互', 'Business Event': '业务事件',
+  'Business Service': '业务服务', 'Business Object': '业务对象',
+  'Technology Collaboration': '技术协作', 'Technology Service': '技术服务',
+  'Technology Interaction': '技术交互', 'Technology Event': '技术事件',
+  'Technology Function': '技术功能', 'Technology Interface': '技术接口',
+  'Technology Process': '技术流程', 'System Software': '系统软件',
+  'Communication Network': '通信网络', 'Distribution Network': '分配网络',
+  'Work Package': '工作包', 'Implementation Event': '实施事件',
+  'Value Stream': '价值流', 'Course of Action': '行动方案',
+  'Initial State': '初始状态', 'Final State': '终止状态', 'Composite State': '组合状态',
+  'Entry Point': '入口点', 'Exit Point': '出口点', State: '状态', Choice: '选择',
+  Capability: '能力', Resource: '资源', Requirement: '需求', Constraint: '约束',
+  Assessment: '评估', Goal: '目标', Principle: '原则', Driver: '驱动因素',
+  Stakeholder: '利益相关者', Outcome: '成果', Value: '价值', Meaning: '含义',
+  Product: '产品', Contract: '合同', Representation: '表示', Node: '节点',
+  Device: '设备', Artifact: '制品', Path: '路径', Equipment: '装备', Material: '材料',
+  Facility: '设施', Deliverable: '交付物', Plateau: '平台期', Gap: '差距',
+  Grouping: '分组', Location: '位置', Skill: '技能', Rule: '规则',
+}));
+
+function toolboxIcon(type) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(svg.namespaceURI, 'path');
+  let shape = 'M3 2h10v12H3z M5 5h6M5 8h6M5 11h4';
+  if (/component/i.test(type)) shape = 'M4 2h10v12H4z M1 4h6v3H1z M1 9h6v3H1z';
+  else if (/junction|choice/i.test(type)) shape = 'M8 1l7 7-7 7-7-7z';
+  else if (/actor/i.test(type)) shape = 'M8 6a2.5 2.5 0 1 0 0-5 2.5 2.5 0 1 0 0 5M8 6v5l-4 4M8 11l4 4M3 8h10';
+  else if (/service|process|event|function|interaction|state/i.test(type)) shape = 'M4 4h10v6l-3 3H1V7z';
+  path.setAttribute('d', shape);
+  path.setAttribute('fill', '#d8eaff');
+  path.setAttribute('stroke', '#405d80');
+  svg.append(path);
+  return svg;
+}
+
+function renderToolbox() {
+  const list = el('toolbox-list');
+  const query = el('toolbox-search').value.trim().toLowerCase();
+  const editable = state.currentDiagram && state.currentDiagram.provenance !== 'canonical-projection';
+  const types = state.schema.elementTypes.filter(type =>
+    (type + ' ' + (toolboxLabels.get(type) || '')).toLowerCase().includes(query));
+  const oldScroll = list.scrollTop;
+  const folded = new Set(Array.from(list.querySelectorAll('details:not([open])'), group => group.firstChild.textContent));
+  const groups = new Map();
+  const categories = [
+    ['应用', /^Application |^Data Object$/], ['业务', /^Business /],
+    ['技术', /^Technology |^(Device|Node|System Software|Communication Network|Path|Artifact)$/],
+    ['状态机', /State$|^(Choice|Entry Point|Exit Point)$/],
+  ];
+  list.replaceChildren();
+  for (const type of types.sort()) {
+    const category = categories.find(([, pattern]) => pattern.test(type))?.[0] || '其他元素';
+    if (!groups.has(category)) {
+      const group = document.createElement('details');
+      const heading = document.createElement('summary');
+      heading.textContent = category;
+      group.open = Boolean(query) || !folded.has(category);
+      group.append(heading);
+      groups.set(category, group);
+    }
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.type = type;
+    button.disabled = !editable;
+    button.draggable = Boolean(editable);
+    const label = document.createElement('span');
+    label.textContent = toolboxLabels.get(type) || type;
+    button.title = label.textContent + ' · ' + type;
+    button.append(toolboxIcon(type), label);
+    groups.get(category).append(button);
+  }
+  for (const name of [...categories.map(([name]) => name), '其他元素']) {
+    if (groups.has(name)) list.append(groups.get(name));
+  }
+  list.scrollTop = oldScroll;
+  el('toolbox-note').textContent = !state.currentDiagram ? '请先打开视图' : !editable ? '当前视图只读'
+    : types.length ? '拖动元素到画布' : '未找到匹配的元素';
+}
+
+function setToolboxOpen(open) {
+  el('toolbox').hidden = !open;
+  el('toolbox-tab').setAttribute('aria-expanded', String(open));
+  safeStorageSet('archgraph.modeler.toolbox', String(open));
+}
+
+function bindToolbox() {
+  const list = el('toolbox-list');
+  const canvas = el('graph-container');
+  const ghost = el('toolbox-ghost');
+  const toggle = () => setToolboxOpen(el('toolbox').hidden);
+  el('toolbox-tab').onclick = toggle;
+  el('toolbox-close').onclick = () => setToolboxOpen(false);
+  el('toolbox-search').oninput = renderToolbox;
+  el('toolbox-groups').onclick = () => {
+    const open = !list.querySelector('details[open]');
+    for (const group of list.children) group.open = open;
+  };
+  if (new URLSearchParams(location.search).get('toolbox') === '1' ||
+      safeStorageGet('archgraph.modeler.toolbox') === 'true') setToolboxOpen(true);
+  window.addEventListener('keydown', event => {
+    if (event.altKey && event.key === '5') { event.preventDefault(); toggle(); }
+  });
+  let drag = null;
+  const reset = () => { drag = null; ghost.hidden = true; };
+  list.ondragstart = event => {
+    const button = event.target.closest('button[data-type]');
+    if (!button || button.disabled || state.busy || !state.graph || state.dirty) {
+      event.preventDefault();
+      if (state.dirty) toast('请先保存正在编辑的属性', 'info');
+      return;
+    }
+    drag = { type: button.dataset.type, graph: state.graph };
+    event.dataTransfer.effectAllowed = 'copy';
+    event.dataTransfer.setData('application/x-modeler-type', drag.type);
+    ghost.textContent = button.textContent;
+  };
+  list.ondragend = reset;
+  canvas.ondragleave = event => {
+    if (!canvas.contains(event.relatedTarget)) ghost.hidden = true;
+  };
+  function placement(event) {
+    if (!drag || drag.graph !== state.graph || state.busy || !state.currentDiagram ||
+        state.currentDiagram.provenance === 'canonical-projection') return null;
+    const { scale, translate } = state.graph.getView();
+    const bounds = canvas.getBoundingClientRect();
+    const snap = n => state.snapToGrid ? Math.round(n / 20) * 20 : Math.round(n);
+    // Invert the viewport transform, then convert screen-down Y to EA's upward Y.
+    const x = snap((event.clientX - bounds.left + canvas.scrollLeft) / scale - translate.x - 90);
+    const y = snap((event.clientY - bounds.top + canvas.scrollTop) / scale - translate.y - 40);
+    Object.assign(ghost.style, {
+      left: ((x + translate.x) * scale - canvas.scrollLeft) + 'px',
+      top: ((y + translate.y) * scale - canvas.scrollTop) + 'px',
+      width: 180 * scale + 'px', height: 80 * scale + 'px',
+    });
+    return { left: x, top: -y, right: x + 180, bottom: -y - 80 };
+  }
+  canvas.ondragover = event => {
+    if (!placement(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    ghost.hidden = false;
+  };
+  canvas.ondrop = async event => {
+    const geometry = placement(event);
+    if (!geometry) return;
+    event.preventDefault();
+    const { type } = drag;
+    reset();
+    const names = new Set(state.model.elements.map(e => e.name));
+    const base = toolboxLabels.get(type) || type;
+    let index = 1;
+    while (names.has(base + index)) index++;
+    if (await createElement(base + index, type, '', geometry)) {
+      el('right').scrollTop = 0;
+    }
+  };
+  list.onclick = event => {
+    const button = event.target.closest('button[data-type]');
+    if (!button || button.disabled) return;
+    el('new-el-type').value = button.dataset.type;
+    focusField('new-el-name', 'right');
+  };
+}
+
 function renderSelectors() {
+  renderToolbox();
   populateSelect(el('new-el-type'), state.schema.elementTypes);
   populateSelect(el('new-rel-type'), state.schema.relationshipTypes);
   populateSelect(el('connect-type'), state.schema.relationshipTypes);
@@ -1228,6 +1404,12 @@ function renderCanvas() {
 
 function fitCanvas() {
   if (!state.graph) return;
+  // A blank diagram has no bounds to fit. Start with usable drafting units.
+  if (!state.currentDiagram?.geometry.elements.length) {
+    state.graph.getView().scaleAndTranslate(1, 0, 0);
+    updateZoomStatus();
+    return;
+  }
   try {
     const plugin = typeof state.graph.getPlugin === 'function' ? state.graph.getPlugin('fit') : null;
     if (plugin && typeof plugin.fitCenter === 'function') {
@@ -1445,7 +1627,7 @@ async function runCommand(command) {
     const result = await postMutations(command.forward);
     state.history.undo.push(command);
     state.history.redo.length = 0;
-    await refresh({ showLoading: false });
+    await refresh({ showLoading: false, viewport: command.viewport });
     markSaved();
     feedback(`完成：${command.label}`, 'ok');
     return result;
@@ -1474,7 +1656,7 @@ async function undo() {
     clearFieldErrors();
     await postMutations(command.inverse);
     state.history.redo.push(command);
-    await refresh({ showLoading: false });
+    await refresh({ showLoading: false, viewport: command.viewport });
     markSaved();
     feedback(`已撤销：${command.label}`, 'ok');
   } catch (error) {
@@ -1501,7 +1683,7 @@ async function redo() {
     clearFieldErrors();
     await postMutations(command.forward);
     state.history.undo.push(command);
-    await refresh({ showLoading: false });
+    await refresh({ showLoading: false, viewport: command.viewport });
     markSaved();
     feedback(`已重做：${command.label}`, 'ok');
   } catch (error) {
@@ -1537,18 +1719,21 @@ function nextGeometry() {
   return { left, top: referenceTop, right: left + width, bottom: referenceTop - height };
 }
 
-async function createElement(name, type, description) {
+async function createElement(name, type, description, placement = null) {
   if (!state.currentDiagram) {
     feedback('请先选择一个视图', 'error');
     return false;
   }
   const guid = newEaGuid();
-  const geometry = nextGeometry();
+  const view = placement && state.graph.getView();
+  const viewport = view && { scale: view.scale, x: view.translate.x, y: view.translate.y, diagram: diagramLocator(state.currentDiagram) };
+  const geometry = placement || nextGeometry();
   const element = { ea_guid: guid, name, type, description, properties: {} };
   state.pendingSelection = { kind: 'element', eaGuid: guid };
-  state.needFit = true;
+  state.needFit = !placement;
   const result = await runCommand({
     label: `创建元素 ${name}`,
+    viewport,
     fieldId: 'new-el-name',
     forward: [{ type: 'addElement', packageGuid: state.currentDiagram.packageGuid || rootPackageGuid(), diagramGuid: diagramLocator(state.currentDiagram), geometry, element }],
     inverse: [{ type: 'removeElement', guid }],
@@ -1967,6 +2152,11 @@ async function refresh(options = {}) {
     renderTree();
     renderProperties();
     renderCanvas();
+    const viewport = options.viewport;
+    if (viewport && state.graph && viewport.diagram === diagramLocator(state.currentDiagram)) {
+      state.graph.getView().scaleAndTranslate(viewport.scale, viewport.x, viewport.y);
+      updateZoomStatus();
+    }
     updateHistoryButtons();
     updateStatusBar();
     if (!hadModel) setSaveState('saved');
@@ -2366,6 +2556,7 @@ function bindSplitter(splitterId, side) {
 }
 
 function bindEvents() {
+  bindToolbox();
   el('browser-tab').onclick = toggleLeftPanel;
   el('hide-inspector').onclick = toggleRightPanel;
   el('map-in').onclick = zoomInCanvas;
