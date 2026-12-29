@@ -39,6 +39,28 @@ function onBorder(box, point, origin = point) {
   return { x, y: origin.y < (top + bottom) / 2 ? top : bottom };
 }
 
+// Measure the tolerance in screen pixels. Short diagonal segments should
+// remain diagonal even if both of their dimensions fit inside the tolerance.
+function snapAxes(point, neighbors, scale, box) {
+  const tolerance = 6 / scale;
+  for (const [axis, along] of [['x', 'y'], ['y', 'x']]) {
+    let best = tolerance;
+    let value = point[axis];
+    for (const other of neighbors) {
+      const gap = Math.abs(other[axis] - point[axis]);
+      if (gap > best || gap * 4 > Math.abs(other[along] - point[along])) continue;
+      const next = { ...point, [axis]: other[axis] };
+      if (box) {
+        const border = onBorder(box, next);
+        if (Math.hypot(next.x - border.x, next.y - border.y) > .001) continue;
+      }
+      best = gap;
+      value = other[axis];
+    }
+    point[axis] = value;
+  }
+}
+
 export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCellId, findRelationship,
   selectObject, runCommand, hideContextMenu, showContextMenu, toast }) {
   const layer = el('connector-handles');
@@ -172,6 +194,19 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
         const point = { x: original.x + active.delta.x, y: original.y + active.delta.y };
         return onBorder(box, point, active.end == null ? original : point);
       });
+      if (active?.delta && state.snapToGrid) {
+        const bends = mode === 'custom' ? controls(link) : [];
+        // Only mutate the preview. A single-end edit leaves every bend fixed.
+        if (active.end !== 1) snapAxes(ends[0], [bends[0] || ends[1]], view.scale, a);
+        if (active.end !== 0) snapAxes(ends[1], [bends.at(-1) || ends[0]], view.scale, b);
+        if (active.points) {
+          for (let i = 0; i < bends.length; i++) {
+            const candidate = { ...bends[i] };
+            snapAxes(candidate, [bends[i - 1] || ends[0], bends[i + 1] || ends[1]], view.scale);
+            if (!contains(a, candidate) && !contains(b, candidate)) bends[i] = candidate;
+          }
+        }
+      }
       if (active?.delta) active.geometry = window.ModelerRoutes.withDocks(link.geometry, a, b, ends);
       if (ends[0]) result[0] = toView(view, ends[0]);
       if (ends[1]) edge.setAbsoluteTerminalPoint(toView(view, ends[1]), false);
@@ -353,6 +388,18 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
         if (!drag || drag.pointerId !== event.pointerId) return;
         const point = graphPoint(event);
         if (insideTerminal(edge, point)) return;
+        if (state.snapToGrid && modeOf(link) === 'custom') {
+          // A free terminal follows the ray from its center to this bend.
+          // A pinned terminal instead uses its actual perimeter coordinate.
+          const anchor = (node, end, prefix) => {
+            const pinned = new RegExp('(?:^|;)' + prefix + '[XY]=-?[1-9]', 'i').test(link.geometry);
+            return toModel(edge.view, pinned ? end : { x: node.x + node.width / 2, y: node.y + node.height / 2 });
+          };
+          const prev = drag.points[index - 1] || anchor(edge.visibleSourceState, edge.absolutePoints[0], 'S');
+          const next = drag.points[index + 1] || anchor(edge.visibleTargetState, edge.absolutePoints.at(-1), 'E');
+          snapAxes(point, [prev, next], edge.view.scale);
+          if (insideTerminal(edge, point)) return;
+        }
         drag.points[index] = point;
         drag.moved = true;
         handle.style.left = toView(edge.view, point).x - canvas.scrollLeft + 'px';

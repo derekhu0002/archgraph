@@ -3291,7 +3291,7 @@ function handleAction(action, payload) {
     case 'toggle-snap':
       state.snapToGrid = !state.snapToGrid;
       resetGridState();
-      toast(state.snapToGrid ? `已开启对齐吸附（${20}px）` : '已关闭对齐吸附', 'info');
+      toast(state.snapToGrid ? `已开启网格吸附与连线水平、垂直对齐` : '已关闭对齐吸附', 'info');
       break;
     case 'toggle-guides':
       state.guidesEnabled = !state.guidesEnabled;

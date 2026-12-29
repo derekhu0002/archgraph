@@ -987,7 +987,7 @@ test('AT-modeler-t4-06：共享 Notes 跟随选择，编辑已有属性并保留
   }
 });
 
-async function connectorScenario(t, run) {
+async function connectorScenario(t, run, targetY = 340) {
   const probe = probeBrowser();
   if (!probe.ok) return t.skip(probe.reason);
   const { dir, file, service, base } = await startFixture('modeler-connector-');
@@ -1007,7 +1007,7 @@ async function connectorScenario(t, run) {
     });
     const response = await page.request.post(base + '/api/modeler/mutations', { data: { mutations: [
       { type: 'addDiagram', packageGuid, diagram: { ea_guid: diagramGuid, name: 'Routing' } },
-      node('Source', sourceGuid, 60, 100), node('Target', targetGuid, 500, 340),
+      node('Source', sourceGuid, 60, 100), node('Target', targetGuid, 500, targetY),
       { type: 'addRelationship', diagramGuid, relationship: { ea_guid: relationshipGuid,
         name: 'uses', type: 'Association', sourceGuid, targetGuid } },
     ] } });
@@ -1469,3 +1469,75 @@ test('AT-modeler-t4-10: automatic routing keeps diagram objects fixed and is und
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('AT-modeler-t4-12: snap Direct endpoints and strokes with a screen-space tolerance', t =>
+  connectorScenario(t, async ({ page, style, point, center, attached, drag, save, selectLine }) => {
+    // GIVEN an almost horizontal Direct line, allow a small deliberate slope with snapping off.
+    await selectLine();
+    await save(() => style.selectOption('direct'));
+    const target = page.locator('.connector-endpoint[data-end="target"]');
+    const slope = async () => (await point(1))[1] - (await point(0))[1];
+    const adjust = async offset => {
+      const grip = await center(target);
+      const delta = offset - await slope();
+      await save(() => drag(grip, 0, delta));
+    };
+    await page.click('#btn-snap');
+    await adjust(4);
+    assert.ok(Math.abs(await slope()) > 2);
+    // WHEN dragging the stroke with snapping on THEN preview and persisted route align.
+    await page.click('#btn-snap');
+    const grip = await point(.37);
+    await save(() => drag(grip, 0, 9, async () => assert.ok(Math.abs(await slope()) < 1)));
+    assert.ok(Math.abs(await slope()) < 1);
+    await page.click('#btn-zoom-out');
+    await adjust(15);
+    assert.ok(Math.abs(await slope()) > 9);
+    await adjust(3);
+    assert.ok(Math.abs(await slope()) < 1);
+    await attached('snapped Direct');
+    await page.reload();
+    await waitLoaded(page);
+    assert.ok(Math.abs(await slope()) < 1);
+  }, 120));
+
+test('AT-modeler-t4-12: snap a Custom elbow in both axes, release it and undo', t =>
+  connectorScenario(t, async ({ page, style, shape, sourceGuid, targetGuid, bends, point, center, drag, save, selectLine, route }) => {
+    // GIVEN one free bend between diagonally offset elements
+    await selectLine();
+    await save(() => style.selectOption('custom'));
+    const mid = await point(.48);
+    await page.keyboard.down('Control');
+    try { await save(() => page.mouse.click(...mid)); } finally { await page.keyboard.up('Control'); }
+    const handle = bends.first();
+    const [x,y] = await center(handle);
+    const [tx] = await center(shape(targetGuid));
+    const [,sy] = await center(shape(sourceGuid));
+    // WHEN approaching a right angle THEN both adjacent segments align before release.
+    const aligned = async () => {
+      const [bx,by] = await center(handle);
+      assert.ok(Math.abs((await point(0))[1] - by) < 1.6, 'horizontal leg');
+      assert.ok(Math.abs((await point(1))[0] - bx) < 1.6, 'vertical leg');
+    };
+    await save(() => drag([x,y], tx-x+4, sy-y+4, aligned));
+    await aligned();
+    const saved = route();
+    const grip = await center(handle);
+    await save(() => drag(grip, 20, 20));
+    assert.notEqual(route().Path, saved.Path);
+    await page.click('#btn-undo');
+    await page.waitForSelector('#btn-redo:enabled');
+    assert.deepEqual(route(), saved);
+    await aligned();
+    // A whole-stroke drag keeps the right angle, including at a different zoom.
+    await page.click('#btn-zoom-out');
+    const stroke = await point(.25);
+    await save(() => drag(stroke, 12, 9, aligned));
+    await aligned();
+    const target = page.locator('.connector-endpoint[data-end="target"]');
+    const tip = await center(target);
+    await save(() => drag(tip, 18, 0));
+    const displaced = await center(target);
+    await save(() => drag(displaced, -15, 0, aligned));
+    await aligned();
+  }));
