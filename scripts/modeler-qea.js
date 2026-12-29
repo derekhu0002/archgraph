@@ -157,12 +157,16 @@ function readModelerModel(qeaPath, options = {}) {
 
   const db = new DatabaseSync(qeaPath, { readOnly: true });
   try {
-    const packageRows = db.prepare('SELECT Package_ID, Parent_ID, Name, Notes, ea_guid FROM t_package ORDER BY Package_ID').all();
+    const packageRows = db.prepare(
+      'SELECT p.Package_ID,p.Parent_ID,p.Name,p.ea_guid,COALESCE(p.Notes,o.Note) AS Notes,o.Object_ID '
+      + "FROM t_package p LEFT JOIN t_object o ON o.ea_guid=p.ea_guid AND o.Object_Type='Package' ORDER BY p.Package_ID",
+    ).all();
     const packageGuidById = new Map(packageRows.map((row) => [Number(row.Package_ID), text(row.ea_guid)]));
     const packages = packageRows.map((row) => ({
       ea_guid: text(row.ea_guid),
       name: text(row.Name),
       description: text(row.Notes),
+      provenance: row.Object_ID && isCanonicalObject(db, row.Object_ID) ? 'canonical-projection' : 'qea-working-model',
       parentGuid: row.Parent_ID ? (packageGuidById.get(Number(row.Parent_ID)) || null) : null,
     }));
 
@@ -729,9 +733,23 @@ function addPackage(db, mutation) {
   const result = db.prepare('INSERT INTO t_package (Name, Parent_ID, Notes, ea_guid) VALUES (?,?,?,?)')
     .run(name, parent.Package_ID, text(pkg.description), guid);
   // EA stores the corresponding Package object in its parent, linked by PDATA1.
-  db.prepare("INSERT INTO t_object (Object_Type, Name, Package_ID, PDATA1, ea_guid) VALUES ('Package',?,?,?,?)")
-    .run(name, parent.Package_ID, String(result.lastInsertRowid), guid);
-  return { package: { ea_guid: guid, name, parentGuid: parent.ea_guid } };
+  db.prepare("INSERT INTO t_object (Object_Type, Name, Package_ID, PDATA1, ea_guid, Note) VALUES ('Package',?,?,?,?,?)")
+    .run(name, parent.Package_ID, String(result.lastInsertRowid), guid, text(pkg.description));
+  return { package: { ea_guid: guid, name, parentGuid: parent.ea_guid, description: text(pkg.description) } };
+}
+
+function updatePackage(db, mutation) {
+  const pkg = packageByGuid(db, mutation.guid);
+  if (!Object.hasOwn(mutation.patch || {}, 'description')) throw new Error('package.description is required');
+  const description = text(mutation.patch.description);
+  // A model root can have only a t_package row. EA mirrors child package notes on the Package element.
+  const object = db.prepare("SELECT Object_ID FROM t_object WHERE ea_guid=? AND Object_Type='Package'").get(pkg.ea_guid);
+  if (object) {
+    assertDraftElement(db, object);
+    db.prepare('UPDATE t_object SET Note=? WHERE Object_ID=?').run(description, object.Object_ID);
+  }
+  db.prepare('UPDATE t_package SET Notes=? WHERE Package_ID=?').run(description, pkg.Package_ID);
+  return { package: { ea_guid: pkg.ea_guid, name: pkg.Name, description } };
 }
 
 function removeEmptyPackage(db, mutation) {
@@ -754,7 +772,7 @@ function removeEmptyPackage(db, mutation) {
 
 function attributeOut(row) {
   return {
-    ea_guid: text(row.ea_guid), name: text(row.Name), type: text(row.Type),
+    id: row.ID, ea_guid: text(row.ea_guid), name: text(row.Name), type: text(row.Type),
     scope: text(row.Scope), value: text(row.Default), description: text(row.Notes),
     lowerBound: text(row.LowerBound), upperBound: text(row.UpperBound),
     static: Boolean(row.IsStatic), collection: Boolean(row.IsCollection), ordered: Boolean(row.IsOrdered),
@@ -778,6 +796,32 @@ function addAttribute(db, mutation) {
     text(attr.upperBound), Number(!!attr.static), Number(!!attr.collection), Number(!!attr.ordered),
     text(attr.stereotype), text(attr.classifier));
   return { attribute: attributeOut(db.prepare('SELECT * FROM t_attribute WHERE ea_guid=?').get(guid)) };
+}
+
+function updateAttribute(db, mutation) {
+  const owner = resolveObjectRow(db, mutation);
+  assertDraftElement(db, owner);
+  if (owner.Object_Type === 'Package') throw new Error('cannot edit an attribute on a package');
+  const guid = resolveProvidedGuid(mutation.attributeGuid);
+  if (!guid && !Number.isSafeInteger(mutation.attributeId)) throw new Error('attributeGuid or attributeId is required');
+  // Legacy EA files may contain GUID-less rows. Only use the native ID for those rows.
+  const row = guid
+    ? db.prepare('SELECT ID FROM t_attribute WHERE Object_ID=? AND ea_guid=?').get(owner.Object_ID, guid)
+    : db.prepare("SELECT ID FROM t_attribute WHERE Object_ID=? AND ID=? AND COALESCE(ea_guid,'')=''").get(owner.Object_ID, mutation.attributeId);
+  if (!row) throw new Error('attribute not found on this element');
+  const patch = mutation.patch || {};
+  const columns = { name: 'Name', type: 'Type', scope: 'Scope', value: '"Default"', description: 'Notes' };
+  const updates = [], values = [];
+  for (const [field, column] of Object.entries(columns)) {
+    if (!Object.hasOwn(patch, field)) continue;
+    const value = text(patch[field]);
+    if (field === 'name' && !value.trim()) throw new Error('attribute.name must not be empty');
+    updates.push(column + '=?');
+    values.push(field === 'name' ? value.trim() : value);
+  }
+  if (!updates.length) throw new Error('updateAttribute patch must include an editable field');
+  db.prepare('UPDATE t_attribute SET ' + updates.join(',') + ' WHERE ID=?').run(...values, row.ID);
+  return { attribute: attributeOut(db.prepare('SELECT * FROM t_attribute WHERE ID=?').get(row.ID)) };
 }
 
 function removeAttribute(db, mutation) {
@@ -1297,8 +1341,10 @@ function routeDiagram(db, mutation, context) {
 function dispatchMutation(db, mutation, context) {
   switch (mutation.type) {
     case 'addPackage': return addPackage(db, mutation);
+    case 'updatePackage': return updatePackage(db, mutation);
     case 'removeEmptyPackage': return removeEmptyPackage(db, mutation);
     case 'addAttribute': return addAttribute(db, mutation);
+    case 'updateAttribute': return updateAttribute(db, mutation);
     case 'removeAttribute': return removeAttribute(db, mutation);
     case 'addElement': return addElement(db, mutation, context);
     case 'updateElement': return updateElement(db, mutation, context);

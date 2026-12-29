@@ -233,7 +233,9 @@ function updateStatusBar() {
     el('status-draft').textContent = state.info && state.info.draftRevision ? `draft ${state.info.draftRevision}` : '';
   }
   if (el('status-selection')) {
-    if (state.multiSelection.length > 1) {
+    if (inspectorTarget) {
+      el('status-selection').textContent = el('notes-owner').textContent;
+    } else if (state.multiSelection.length > 1) {
       el('status-selection').textContent = `已选 ${state.multiSelection.length} 个对象`;
     } else if (state.selection) {
       const item = state.selection.kind === 'element' ? findElement(state.selection.eaGuid) : findRelationship(state.selection.eaGuid);
@@ -561,6 +563,7 @@ function chooseDiagram(locator, options = {}) {
   const diagram = findDiagram(locator);
   if (!diagram) return false;
   state.currentDiagram = diagram;
+  inspectorTarget = null;
   state.selection = null;
   state.multiSelection = [];
   state.needFit = options.fit !== false;
@@ -785,6 +788,12 @@ function renderViews() {
       row.onclick = () => {
         selectOwner(entry);
         if (kind === 'element') selectObject(kind, guid, { focus: true });
+        else {
+          clearSelection();
+          inspectorTarget = { kind: 'package', guid };
+          renderProperties();
+          updateStatusBar();
+        }
       };
     }
     const nested = children.get(guid) || [];
@@ -817,7 +826,7 @@ function renderViews() {
     expand.onclick = toggle;
     row.ondblclick = toggle;
     row.onkeydown = event => {
-      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      if ((event.key === 'ArrowLeft' && branch.open) || event.key === 'ArrowRight') {
         event.preventDefault();
         event.stopPropagation();
         branch.open = event.key === 'ArrowRight';
@@ -839,9 +848,10 @@ function renderViews() {
       field.className = 'attribute-row';
       field.textContent = attributeLabel(attr);
       field.title = attributeDetails(attr);
+      bindAttributeRow(field, guid, attr);
       field.onclick = () => {
         selectOwner(entry);
-        selectObject('element', guid);
+        selectAttribute(guid, attr);
         const details = el('attribute-list').children[index];
         details.open = true;
         details.scrollIntoView({ block: 'nearest' });
@@ -864,7 +874,6 @@ function renderDiagramControls() {
   const active = state.currentDiagram;
   const title = active?.name || active?.view_name || '未打开视图';
   el('sheet-title').textContent = title;
-  el('diagram-notes').textContent = active?.description || '';
   const summary = el('diagram-summary');
   summary.replaceChildren();
   for (const [key, value] of [['名称', title], ['类型', diagramLabel(active)], ['元素', active?.geometry?.elements.length], ['关系', active?.geometry?.links.length]]) {
@@ -888,17 +897,15 @@ function renderDiagramControls() {
   }
   const diagram = state.currentDiagram;
   const editable = Boolean(diagram && diagram.provenance !== 'canonical-projection');
-  for (const id of ['diagram-name', 'diagram-type', 'diagram-desc', 'btn-save-diagram', 'btn-delete-diagram']) {
+  for (const id of ['diagram-name', 'diagram-type', 'btn-save-diagram', 'btn-delete-diagram']) {
     el(id).disabled = !editable;
   }
   if (quick) quick.value = diagram ? diagramLocator(diagram) : '';
   if (!diagram) {
     el('diagram-name').value = '';
-    el('diagram-desc').value = '';
     return;
   }
   el('diagram-name').value = diagram.name || diagram.view_name || '';
-  el('diagram-desc').value = diagram.description || '';
   const diagramType = (state.schema.mdg && diagram.stereotype) || diagram.type || 'Logical';
   if (![...el('diagram-type').options].some((option) => option.value === diagramType)) {
     const option = document.createElement('option');
@@ -1177,7 +1184,7 @@ function bindToolbox() {
     let index = 1;
     while (names.has(base + index)) index++;
     if (await createElement(base + index, type, '', geometry)) {
-      el('right').scrollTop = 0;
+      el('inspector-scroll').scrollTop = 0;
     }
   };
   list.onclick = event => {
@@ -1412,42 +1419,304 @@ function attributeDetails(attr) {
   return [attr.scope, attr.value && '默认值　' + attr.value, attr.description].filter(Boolean).join('\n');
 }
 
-function openAttribute(guid) {
+function openAttribute(guid, attr = null) {
   hideContextMenu();
   const owner = findElement(guid);
-  if (!owner || state.busy || owner.provenance === 'canonical-projection') return;
-  if (state.dirty) return toast('请先保存正在编辑的属性', 'info');
   const dialog = el('attribute-dialog');
+  if (!owner || state.busy || dialog.open) return;
+  const readonly = owner.provenance === 'canonical-projection';
+  if (readonly && !attr) return;
+  if (state.dirty) return toast('请先保存正在编辑的属性', 'info');
+
   const form = el('attribute-form');
-  form.reset();
-  el('attribute-error').textContent = '';
-  el('attribute-owner').textContent = '所属元素　' + owner.name;
-  el('attribute-cancel').onclick = () => dialog.close();
+  const table = el('attribute-siblings');
+  const save = el('attribute-save');
+  const cancel = el('attribute-cancel');
+  const add = el('attribute-new');
+  const error = el('attribute-error');
+  const fields = {
+    name: el('attribute-name'), type: el('attribute-type'), scope: el('attribute-scope'),
+    value: el('attribute-value'), description: el('attribute-notes'),
+  };
+  const rows = [];
+  let active;
+  const matches = (a, b) => b.ea_guid ? a.ea_guid === b.ea_guid : a.id === b.id;
+  function refreshRow(row) {
+    const { draft, tr, original } = row;
+    row.changed = Object.keys(fields).filter(key => draft[key] !== original?.[key] &&
+      (key !== 'description' || row === active || draft.description !== row.initialNote));
+    tr.cells[0].textContent = (row.changed.length ? '* ' : '') + (draft.name || '新建属性');
+    tr.cells[1].textContent = draft.type;
+    tr.cells[2].textContent = draft.scope;
+    save.textContent = rows.filter(r => r.changed.length).length > 1 ? '全部保存' : '确定';
+  }
+  function activate(row, focus = true) {
+    if (state.busy) return;
+    const previous = active;
+    active = row;
+    if (previous) {
+      previous.tr.tabIndex = -1;
+      previous.tr.setAttribute('aria-selected', 'false');
+      refreshRow(previous);
+    }
+    // Import each shared Notes draft once. Merely visiting another row must not commit its notes.
+    if (row.original && !readonly && row.initialNote === undefined) {
+      row.initialNote = attributeNote(guid, row.original);
+      row.draft.description = row.initialNote;
+    }
+    refreshRow(row);
+    row.tr.tabIndex = 0;
+    row.tr.setAttribute('aria-selected', 'true');
+    error.textContent = '';
+    const scopes = new Set(['Public', 'Private', 'Protected', 'Package', row.draft.scope]);
+    populateSelect(fields.scope, [...scopes]);
+    for (const [key, field] of Object.entries(fields)) field.value = row.draft[key];
+    row.tr.scrollIntoView({ block: 'nearest' });
+    if (focus) fields.name.select();
+  }
+  function appendRow(original) {
+    const tr = table.insertRow();
+    for (let i = 0; i < 3; i++) tr.insertCell();
+    const draft = original ? { ...original } : {
+      ea_guid: newEaGuid(), name: '', type: 'int', scope: 'Private', value: '', description: '',
+    };
+    const row = { tr, original, draft };
+    rows.push(row);
+    tr.tabIndex = -1;
+    tr.onclick = () => activate(row);
+    tr.onkeydown = event => {
+      const index = rows.indexOf(row);
+      if (event.key === 'Enter' || event.key === 'F2') {
+        event.preventDefault();
+        activate(row);
+      } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+        event.preventDefault();
+        const next = rows[index + (event.key === 'ArrowUp' ? -1 : 1)];
+        if (next) { activate(next, false); next.tr.focus(); }
+      }
+    };
+    refreshRow(row);
+    return row;
+  }
+
+  table.replaceChildren();
+  for (const original of owner.attributes || []) appendRow(original);
+  const initial = attr ? rows.find(r => matches(r.original, attr)) : appendRow(null);
+  if (!initial) return toast('属性已不存在，请刷新模型', 'info');
+  el('attribute-owner').textContent = '所属元素　' + owner.name + (readonly ? '（只读）' : '');
+  for (const [key, field] of Object.entries(fields)) {
+    if (field === fields.scope) field.disabled = readonly;
+    else field.readOnly = readonly;
+    field.oninput = () => {
+      active.draft[key] = field.value;
+      refreshRow(active);
+      error.textContent = '';
+    };
+  }
+  add.hidden = save.hidden = readonly;
+  cancel.textContent = readonly ? '关闭' : '取消';
+  add.onclick = () => activate(appendRow(null));
+  cancel.onclick = () => dialog.close();
+  dialog.oncancel = event => { if (state.busy) event.preventDefault(); };
+  dialog.onkeydown = event => {
+    if (event.isComposing || !(event.ctrlKey || event.metaKey)) return;
+    if (event.key.toLowerCase() === 's' || event.key === 'Enter') {
+      event.preventDefault();
+      if (!readonly) form.requestSubmit();
+    }
+  };
   form.onsubmit = async event => {
     event.preventDefault();
-    if (state.busy) return;
-    const attribute = {
-      ea_guid: newEaGuid(), name: el('attribute-name').value.trim(), type: el('attribute-type').value.trim(),
-      scope: el('attribute-scope').value, value: el('attribute-value').value, description: el('attribute-notes').value,
-    };
-    if (!attribute.name || !attribute.type) {
-      el('attribute-error').textContent = '请填写名称和类型';
-      return;
+    if (readonly || state.busy) return;
+    const forward = [], inverse = [];
+    for (const row of rows.filter(r => r.changed.length)) {
+      const { original, draft, changed } = row;
+      if (!draft.name.trim()) {
+        activate(row);
+        error.textContent = '请填写属性名称';
+        return;
+      }
+      if (original) {
+        // Patch only touched columns. EA attributes can share a name and carry other metadata.
+        const locator = { type: 'updateAttribute', guid, attributeGuid: original.ea_guid, attributeId: original.id };
+        const patch = source => Object.fromEntries(changed.map(key => [key, source[key]]));
+        forward.push({ ...locator, patch: patch(draft) });
+        inverse.unshift({ ...locator, patch: patch(original) });
+      } else {
+        forward.push({ type: 'addAttribute', guid, attribute: draft });
+        inverse.unshift({ type: 'removeAttribute', guid, attributeGuid: draft.ea_guid });
+      }
     }
-    collapsedBranches.delete(guid);
-    state.pendingSelection = { kind: 'element', eaGuid: guid };
-    const result = await runCommand({
-      label: '新建属性 ' + attribute.name,
-      forward: [{ type: 'addAttribute', guid, attribute }],
-      inverse: [{ type: 'removeAttribute', guid, attributeGuid: attribute.ea_guid }],
-    });
-    if (result) dialog.close();
-    else el('attribute-error').textContent = el('feedback').textContent;
+    if (forward.length) {
+      collapsedBranches.delete(guid);
+      state.pendingSelection = { kind: 'element', eaGuid: guid };
+      form.inert = true;
+      const result = await runCommand({ label: '保存属性 ' + owner.name, forward, inverse });
+      form.inert = false;
+      if (!result) {
+        error.textContent = el('feedback').textContent;
+        return;
+      }
+    }
+    for (const row of rows) {
+      if (row.initialNote !== undefined && (row === active || row.draft.description !== row.initialNote)) {
+        discardAttributeNote(guid, row.original);
+      }
+    }
+    dialog.close();
+    const saved = findElement(guid)?.attributes.find(a => matches(a, active.draft));
+    if (saved) selectAttribute(guid, saved);
   };
   dialog.showModal();
+  activate(initial);
+}
+
+// Keep the diagram open while the inspector follows packages and native attributes.
+let inspectorTarget = null;
+const noteDrafts = new Map();
+const noteKinds = { package: '包', diagram: '图', element: '元素', attribute: '属性', relationship: '关系' };
+const attrKey = attr => attr.ea_guid || String(attr.id);
+const noteKey = (kind, guid, attr) => JSON.stringify([kind, guid, attr && attrKey(attr)]);
+const attributeNote = (guid, attr) => noteDrafts.get(noteKey('attribute', guid, attr)) ?? attr.description ?? '';
+function discardAttributeNote(guid, attr) {
+  if (attr) noteDrafts.delete(noteKey('attribute', guid, attr));
+  setSaveState(noteDrafts.size || state.dirty ? 'dirty' : 'saved');
+}
+
+function notesOwner() {
+  const sel = state.selection;
+  let kind = sel?.kind || 'diagram';
+  let item = sel ? (kind === 'element' ? findElement(sel.eaGuid) : findRelationship(sel.eaGuid)) : state.currentDiagram;
+  let attribute = null;
+  if (inspectorTarget?.kind === 'package' && !sel) {
+    const pkg = state.model.packages.find(p => p.ea_guid === inspectorTarget.guid);
+    if (pkg) { item = pkg; kind = 'package'; }
+  } else if (inspectorTarget?.kind === 'attribute' && kind === 'element' && sel.eaGuid === inspectorTarget.guid) {
+    attribute = item?.attributes?.find(a => attrKey(a) === inspectorTarget.key);
+    if (attribute) kind = 'attribute';
+  }
+  if (kind !== inspectorTarget?.kind) inspectorTarget = null;
+  if (!item) return null;
+  const guid = kind === 'diagram' ? diagramLocator(item) : item.ea_guid;
+  const key = noteKey(kind, guid, attribute || null);
+  let name = item.name || item.view_name || item.type || guid;
+  if (attribute) {
+    const peers = item.attributes.filter(a => a.name === attribute.name);
+    name += ' › ' + attribute.name;
+    if (peers.length > 1) name += ' (' + (peers.indexOf(attribute) + 1) + '/' + peers.length + ')';
+  }
+  const original = attribute ? attribute.description || '' : item.description || item.statement || '';
+  return { kind, guid, key, name, original, attribute, readonly: item.provenance === 'canonical-projection' };
+}
+
+function showNotesState(owner) {
+  const dirty = owner && noteDrafts.has(owner.key);
+  el('notes-save').disabled = !dirty || owner.readonly || state.busy;
+  el('notes-revert').disabled = !dirty || state.busy;
+  el('notes-state').textContent = owner?.readonly ? '只读' : dirty ? '未保存' :
+    noteDrafts.size ? '其他草稿 ' + noteDrafts.size : '';
+}
+
+function renderNotes() {
+  const owner = notesOwner();
+  el('notes-owner').textContent = el('notes-owner').title = owner ? noteKinds[owner.kind] + '　' + owner.name : '未选择对象';
+  const area = el('shared-notes');
+  area.readOnly = !owner || owner.readonly;
+  area.value = owner ? noteDrafts.get(owner.key) ?? owner.original : '';
+  showNotesState(owner);
+  const pkg = owner?.kind === 'package';
+  el('package-properties').hidden = !pkg;
+  if (pkg) el('package-title').textContent = owner.name;
+  const activeId = owner?.attribute ? null : owner?.guid;
+  const views = el('views');
+  views.querySelector('.browser-node[aria-current]')?.removeAttribute('aria-current');
+  if (activeId) views.querySelector('.browser-node[data-id="' + CSS.escape(activeId) + '"]')?.setAttribute('aria-current', 'true');
+  for (const node of document.querySelectorAll('[data-attribute-key][aria-current=true]')) node.removeAttribute('aria-current');
+  if (owner?.attribute) {
+    for (const node of document.querySelectorAll('[data-attribute-key="' + CSS.escape(owner.key) + '"]')) {
+      node.setAttribute('aria-current', 'true');
+    }
+  }
+}
+
+function selectAttribute(guid, attr) {
+  if (!attr) return;
+  if (state.selection?.kind !== 'element' || state.selection.eaGuid !== guid) selectObject('element', guid);
+  inspectorTarget = { kind: 'attribute', guid, key: attrKey(attr) };
+  renderNotes();
+  updateStatusBar();
+}
+
+function bindAttributeRow(node, guid, attr) {
+  node.dataset.attributeKey = noteKey('attribute', guid, attr);
+  node.ondblclick = event => {
+    event.preventDefault();
+    openAttribute(guid, attr);
+  };
+  node.onkeydown = event => {
+    if (event.key !== 'Enter' && event.key !== 'F2') return;
+    event.preventDefault();
+    openAttribute(guid, attr);
+  };
+}
+
+function saveNotes() {
+  const owner = notesOwner();
+  if (!owner || owner.readonly || !noteDrafts.has(owner.key) || state.busy) return;
+  if (state.dirty) {
+    if (owner.kind === 'element' || owner.kind === 'relationship') return el('props-form').requestSubmit();
+    if (owner.kind === 'diagram') return el('btn-save-diagram').click();
+    return toast('请先保存正在编辑的属性', 'info');
+  }
+  const { kind, guid, attribute, original, key } = owner;
+  const mutation = description => ({
+    type: 'update' + kind[0].toUpperCase() + kind.slice(1), guid, patch: { description },
+    ...(attribute ? { attributeGuid: attribute.ea_guid, attributeId: attribute.id } : {}),
+  });
+  return runCommand({ label: '保存注释 ' + owner.name, noteKey: key,
+    forward: [mutation(noteDrafts.get(key))], inverse: [mutation(original)] });
+}
+
+function bindNotes() {
+  el('views').addEventListener('keydown', event => {
+    const row = event.target.closest('.browser-node, .attribute-row');
+    if (!row || !['ArrowUp', 'ArrowDown', 'Home', 'End', 'ArrowLeft'].includes(event.key)) return;
+    event.preventDefault();
+    const rows = [...el('views').querySelectorAll('.browser-node, .attribute-row')].filter(n => n.getClientRects().length);
+    const index = rows.indexOf(row);
+    const next = event.key === 'ArrowLeft' ? row.closest('.branch')?.parentElement.querySelector('summary .browser-node')
+      : event.key === 'Home' ? rows[0] : event.key === 'End' ? rows.at(-1)
+      : rows[index + (event.key === 'ArrowDown' ? 1 : -1)];
+    if (!next) return;
+    next.click();
+    // Opening a diagram rebuilds the browser.
+    const target = next.isConnected ? next : el('views').querySelector('.browser-node.current');
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
+  el('shared-notes').oninput = event => {
+    const owner = notesOwner();
+    if (!owner || owner.readonly) return;
+    if (event.target.value === owner.original) noteDrafts.delete(owner.key);
+    else noteDrafts.set(owner.key, event.target.value);
+    showNotesState(owner);
+    setSaveState(noteDrafts.size || state.dirty ? 'dirty' : 'saved');
+  };
+  el('notes-save').onclick = saveNotes;
+  el('notes-revert').onclick = () => {
+    noteDrafts.delete(notesOwner()?.key);
+    renderNotes();
+    setSaveState(noteDrafts.size || state.dirty ? 'dirty' : 'saved');
+  };
+  window.addEventListener('beforeunload', event => {
+    if (!noteDrafts.size) return;
+    event.preventDefault();
+    event.returnValue = true;
+  });
 }
 
 function renderProperties() {
+  renderNotes();
   el('prop-type').pendingFilter = null;
   const form = el('props-form');
   const empty = el('properties-empty');
@@ -1455,7 +1724,7 @@ function renderProperties() {
   const sel = state.selection;
   if (!sel) {
     form.hidden = true;
-    empty.hidden = false;
+    empty.hidden = inspectorTarget?.kind === 'package';
     banner.hidden = true;
     return;
   }
@@ -1463,7 +1732,7 @@ function renderProperties() {
   if (!item) {
     state.selection = null;
     form.hidden = true;
-    empty.hidden = false;
+    empty.hidden = inspectorTarget?.kind === 'package';
     banner.hidden = true;
     return;
   }
@@ -1481,6 +1750,17 @@ function renderProperties() {
       const details = document.createElement('details');
       const label = document.createElement('summary');
       label.textContent = attributeLabel(attr) + (attr.value ? ' = ' + attr.value.slice(0, 60) : '');
+      bindAttributeRow(label, item.ea_guid, attr);
+      label.onclick = () => selectAttribute(item.ea_guid, attr);
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.textContent = readonly ? '查看' : '编辑';
+      edit.onclick = event => {
+        event.preventDefault();
+        selectAttribute(item.ea_guid, attr);
+        openAttribute(item.ea_guid, attr);
+      };
+      label.append(edit);
       const notes = document.createElement('pre');
       notes.textContent = attributeDetails(attr);
       details.append(label, notes);
@@ -1488,6 +1768,7 @@ function renderProperties() {
     }
     if (!list.childElementCount) list.textContent = '暂无属性';
   }
+  renderNotes();
   const types = sel.kind === 'element' ? state.schema.elementTypes : state.schema.relationshipTypes;
   populateSelect(el('prop-type'), types);
   if (item.type && ![...el('prop-type').options].some((option) => option.value === item.type)) {
@@ -1505,7 +1786,6 @@ function renderProperties() {
     elementFields.hidden = false;
     el('prop-alias').value = item.alias || '';
     el('prop-status').value = item.status || '';
-    el('prop-desc').value = item.description || '';
   } else {
     endpoints.hidden = false;
     elementFields.hidden = true;
@@ -1513,7 +1793,6 @@ function renderProperties() {
     const targetGuid = item.target_id || (item.target && item.target.ea_guid);
     filterRelationshipTypes(el('prop-type'), sourceGuid, targetGuid, item.type);
     endpoints.textContent = `起点：${elementLabel(sourceGuid)} → 终点：${elementLabel(targetGuid)}`;
-    el('prop-desc').value = item.description || item.statement || '';
   }
   state.selectedTagMap = { ...(item.properties || {}) };
   el('prop-tags').value = formatTags(item.properties);
@@ -1529,7 +1808,7 @@ function renderProperties() {
 
   for (const field of form.querySelectorAll('input, select, textarea, button')) {
     if (field.id === 'prop-kind') continue;
-    field.disabled = readonly;
+    field.disabled = readonly && !field.closest('#attribute-list');
   }
   if (readonly) {
     el('prop-endpoints').textContent = sel.kind === 'relationship' ? el('prop-endpoints').textContent : '';
@@ -1563,6 +1842,7 @@ function applySelectionMarkers() {
 }
 
 function selectObject(kind, eaGuid, options = {}) {
+  inspectorTarget = null;
   state.selection = { kind, eaGuid };
   state.multiSelection = options.keepMulti ? state.multiSelection : [{ kind, eaGuid }];
   clearFieldErrors();
@@ -1575,6 +1855,7 @@ function selectObject(kind, eaGuid, options = {}) {
 }
 
 function clearSelection() {
+  inspectorTarget = null;
   state.selection = null;
   state.multiSelection = [];
   clearFieldErrors();
@@ -1602,6 +1883,7 @@ function focusCanvasCell(kind, eaGuid) {
 
 function onGraphSelectionChange() {
   if (state.syncingSelection || !state.graph) return;
+  inspectorTarget = null;
   const cells = state.graph.getSelectionCells() || [];
   const parsed = cells.map((cell) => parseCellId(cell && cell.getId && cell.getId())).filter(Boolean);
   if (!parsed.length) {
@@ -2089,7 +2371,7 @@ function buildDeleteDiagramCommand(diagram) {
 function markSaved() {
   state.dirty = false;
   state.lastSavedAt = new Date().toLocaleTimeString('zh-CN', { hour12: false });
-  setSaveState('saved');
+  setSaveState(noteDrafts.size ? 'dirty' : 'saved');
 }
 
 async function runCommand(command) {
@@ -2104,6 +2386,7 @@ async function runCommand(command) {
     feedback('');
     clearFieldErrors();
     const result = await postMutations(command.forward);
+    if (command.noteKey && noteDrafts.get(command.noteKey) === command.forward[0].patch.description) noteDrafts.delete(command.noteKey);
     state.history.undo.push(command);
     state.history.redo.length = 0;
     await refresh({ showLoading: false, viewport: command.viewport });
@@ -2178,6 +2461,7 @@ async function redo() {
 }
 
 function updateHistoryButtons() {
+  if (state.model) showNotesState(notesOwner());
   el('btn-undo').disabled = state.history.undo.length === 0 || state.busy;
   el('btn-redo').disabled = state.history.redo.length === 0 || state.busy;
   el('btn-undo').title = state.history.undo.length ? `撤销：${state.history.undo[state.history.undo.length - 1].label}` : '撤销 (Ctrl+Z)';
@@ -2329,7 +2613,7 @@ function savePropertyForm(event) {
       patch.type = type;
       inversePatch.type = item.type || '';
     }
-    const description = el('prop-desc').value;
+    const description = noteDrafts.get(noteKey(sel.kind, sel.eaGuid, null)) ?? (item.description || item.statement || '');
     const previousDescription = item.description || item.statement || '';
     if (description !== previousDescription) {
       patch.description = description;
@@ -2383,13 +2667,14 @@ function savePropertyForm(event) {
   const mutationType = sel.kind === 'element' ? 'updateElement' : 'updateRelationship';
   runCommand({
     label: `${sel.kind === 'element' ? '更新元素' : '更新关系'} ${name}`,
-    fieldId: 'prop-name',
+    fieldId: 'prop-name', noteKey: noteKey(sel.kind, sel.eaGuid, null),
     forward: [{ type: mutationType, guid: sel.eaGuid, patch }],
     inverse: [{ type: mutationType, guid: sel.eaGuid, patch: inversePatch }],
   });
 }
 
 function deleteSelected() {
+  if (inspectorTarget?.kind === 'attribute') return toast('当前选中的是属性，未删除所属元素', 'info');
   const sel = state.selection;
   if (!sel) return;
   const item = sel.kind === 'element' ? findElement(sel.eaGuid) : findRelationship(sel.eaGuid);
@@ -2665,6 +2950,9 @@ async function refresh(options = {}) {
     if (tree && Array.isArray(tree.diagramTypes)) state.schema.diagramTypes = tree.diagramTypes;
 
     if (state.pendingDiagramGuid) {
+      inspectorTarget = null;
+      state.selection = null;
+      state.multiSelection = [];
       const found = model.diagrams.find((diagram) => diagramLocator(diagram) === state.pendingDiagramGuid);
       if (found) {
         state.currentDiagram = found;
@@ -2682,6 +2970,7 @@ async function refresh(options = {}) {
       state.currentDiagram = model.diagrams[0] || null;
     }
     if (state.pendingSelection) {
+      inspectorTarget = null;
       state.selection = state.pendingSelection;
       state.multiSelection = [state.selection];
       state.pendingSelection = null;
@@ -2797,6 +3086,9 @@ function focusField(fieldId, side) {
 function openShortcutsDialog() {
   openDialog('快捷键与操作指南', [
     '<table>',
+    '<tr><td>双击属性 / Enter / F2</td><td>打开属性表，切换行可保留未保存的修改</td></tr>',
+    '<tr><td>↑ / ↓</td><td>在浏览器中选择相邻对象，注释随选择切换</td></tr>',
+    '<tr><td>Ctrl+S</td><td>保存当前注释或表单。在属性窗口中保存所有已修改的行</td></tr>',
     '<tr><td>Ctrl+Z</td><td>撤销上一步建模操作（写入 .qea 的原子反向变更）</td></tr>',
     '<tr><td>Ctrl+Y / Ctrl+Shift+Z</td><td>重做</td></tr>',
     '<tr><td>Delete / Backspace</td><td>删除选中元素或关系（可撤销）</td></tr>',
@@ -3124,6 +3416,7 @@ function bindSplitter(splitterId, side) {
 }
 
 function bindEvents() {
+  bindNotes();
   bindToolbox();
   el('browser-cancel').onclick = () => el('browser-dialog').close();
   function showProject(project) {
@@ -3200,6 +3493,17 @@ function bindEvents() {
     if (event.target.value) chooseDiagram(event.target.value, { record: true });
   });
   el('save-status').addEventListener('click', () => {
+    if (noteDrafts.has(notesOwner()?.key)) return saveNotes();
+    if (!state.dirty && noteDrafts.size) {
+      const [kind, guid, key] = JSON.parse(noteDrafts.keys().next().value);
+      if (kind === 'diagram') chooseDiagram(guid);
+      else if (kind === 'package') el('views').querySelector('[data-id="' + CSS.escape(guid) + '"]')?.click();
+      else if (kind === 'attribute') selectAttribute(guid, findElement(guid)?.attributes.find(a => attrKey(a) === key));
+      else selectObject(kind, guid);
+      if (noteDrafts.has(notesOwner()?.key)) focusField('shared-notes', 'right');
+      else toast('草稿所属对象已删除，可撤销删除后查看', 'info');
+      return;
+    }
     if (state.dirty) {
       if (!el('props-form').hidden && !el('btn-save-prop').disabled) el('props-form').requestSubmit();
       else if (!el('btn-save-diagram').disabled) el('btn-save-diagram').click();
@@ -3272,13 +3576,14 @@ function bindEvents() {
     const type = el('diagram-type').value;
     const previous = (state.schema.mdg && diagram.stereotype) || diagram.type || 'Logical';
     if (type && type !== previous) { patch.type = type; inverse.type = previous; }
-    const description = el('diagram-desc').value;
+    const key = noteKey('diagram', diagramLocator(diagram), null);
+    const description = noteDrafts.get(key) ?? (diagram.description || '');
     if (description !== (diagram.description || '')) { patch.description = description; inverse.description = diagram.description || ''; }
     if (!Object.keys(patch).length) return feedback('没有需要保存的修改');
     const locator = diagramLocator(diagram);
     runCommand({
       label: `更新视图 ${name}`,
-      fieldId: 'diagram-name',
+      fieldId: 'diagram-name', noteKey: key,
       forward: [{ type: 'updateDiagram', guid: locator, patch }],
       inverse: [{ type: 'updateDiagram', guid: locator, patch: inverse }],
     });
@@ -3363,7 +3668,7 @@ function bindEvents() {
     node.addEventListener('input', onEdit);
     node.addEventListener('change', onEdit);
   }
-  for (const id of ['diagram-name', 'diagram-type', 'diagram-desc']) {
+  for (const id of ['diagram-name', 'diagram-type']) {
     const node = el(id);
     if (!node) continue;
     const onEdit = () => {
@@ -3388,6 +3693,13 @@ function bindEvents() {
   }
 
   const container = el('graph-container');
+  // A blank click may not emit a MaxGraph selection event when the tree held focus.
+  container.addEventListener('click', event => {
+    if (!inspectorTarget || state.connectMode || event.shiftKey || event.ctrlKey || event.metaKey) return;
+    const hit = vertexGuidAtPoint(event.clientX, event.clientY);
+    if (hit) selectObject('element', hit);
+    else if (!event.target.closest('[data-modeler-guid]')) clearSelection();
+  });
   container.addEventListener('pointerdown', onConnectPointerDown, true);
   container.addEventListener('pointerdown', onMarqueePointerDown, true);
   window.addEventListener('pointermove', onConnectPointerMove, true);
@@ -3454,12 +3766,12 @@ function bindEvents() {
       handleAction('search');
       return;
     }
-    if (editing) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
       event.preventDefault();
-      toast('修改已自动写入 .qea（表单修改请点击保存按钮）', 'info');
+      el('save-status').click();
       return;
     }
+    if (editing) return;
     if (event.ctrlKey || event.metaKey) {
       if (event.key.toLowerCase() === 'z' && !event.shiftKey) { event.preventDefault(); undo(); }
       else if (event.key.toLowerCase() === 'y' || (event.key.toLowerCase() === 'z' && event.shiftKey)) { event.preventDefault(); redo(); }

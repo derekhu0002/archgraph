@@ -244,7 +244,7 @@ test('AT-modeler-t2-01：默认 schema 下 MaxGraph 画布渲染/元素与关系
     await page.fill('#prop-name', 'Client Renamed');
     await page.fill('#prop-alias', 'C');
     await page.fill('#prop-status', 'Active');
-    await page.fill('#prop-desc', 'updated client note');
+    await page.fill('#shared-notes', 'updated client note');
     await page.fill('#prop-tags', 'owner=team-a\ntier=gold');
     await page.click('#btn-save-prop');
     await waitFeedback(page, '更新元素 Client Renamed', 'ok');
@@ -265,7 +265,7 @@ test('AT-modeler-t2-01：默认 schema 下 MaxGraph 画布渲染/元素与关系
     assert.equal(await page.locator('#prop-name').inputValue(), 'Client Renamed');
     assert.equal(await page.locator('#prop-alias').inputValue(), 'C');
     assert.equal(await page.locator('#prop-status').inputValue(), 'Active');
-    assert.equal(await page.locator('#prop-desc').inputValue(), 'updated client note');
+    assert.equal(await page.locator('#shared-notes').inputValue(), 'updated client note');
     assert.match(await page.locator('#prop-tags').inputValue(), /owner=team-a/);
     assert.equal(await page.locator('#prop-name').isEditable(), true);
 
@@ -315,7 +315,7 @@ test('AT-modeler-t2-01：默认 schema 下 MaxGraph 画布渲染/元素与关系
     await selectTree(page, 'relationship', uses.ea_guid);
     await page.waitForFunction(() => document.getElementById('prop-name').value === 'uses');
     await page.fill('#prop-name', 'serves');
-    await page.fill('#prop-desc', 'updated relationship note');
+    await page.fill('#shared-notes', 'updated relationship note');
     await page.fill('#prop-tags', 'contract=v2');
     await page.click('#btn-save-prop');
     await waitFeedback(page, '更新关系 serves', 'ok');

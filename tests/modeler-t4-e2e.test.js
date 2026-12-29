@@ -287,7 +287,7 @@ test('AT-modeler-t4-01：EA 风格外壳/菜单工具栏状态栏/搜索导航�
 
     // relationship editing via property panel
     await selectTree(page, 'relationship', uses.ea_guid);
-    await page.fill('#prop-desc', 'relationship note from T4');
+    await page.fill('#shared-notes', 'relationship note from T4');
     await page.click('#btn-save-prop');
     await waitFeedback(page, '更新关系 uses', 'ok');
     assert.equal(queryDb(file, (db) => db.prepare('SELECT Notes FROM t_connector WHERE ea_guid=?').get(uses.ea_guid).Notes), 'relationship note from T4');
@@ -810,6 +810,176 @@ test('AT-modeler-t4-05：浏览器新建包、包内元素及包图和元素图'
     await reject({ type: 'addDiagram', packageGuid: pkg.parentGuid, diagram: { name: 'Mismatch', parentElementGuid: owner.ea_guid } });
     assert.ok(await page.locator('#views [data-owner="' + owner.ea_guid + '"]').count());
     assert.equal(queryDb(file, db => db.prepare("SELECT count(*) n FROM t_package p JOIN t_object o ON p.ea_guid=o.ea_guid AND p.Parent_ID=o.Package_ID AND p.Package_ID=o.PDATA1 WHERE p.Name='Subpackage' AND o.Object_Type='Package'").get().n), 1);
+  } finally {
+    await browser.close();
+    await service.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('AT-modeler-t4-06：共享 Notes 跟随选择，编辑已有属性并保留 EA 身份、撤销和持久化', async t => {
+  const probe = probeBrowser();
+  if (!probe.ok) return t.skip(probe.reason);
+  const { dir, file, service, base } = await startFixture('modeler-notes-');
+  const browser = await probe.pw.chromium.launch({ headless: true, executablePath: probe.executablePath });
+  try {
+    // GIVEN different notes on each EA object, including same-named attributes on the same element.
+    const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const root = (await fetchModel(base)).packages.find(p => !p.parentGuid);
+    const guid = () => '{' + require('node:crypto').randomUUID().toUpperCase() + '}';
+    const [pkg, element, diagram, field, sibling, duplicate] = Array.from({ length: 6 }, guid);
+    const response = await page.request.post(base + '/api/modeler/mutations', { data: { mutations: [
+      { type: 'addPackage', parentGuid: root.ea_guid, package: { ea_guid: pkg, name: 'Domain', description: 'package notes' } },
+      { type: 'addDiagram', packageGuid: pkg, diagram: { ea_guid: diagram, name: 'Overview', description: 'diagram notes' } },
+      { type: 'addElement', packageGuid: pkg, diagramGuid: diagram, geometry: { left: 160, right: 340, top: -150, bottom: -230 },
+        element: { ea_guid: element, type: 'Application Component', name: 'Agent', description: 'element notes' } },
+      { type: 'addAttribute', guid: element, attribute: { ea_guid: field, name: 'level', type: 'Integer', scope: 'Private', value: '2', description: 'field notes' } },
+      { type: 'addAttribute', guid: element, attribute: { ea_guid: sibling, name: 'category', type: 'String', description: 'sibling notes' } },
+      { type: 'addAttribute', guid: element, attribute: { ea_guid: duplicate, name: 'category', type: 'String', description: 'duplicate notes' } },
+    ] } });
+    assert.equal(response.status(), 200, await response.text());
+    await page.goto(base);
+    await waitLoaded(page);
+    page.setDefaultTimeout(8000);
+    const node = id => page.locator('#views .browser-node[data-id="' + id + '"]');
+    const attr = name => page.locator('#views .attribute-row').filter({ hasText: name });
+    const notes = page.locator('#shared-notes');
+    const expectNotes = async (name, value) => {
+      await page.waitForFunction(([label, expected]) => document.querySelector('#notes-owner')?.textContent.includes(label)
+        && document.querySelector('#shared-notes')?.value === expected, [name, value]);
+      assert.ok(await notes.isEditable());
+    };
+    const save = async value => {
+      await notes.fill(value);
+      await page.click('#notes-save');
+      await page.waitForSelector('#btn-undo:enabled');
+    };
+    const expand = async () => {
+      if (!await attr('level').isVisible()) await node(element).locator('..').locator('.browser-expander').click();
+    };
+    const fieldRow = id => queryDb(file, db => db.prepare('SELECT ID, Name, Type, Scope, "Default" AS val, Notes FROM t_attribute WHERE ea_guid=?').get(id));
+    const initial = fieldRow(field);
+    // WHEN switching using the browser and canvas THEN the same panel reads and writes only the selected owner.
+    await node(pkg).click();
+    await expectNotes('Domain', 'package notes');
+    await notes.fill('unsaved package');
+    await node(diagram).click();
+    await expectNotes('Overview', 'diagram notes');
+    await node(pkg).click();
+    await expectNotes('Domain', 'unsaved package');
+    assert.equal((await fetchModel(base)).packages.find(p => p.ea_guid === pkg).description, 'package notes');
+    await save('package updated');
+    await node(diagram).click();
+    await expectNotes('Overview', 'diagram notes');
+    await save('diagram updated');
+    const clickBackground = () => page.locator('#graph-container').click({ position: { x: 45, y: 45 } });
+    await node(pkg).click();
+    await expectNotes('Domain', 'package updated');
+    await clickBackground();
+    await expectNotes('Overview', 'diagram updated');
+    await page.locator('#graph-container .node-caption b').filter({ hasText: 'Agent' }).click();
+    await expectNotes('Agent', 'element notes');
+    await page.fill('#prop-alias', 'pending alias');
+    await save('element updated');
+    assert.equal(await page.inputValue('#prop-alias'), 'pending alias', 'saving notes must not discard property edits');
+    if ((await fetchModel(base)).elements.find(e => e.ea_guid === element).alias !== 'pending alias') {
+      await page.click('#btn-save-prop');
+      await waitForModel(base, m => m.elements.find(e => e.ea_guid === element).alias === 'pending alias', 'alias saved');
+      await page.waitForSelector('#btn-undo:enabled');
+    }
+    await expand();
+    await attr('level').click();
+    await expectNotes('level', 'field notes');
+    await page.keyboard.press('ArrowDown');
+    await expectNotes('category', 'sibling notes');
+    await page.keyboard.press('ArrowUp');
+    await expectNotes('level', 'field notes');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#attribute-dialog[open]');
+    assert.equal(await page.inputValue('#attribute-name'), 'level');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#attribute-dialog', { state: 'hidden' });
+    await clickBackground();
+    await expectNotes('Overview', 'diagram updated');
+    await attr('level').click();
+    await expectNotes('level', 'field notes');
+    const prompts = [];
+    page.on('dialog', async dialog => { prompts.push(dialog.message()); await dialog.dismiss(); });
+    await page.keyboard.press('Delete');
+    assert.ok(prompts.every(message => !message.includes('Agent')), 'Delete on an attribute must never target the parent element');
+    assert.ok((await fetchModel(base)).elements.some(e => e.ea_guid === element));
+    await notes.fill('field draft');
+    await attr('category').first().click();
+    await expectNotes('category', 'sibling notes');
+    await attr('level').click();
+    await expectNotes('level', 'field draft');
+    await save('field updated');
+    await attr('category').first().click();
+    await expectNotes('category', 'sibling notes');
+    await attr('category').nth(1).click();
+    await expectNotes('category', 'duplicate notes');
+    await notes.fill('temporary');
+    await page.click('#notes-revert');
+    await expectNotes('category', 'duplicate notes');
+    await notes.fill('duplicate updated');
+    await notes.press('Control+s');
+    await waitForModel(base, m => m.elements.find(e => e.ea_guid === element).attributes
+      .some(a => a.ea_guid === duplicate && a.description === 'duplicate updated'), 'keyboard save targets second attribute');
+    await page.waitForSelector('#btn-undo:enabled');
+    // WHEN cancelling from the browser and then editing from the inspector THEN updates keep the row identity.
+    await attr('level').dblclick();
+    await page.waitForSelector('#attribute-dialog[open]');
+    assert.equal(await page.inputValue('#attribute-notes'), 'field updated');
+    await page.fill('#attribute-name', 'discard');
+    const siblings = page.locator('#attribute-siblings tr');
+    await siblings.nth(2).click();
+    assert.equal(await page.inputValue('#attribute-notes'), 'duplicate updated');
+    await siblings.first().click();
+    assert.equal(await page.inputValue('#attribute-name'), 'discard', 'switching rows retains unsaved edits');
+    await page.click('#attribute-cancel');
+    assert.equal(fieldRow(field).Name, 'level');
+    await page.locator('#attribute-list summary').filter({ hasText: 'level' }).dblclick();
+    await page.fill('#attribute-name', 'rank');
+    await page.fill('#attribute-type', 'String');
+    await page.selectOption('#attribute-scope', 'Public');
+    await page.fill('#attribute-value', 'high');
+    await page.fill('#attribute-notes', 'rank notes');
+    await page.click('#attribute-save');
+    await page.waitForSelector('#attribute-dialog', { state: 'hidden' });
+    await expectNotes('rank', 'rank notes');
+    assert.deepEqual({ ...fieldRow(field) }, { ID: initial.ID, Name: 'rank', Type: 'String', Scope: 'Public', val: 'high', Notes: 'rank notes' });
+    await page.click('#btn-undo');
+    await attr('level').waitFor();
+    assert.deepEqual({ ...fieldRow(field) }, { ...initial, Notes: 'field updated' });
+    await page.click('#btn-redo');
+    await attr('rank').waitFor();
+    await page.reload();
+    await waitLoaded(page);
+    const model = await fetchModel(base);
+    assert.equal(model.packages.find(p => p.ea_guid === pkg).description, 'package updated');
+    assert.equal(model.diagrams.find(d => d.ea_guid === diagram).description, 'diagram updated');
+    assert.equal(model.elements.find(e => e.ea_guid === element).description, 'element updated');
+    assert.equal(fieldRow(field).Notes, 'rank notes');
+    assert.equal(fieldRow(sibling).Notes, 'sibling notes');
+    assert.equal(fieldRow(duplicate).Notes, 'duplicate updated');
+    // WHEN saving two drafts from the editor by keyboard THEN undo reverts both in one step.
+    await node(element).click();
+    await page.locator('#attribute-list summary').filter({ hasText: 'rank' }).dblclick();
+    await page.fill('#attribute-value', 'low');
+    await siblings.nth(2).click();
+    await page.fill('#attribute-value', 'second sibling');
+    await page.locator('#attribute-value').press('Control+s');
+    await page.waitForSelector('#attribute-dialog', { state: 'hidden' });
+    assert.equal(fieldRow(field).val, 'low');
+    assert.equal(fieldRow(duplicate).val, 'second sibling');
+    assert.equal(fieldRow(sibling).val, '');
+    await page.click('#btn-undo');
+    await page.waitForSelector('#btn-redo:enabled');
+    assert.equal(fieldRow(field).val, 'high');
+    assert.equal(fieldRow(duplicate).val, '');
+    assert.deepEqual(errors, []);
   } finally {
     await browser.close();
     await service.stop();

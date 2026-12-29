@@ -235,7 +235,21 @@
     #diagram-summary { display:grid; grid-template-columns:36% 64%; margin:3px 0; gap:1px 0; }
     #diagram-summary > * { padding:1px 4px; margin:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
     #diagram-summary dd { background:white; }
-    #diagram-notes { background:white; padding:8px; height:100px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; color:#222; font-size:13px; }
+    #right { display:flex; flex-direction:column; overflow:hidden; padding-bottom:0; }
+    #inspector-scroll { flex:1; min-height:0; overflow:auto; scrollbar-width:thin; }
+    #notes-pane { flex:none; border-top:3px solid #bcc8d2; padding-bottom:4px; }
+    #notes-pane header { display:flex; align-items:center; gap:4px; padding:3px 0; }
+    #notes-pane header strong { font-size:15px; font-weight:500; margin-right:auto; }
+    #notes-owner { display:block; color:#305779; text-overflow:ellipsis; white-space:nowrap; overflow:hidden; margin-bottom:4px; }
+    #shared-notes { display:block; width:100%; resize:vertical; height:clamp(75px,16vh,180px); max-height:40vh; min-height:42px; font:13px/1.45 "Segoe UI","Microsoft YaHei UI",sans-serif; padding:6px; color:#222; background:#fff; }
+    #shared-notes:read-only { background:#f6f6f6; }
+    #notes-state { font-size:11px; color:#67502a; }
+    #views .attribute-row[aria-current=true], #attribute-list summary[aria-current=true] { background:#cde6fc; outline:1px solid #92b8dd; }
+    #attribute-list summary { display:flex; gap:3px; align-items:center; }
+    #attribute-list summary button { margin-left:auto; flex:none; }
+    #attribute-list summary:before { content:'▸'; }
+    #attribute-list details[open] summary:before { content:'▾'; }
+    #package-properties { padding:10px 4px; overflow-wrap:anywhere; }
     .map-tools { display:flex; align-items:center; gap:3px; }
     .map-tools button { font-size:16px; border:none; color:#275b82; }
     #map-scale { min-width:0; accent-color:#608ab1; }
@@ -280,7 +294,7 @@
     #views details > .branch { padding-left:14px; margin-left:5px; border-left:1px dotted #c1c7ce; }
     .browser-node { display:inline-flex; align-items:center; gap:5px; height:22px; padding:1px 4px; white-space:nowrap; background:transparent; border:1px solid transparent; vertical-align:middle; }
     .browser-node svg { width:15px; height:15px; }
-    .browser-node[aria-pressed=true] { background:#cde6fc; border-color:#92b8dd; }
+    .browser-node[aria-current=true] { background:#cde6fc; border-color:#92b8dd; }
     .browser-node[data-kind=package]:before { content:""; width:14px; height:10px; background:#ffe296; border:1px solid #aa8644; box-shadow:inset 0 2px #fff3b6; }
     .browser-node[data-kind=diagram]:before { content:""; width:12px; height:12px; border:1px solid #6386a8; background:linear-gradient(45deg,#bddcff 30%,white 30% 65%,#d6e8ac 65%); }
     .browser-node.current { font-weight:600; color:#175488; }
@@ -292,10 +306,29 @@
     #browser-dialog button { min-width:75px; }
     #browser-error { color:#a33; }
     #relationship-menu button.preferred { background:#d9ebfa; font-weight:600; }
-    #attribute-dialog { width:min(370px,94vw); background:#f1f1f1; border:1px solid #7992aa; padding:0 14px 14px; }
-    #attribute-dialog h2 { margin:0 -14px 10px; padding:7px 10px; background:#577ea5; color:white; }
-    #attribute-dialog .row { justify-content:flex-end; margin-top:12px; }
+    #attribute-dialog { width:min(570px,95vw); max-height:94vh; color:#222; background:#f1f1f1; border:1px solid #7992aa; padding:0 12px 12px; box-shadow:0 8px 24px #0003; }
+    #attribute-dialog::backdrop { background:#2342; }
+    #attribute-dialog h2 { margin:0 -12px 9px; padding:7px 10px; background:#577ea5; color:white; font-size:13px; }
+    #attribute-dialog .row { justify-content:flex-end; margin-top:8px; }
+    #attribute-dialog button { min-width:76px; }
+    #attribute-owner, #attribute-error { margin-right:auto; overflow-wrap:anywhere; }
     #attribute-error { color:#a33; }
+    #attribute-dialog .attribute-grid { max-height:24vh; min-height:70px; margin:6px 0 12px; overflow:auto; background:white; border:1px solid #a5afba; }
+    #attribute-dialog table { width:100%; table-layout:fixed; border-collapse:collapse; text-align:left; }
+    #attribute-dialog th, #attribute-dialog td { padding:3px 6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; box-shadow:inset -1px -1px #ddd; }
+    #attribute-dialog th { position:sticky; top:0; background:#e9edf2; font-weight:400; }
+    #attribute-dialog th:first-child { width:48%; }
+    #attribute-siblings tr { cursor:default; scroll-margin-top:25px; }
+    #attribute-siblings tr:hover { background:#edf5ff; }
+    #attribute-siblings tr[aria-selected=true] { background:#cce6fa; }
+    #attribute-siblings tr:focus-visible { outline:1px dotted #245d93; outline-offset:-1px; }
+    #attribute-dialog .attribute-fields { display:grid; grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr); gap:8px; align-items:center; }
+    #attribute-dialog label { margin:0; color:inherit; }
+    #attribute-dialog label[for=attribute-notes] { margin:10px 0 4px; font-weight:600; }
+    #attribute-dialog textarea { display:block; }
+    @media (max-width:510px) {
+      #attribute-dialog .attribute-fields { grid-template-columns:auto minmax(0,1fr); }
+    }
     #attribute-list { max-height:165px; overflow:auto; margin:4px 0; border:1px solid #c5cad0; background:white; }
     #attribute-list details { padding:4px; border-bottom:1px solid #eee; overflow-wrap:anywhere; }
     #attribute-list summary { cursor:pointer; }
@@ -436,7 +469,6 @@
       <h2>当前视图</h2>
       <label>名称</label><input id="diagram-name">
       <label>类型</label><select id="diagram-type"></select>
-      <label>说明</label><textarea id="diagram-desc" rows="2"></textarea>
       <div class="row" style="margin-top:8px">
         <button id="btn-save-diagram">保存</button>
         <button id="btn-delete-diagram">删除视图</button>
@@ -490,13 +522,14 @@
     <div class="splitter" id="split-right" title="拖动调整属性栏宽度"></div>
 
     <aside id="right" aria-label="属性面板">
+      <div id="inspector-scroll">
       <h2 class="dock">特性<button id="hide-inspector" title="隐藏属性栏">×</button></h2>
       <div id="readonly-banner" hidden>canonical 投影对象只读：请通过 ARGO 更新 canonical 图谱，投影刷新后此处自动同步。</div>
       <div id="properties-empty"><div class="dock-tabs">图属性</div>
         <strong>▾　通用</strong>
         <dl id="diagram-summary"></dl>
-        <h2 class="dock">注释</h2>
-        <div id="diagram-notes"></div></div>
+      </div>
+      <div id="package-properties" hidden><div class="dock-tabs">包属性</div><strong id="package-title"></strong></div>
       <form id="props-form" hidden>
         <input type="hidden" id="prop-kind">
         <div class="endpoints" id="prop-endpoints" hidden></div>
@@ -508,7 +541,6 @@
           <label>Alias</label><input id="prop-alias">
           <label>状态 (Status)</label><input id="prop-status">
         </div>
-        <label>说明 (Note)</label><textarea id="prop-desc" rows="3"></textarea>
         <label>标签属性 (Tagged values，每行 key=value)</label><textarea id="prop-tags" rows="3"></textarea>
         <div class="row" style="margin-top:8px">
           <button type="submit" class="primary" id="btn-save-prop">保存修改</button>
@@ -559,11 +591,20 @@
       </div>
       <ul id="link-list"></ul>
       <div id="feedback"></div>
+      </div>
+      <section id="notes-pane" aria-label="注释 Notes">
+        <header><strong>注释</strong><span id="notes-state" role="status"></span>
+          <button id="notes-revert" title="放弃当前对象的注释草稿">还原</button>
+          <button id="notes-save" title="保存当前注释 (Ctrl+S)">保存</button>
+        </header>
+        <label for="shared-notes" id="notes-owner"></label>
+        <textarea id="shared-notes" placeholder="输入注释…" spellcheck="false"></textarea>
+      </section>
     </aside>
   </main>
 
   <footer id="statusbar" role="status" aria-live="polite">
-    <span id="save-status" class="save-status saved" title="修改会自动保存到 .qea">已保存</span>
+    <span id="save-status" class="save-status saved" title="保存当前修改 (Ctrl+S)">已保存</span>
     <span id="status-file" class="status-strong">文件: -</span>
     <span id="status-schema"></span>
     <span id="status-draft"></span>
@@ -577,18 +618,29 @@
 
   <div id="toast-container" aria-live="polite"></div>
 
-  <dialog id="attribute-dialog">
-    <form id="attribute-form">
-      <h2>新建属性 · Attributes</h2>
-      <div id="attribute-owner"></div>
-      <label for="attribute-name">名称</label><input id="attribute-name" required autofocus>
-      <label for="attribute-type">类型</label><input id="attribute-type" value="String" required>
-      <label for="attribute-scope">可见性</label>
-      <select id="attribute-scope"><option>Public</option><option>Private</option><option>Protected</option><option>Package</option></select>
-      <label for="attribute-value">默认值</label><input id="attribute-value">
-      <label for="attribute-notes">说明</label><textarea id="attribute-notes" rows="3"></textarea>
-      <div id="attribute-error" role="alert"></div>
-      <div class="row"><button class="primary" id="attribute-save">确定</button><button type="button" id="attribute-cancel">取消</button></div>
+  <dialog id="attribute-dialog" aria-labelledby="attribute-title">
+    <form id="attribute-form" novalidate>
+      <h2 id="attribute-title">属性 · Attributes</h2>
+      <div class="row"><strong id="attribute-owner"></strong><button type="button" id="attribute-new">＋ 新建属性</button></div>
+      <div class="attribute-grid">
+        <table aria-label="元素属性">
+          <thead><tr><th>名称</th><th>类型</th><th>可见性</th></tr></thead>
+          <tbody id="attribute-siblings"></tbody>
+        </table>
+      </div>
+      <div class="attribute-fields">
+        <label for="attribute-name">名称</label><input id="attribute-name" required autofocus>
+        <label for="attribute-type">类型</label><input id="attribute-type" list="attribute-types">
+        <datalist id="attribute-types"><option>int</option><option>String</option><option>Boolean</option><option>Integer</option><option>double</option></datalist>
+        <label for="attribute-scope">可见性</label><select id="attribute-scope"></select>
+        <label for="attribute-value">默认值</label><textarea id="attribute-value" rows="1"></textarea>
+      </div>
+      <label for="attribute-notes">注释 (Notes)</label><textarea id="attribute-notes" rows="5"></textarea>
+      <div class="row">
+        <div id="attribute-error" role="alert"></div>
+        <button class="primary" id="attribute-save" title="保存属性 (Ctrl+S)">确定</button>
+        <button type="button" id="attribute-cancel">取消</button>
+      </div>
     </form>
   </dialog>
   <dialog id="browser-dialog">

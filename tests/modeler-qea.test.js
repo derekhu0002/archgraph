@@ -100,6 +100,75 @@ async function createModelerFixture(prefix, options = {}) {
   return { dir, file, context, pkg, diagramGuid };
 }
 
+test('modeler-qea: GIVEN native attributes WHEN editing by owner and identity THEN only requested columns change', async t => {
+  const { dir, file, context, pkg } = await createModelerFixture('modeler-native-fields-');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const apply = (...mutations) => modeler.applyModelerMutations({ qeaPath: file, context, mutations });
+  const guid = newGuid('OWNER');
+  const other = newGuid('OTHER');
+  const attributeGuid = newGuid('FIELD');
+  await apply(
+    { type: 'addElement', packageGuid: pkg, element: { name: 'One', type: 'Business Object', ea_guid: guid } },
+    { type: 'addElement', packageGuid: pkg, element: { name: 'Two', type: 'Business Object', ea_guid: other } },
+    { type: 'addAttribute', guid, attribute: { name: 'code', ea_guid: attributeGuid, static: true, lowerBound: '2' } },
+  );
+  const db = new DatabaseSync(file);
+  try {
+    db.prepare("UPDATE t_attribute SET StyleEx='opaque' WHERE ea_guid=?").run(attributeGuid);
+    db.prepare("INSERT INTO t_attribute (Object_ID,Name,Pos) SELECT Object_ID,'code',32 FROM t_object WHERE ea_guid=?").run(guid);
+  } finally { db.close(); }
+  const fields = () => modeler.readModelerModel(file, { typeMapping: context.typeMapping })
+    .elements.find(e => e.ea_guid === guid).attributes;
+  const [first, legacy] = fields();
+  assert.ok(Number.isInteger(legacy.id));
+  const edit = { type: 'updateAttribute', guid, attributeGuid };
+  const patch = { name: 'count', type: 'Integer', scope: 'Private', value: '42', description: 'line 1\nline 2' };
+  const result = await apply(
+    { ...edit, patch },
+    { type: 'updateAttribute', guid, attributeId: legacy.id, patch: { description: 'legacy' } },
+  );
+  assert.deepEqual(result.results[0].attribute, { ...first, ...patch });
+  assert.deepEqual(fields(), [{ ...first, ...patch }, { ...legacy, description: 'legacy' }]);
+  const reopened = new DatabaseSync(file, { readOnly: true });
+  try {
+    assert.equal(reopened.prepare('SELECT StyleEx FROM t_attribute WHERE ID=?').get(first.id).StyleEx, 'opaque');
+  } finally { reopened.close(); }
+  await assert.rejects(apply({ ...edit, patch: { name: '  ' } }), /name/);
+  await assert.rejects(apply({ ...edit, patch: { value: 'rollback' } }, { ...edit, guid: other, patch }), /attribute/i);
+  assert.equal(fields()[0].value, '42');
+  const canonical = seedCanonicalElement(file, pkg, 'Read only');
+  await assert.rejects(apply({ ...edit, guid: canonical.eaGuid, patch }), /read-only/);
+});
+
+test('modeler-qea: GIVEN EA root and child packages WHEN saving Notes THEN both EA representations agree and canonical packages stay protected', async t => {
+  const { dir, file, context, pkg } = await createModelerFixture('modeler-package-notes-');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const apply = (...mutations) => modeler.applyModelerMutations({ qeaPath: file, context, mutations });
+  const guid = newGuid('CHILD');
+  const packageRow = id => modeler.readModelerModel(file).packages.find(p => p.ea_guid === id);
+  const notes = (id, description) => ({ type: 'updatePackage', guid: id, patch: { description } });
+  await apply({ type: 'addPackage', parentGuid: pkg, package: { ea_guid: guid, name: 'Child', description: 'created' } });
+  const objectNotes = () => {
+    const db = new DatabaseSync(file, { readOnly: true });
+    try { return db.prepare('SELECT Note FROM t_object WHERE ea_guid=?').get(guid).Note; }
+    finally { db.close(); }
+  };
+  assert.equal(objectNotes(), 'created');
+  await apply(notes(pkg, 'Root'), notes(guid, 'edited'));
+  assert.equal(packageRow(pkg).description, 'Root');
+  assert.equal(packageRow(guid).description, 'edited');
+  assert.equal(objectNotes(), 'edited');
+  await apply(notes(guid, ''));
+  assert.equal(objectNotes(), '');
+  const db = new DatabaseSync(file);
+  try {
+    db.prepare("INSERT INTO t_objectproperties (Object_ID,Property,Value) SELECT Object_ID,'schema_id','canonical-pkg' FROM t_object WHERE ea_guid=?").run(guid);
+  } finally { db.close(); }
+  assert.equal(packageRow(guid).provenance, 'canonical-projection');
+  await assert.rejects(apply(notes(guid, 'blocked')), /read-only/);
+  assert.equal(packageRow(guid).description, '');
+});
+
 test('modeler-qea: .qea target resolution follows argo-init rules and reports missing/ambiguous targets safely', () => {
   const { dir, file } = tmpWorkspace('modeler-target-');
   try {
