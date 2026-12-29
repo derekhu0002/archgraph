@@ -551,9 +551,86 @@ function renderRecentViews() {
   }
 }
 
+// One live graph, with the viewport of each open sheet kept in this window.
+const openSheets = new Map();
+
+function sheetStorageKey() {
+  return 'archgraph.modeler.openSheets:' + state.info.qeaPath;
+}
+
+function restoreSheets() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(sheetStorageKey()));
+    if (!Array.isArray(saved?.ids)) return;
+    for (const id of saved.ids) if (findDiagram(id)) openSheets.set(id, null);
+    state.currentDiagram = findDiagram(saved.active) || null;
+  } catch { /* session storage can be unavailable */ }
+}
+
+function rememberSheet() {
+  const id = diagramLocator(state.currentDiagram);
+  if (id && state.graph && openSheets.has(id)) openSheets.set(id, connectors.viewport());
+}
+
+function closeSheet(id) {
+  if (state.busy) return;
+  const ids = [...openSheets.keys()];
+  const index = ids.indexOf(id);
+  openSheets.delete(id);
+  if (diagramLocator(state.currentDiagram) !== id) return renderSheets();
+  chooseDiagram(ids[index+1] || ids[index-1] || null, { closing: true });
+}
+
+function renderSheets() {
+  const strip = el('sheet-strip');
+  const active = diagramLocator(state.currentDiagram);
+  if (active && !openSheets.has(active)) openSheets.set(active, null);
+  strip.replaceChildren();
+  for (const id of openSheets.keys()) {
+    const diagram = findDiagram(id);
+    if (!diagram) { openSheets.delete(id); continue; }
+    const sheet = document.createElement('div');
+    sheet.className = 'sheet' + (id === active ? ' active' : '');
+    const tab = document.createElement('button');
+    tab.className = 'sheet-tab';
+    tab.dataset.diagram = id;
+    tab.setAttribute('role','tab');
+    tab.setAttribute('aria-selected', String(id === active));
+    if (id === active) tab.id = 'sheet-title';
+    tab.textContent = diagram.name || diagram.view_name || id;
+    tab.title = tab.textContent + ' · ' + diagramLabel(diagram);
+    tab.onclick = () => { if (id !== active) chooseDiagram(id); };
+    const close = document.createElement('button');
+    close.className = 'close-sheet';
+    close.textContent = '×';
+    close.title = '关闭 ' + tab.textContent;
+    close.setAttribute('aria-label', close.title);
+    close.onclick = () => closeSheet(id);
+    sheet.onauxclick = event => { if (event.button === 1) closeSheet(id); };
+    sheet.append(tab, close);
+    strip.append(sheet);
+  }
+  if (!active) {
+    const title = document.createElement('span');
+    title.id = 'sheet-title';
+    title.textContent = '未打开视图';
+    strip.append(title);
+  } else el('sheet-title').parentElement.scrollIntoView({ block:'nearest', inline:'nearest' });
+  try {
+    sessionStorage.setItem(sheetStorageKey(), JSON.stringify({ ids:[...openSheets.keys()], active }));
+  } catch { /* tabs still work in memory */ }
+  strip.onwheel = event => {
+    if (strip.scrollWidth <= strip.clientWidth) return;
+    event.preventDefault();
+    strip.scrollLeft += event.deltaY || event.deltaX;
+  };
+}
+
 function chooseDiagram(locator, options = {}) {
   const diagram = findDiagram(locator);
-  if (!diagram) return false;
+  if (!diagram && !options.closing) return false;
+  rememberSheet();
+  const viewport = openSheets.get(locator);
   state.currentDiagram = diagram;
   inspectorTarget = null;
   state.selection = null;
@@ -562,7 +639,7 @@ function chooseDiagram(locator, options = {}) {
   state.dirty = false;
   clearFieldErrors();
   closeSearchResults();
-  if (options.record !== false) recordRecentDiagram(diagram);
+  if (diagram && options.record !== false) recordRecentDiagram(diagram);
   renderViews();
   renderDiagramControls();
   renderSelectors();
@@ -570,6 +647,10 @@ function chooseDiagram(locator, options = {}) {
   renderTree();
   renderProperties();
   renderCanvas();
+  if (viewport && state.graph) {
+    state.graph.getView().scaleAndTranslate(viewport.scale, viewport.x, viewport.y);
+    updateZoomStatus();
+  }
   updateStatusBar();
   return true;
 }
@@ -865,7 +946,7 @@ function renderViews() {
 function renderDiagramControls() {
   const active = state.currentDiagram;
   const title = active?.name || active?.view_name || '未打开视图';
-  el('sheet-title').textContent = title;
+  renderSheets();
   const summary = el('diagram-summary');
   summary.replaceChildren();
   for (const [key, value] of [['名称', title], ['类型', diagramLabel(active)], ['元素', active?.geometry?.elements.length], ['关系', active?.geometry?.links.length]]) {
@@ -1951,7 +2032,101 @@ function vertexCaption(element, placed) {
   return caption;
 }
 
-function vertexStyle(element) {
+// EA stores colors as a Windows COLORREF and font sizes in tenths of a point.
+function appearanceOf(placed) {
+  const values = {};
+  for (const part of (placed?.objectStyle || '').split(';')) {
+    const [name, value] = part.split('=');
+    const key = ['BCol','LCol','BFol','fontsz'].find(k => k.toLowerCase() === name.toLowerCase());
+    if (key && /^-?\d+$/.test(value)) values[key] = Number(value);
+  }
+  return values;
+}
+
+function colorHex(value, fallback) {
+  if (!(value >= 0 && value <= 0xffffff)) return fallback;
+  return '#' + [0,8,16].map(shift => ((value >> shift) & 255).toString(16).padStart(2,'0')).join('');
+}
+
+function brushTargets() {
+  const diagram = state.currentDiagram;
+  if (!diagram || diagram.provenance === 'canonical-projection' || state.connectMode || state.dragConnect) return [];
+  const selected = new Set(state.multiSelection.filter(item => item.kind === 'element').map(item => item.eaGuid));
+  return diagram.geometry.elements.filter(p => selected.has(p.ea_guid) &&
+    findElement(p.ea_guid)?.provenance !== 'canonical-projection');
+}
+
+function updateBrush() {
+  const button = el('appearance-brush');
+  button.hidden = true;
+  if (!state.graph) return;
+  const wrap = el('canvas-wrap').getBoundingClientRect();
+  for (const placed of brushTargets()) {
+    const cell = state.graph.getDataModel().getCell(vertexCellId(placed.ea_guid));
+    const node = cell && state.graph.getView().getState(cell)?.shape?.node;
+    if (!node) continue;
+    const rect = node.getBoundingClientRect();
+    if (rect.right < wrap.left || rect.left > wrap.right || rect.bottom < wrap.top || rect.top > wrap.bottom) continue;
+    const x = rect.right + 30 < wrap.right ? rect.right + 5 : rect.right - 26;
+    const y = rect.top - 3;
+    button.style.left = Math.max(0, Math.min(wrap.width-26, x-wrap.left)) + 'px';
+    button.style.top = Math.max(0, Math.min(wrap.height-26, y-wrap.top)) + 'px';
+    button.hidden = false;
+    break;
+  }
+}
+
+function showAppearance() {
+  const targets = brushTargets();
+  if (!targets.length || state.busy) return;
+  const dialog = el('appearance-dialog');
+  const diagramGuid = diagramLocator(state.currentDiagram);
+  const defaults = { BCol:'#ffffff', LCol:'#222222', BFol:'#141414', fontsz:8 };
+  const patch = {};
+  const originals = targets.map(appearanceOf);
+  el('appearance-title').textContent = '元素外观 · ' + targets.length + ' 个元素';
+  for (const input of dialog.querySelectorAll('[data-key]')) {
+    const key = input.dataset.key;
+    const values = originals.map(s => key === 'fontsz' ? (s[key] > 0 ? s[key]/10 : defaults[key]) : colorHex(s[key], defaults[key]));
+    const mixed = values.some(v => v !== values[0]);
+    input.value = mixed && key === 'fontsz' ? '' : values[0];
+    input.placeholder = mixed ? '多个值' : '';
+    input.parentElement.classList.toggle('mixed', mixed);
+    input.oninput = () => {
+      input.parentElement.classList.remove('mixed');
+      if (!input.value) { delete patch[key]; return; }
+      patch[key] = key === 'fontsz' ? Math.round(input.valueAsNumber * 10) :
+        parseInt(input.value.slice(1).match(/../g).reverse().join(''),16);
+    };
+  }
+  function apply(changes) {
+    dialog.close();
+    if (diagramGuid !== diagramLocator(state.currentDiagram) || !Object.keys(changes).length) return;
+    const forward = [], inverse = [];
+    targets.forEach((p, i) => {
+      const prior = {};
+      for (const key of Object.keys(changes)) {
+        if ((originals[i][key] ?? null) !== changes[key]) prior[key] = originals[i][key] ?? null;
+      }
+      if (!Object.keys(prior).length) return;
+      const mutation = { type:'setElementAppearance', diagramGuid, guid:p.ea_guid };
+      forward.push({ ...mutation, appearance:changes });
+      inverse.push({ ...mutation, appearance:prior });
+    });
+    if (forward.length) runCommand({ label:'调整元素外观', forward, inverse, viewport: connectors.viewport() });
+  }
+  el('appearance-form').onsubmit = event => { event.preventDefault(); apply(patch); };
+  el('appearance-reset').onclick = () => apply({ BCol:null, LCol:null, BFol:null, fontsz:null });
+  el('appearance-cancel').onclick = () => dialog.close();
+  dialog.onclick = event => { if (event.target === dialog) dialog.close(); };
+  const pos = el('appearance-brush').getBoundingClientRect();
+  dialog.showModal();
+  dialog.style.left = Math.max(4, Math.min(pos.right + 4, innerWidth-dialog.offsetWidth-6)) + 'px';
+  dialog.style.top = Math.max(4, Math.min(pos.top, innerHeight-dialog.offsetHeight-6)) + 'px';
+}
+
+function vertexStyle(element, placed) {
+  const appearance = appearanceOf(placed);
   const canonical = Boolean(element && element.provenance === 'canonical-projection');
   return {
     rounded: /service|process|function/i.test(element?.type || '') ? 1 : 0,
@@ -1959,11 +2134,11 @@ function vertexStyle(element) {
     fontStyle: 1,
     overflow: 'hidden',
     whiteSpace: 'wrap',
-    fillColor: canonical ? '#faf9ff' : '#ffffff',
-    strokeColor: canonical ? '#695886' : '#222222',
+    fillColor: colorHex(appearance.BCol, canonical ? '#faf9ff' : '#ffffff'),
+    strokeColor: colorHex(appearance.LCol, canonical ? '#695886' : '#222222'),
     dashed: canonical ? 1 : 0,
-    fontColor: '#141414',
-    fontSize: 11,
+    fontColor: colorHex(appearance.BFol, '#141414'),
+    fontSize: appearance.fontsz > 0 ? appearance.fontsz * 96 / 720 : 11,
     movable: canonical ? 0 : 1,
     resizable: 0,
   };
@@ -1998,6 +2173,7 @@ function renderCanvas() {
   el('connector-handles').replaceChildren();
   cancelConnector();
   destroyGraph();
+  el('appearance-brush').hidden = true;
   const container = el('graph-container');
   container.innerHTML = '';
   const diagram = state.currentDiagram;
@@ -2053,7 +2229,7 @@ function renderCanvas() {
         y: -rect.top,
         width: Math.max(20, rect.right - rect.left),
         height: Math.max(20, rect.top - rect.bottom),
-        style: vertexStyle(element),
+        style: vertexStyle(element, placed),
       });
     }
     for (const link of diagram.geometry.links) {
@@ -2304,9 +2480,9 @@ function elementRestoreMutations(element, memberships, relationships) {
   const mutations = [];
   const list = (memberships || []).filter((entry) => entry && entry.geometry);
   if (list.length) {
-    mutations.push({ type: 'addElement', packageGuid: base.packageGuid, diagramGuid: list[0].diagramGuid, geometry: list[0].geometry, element: base });
+    mutations.push({ type: 'addElement', packageGuid: base.packageGuid, diagramGuid: list[0].diagramGuid, geometry: list[0].geometry, objectStyle: list[0].objectStyle, element: base });
     for (const membership of list.slice(1)) {
-      mutations.push({ type: 'addExistingElementToDiagram', diagramGuid: membership.diagramGuid, guid: element.ea_guid, geometry: membership.geometry });
+      mutations.push({ type: 'addExistingElementToDiagram', diagramGuid: membership.diagramGuid, guid: element.ea_guid, geometry: membership.geometry, objectStyle: membership.objectStyle });
     }
   } else {
     mutations.push({ type: 'addElement', packageGuid: base.packageGuid, element: base });
@@ -2325,7 +2501,7 @@ function buildDeleteElementCommand(guid) {
   const memberships = [];
   for (const diagram of state.model.diagrams) {
     const placed = (diagram.geometry.elements || []).find((entry) => entry.ea_guid === guid);
-    if (placed && placed.geometry) memberships.push({ diagramGuid: diagramLocator(diagram), geometry: placed.geometry });
+    if (placed && placed.geometry) memberships.push({ diagramGuid: diagramLocator(diagram), geometry: placed.geometry, objectStyle: placed.objectStyle });
   }
   const relationships = relationshipsForElement(guid);
   return {
@@ -2360,7 +2536,7 @@ function buildDeleteDiagramCommand(diagram) {
   }];
   for (const placed of diagram.geometry.elements || []) {
     if (!placed.geometry) continue;
-    inverse.push({ type: 'addExistingElementToDiagram', diagramGuid: locator, guid: placed.ea_guid, geometry: placed.geometry });
+    inverse.push({ type: 'addExistingElementToDiagram', diagramGuid: locator, guid: placed.ea_guid, geometry: placed.geometry, objectStyle: placed.objectStyle });
   }
   for (const link of diagram.geometry.links || []) {
     const entry = { type: 'addExistingRelationshipToDiagram', diagramGuid: locator, guid: link.ea_guid };
@@ -2551,7 +2727,7 @@ async function removeElementFromView(guid) {
   const locator = diagramLocator(diagram);
   const placed = (diagram.geometry.elements || []).find((entry) => entry.ea_guid === guid);
   if (!placed) return;
-  const inverse = [{ type: 'addExistingElementToDiagram', diagramGuid: locator, guid, geometry: placed.geometry }];
+  const inverse = [{ type: 'addExistingElementToDiagram', diagramGuid: locator, guid, geometry: placed.geometry, objectStyle: placed.objectStyle }];
   for (const link of diagram.geometry.links || []) {
     const rel = findRelationship(link.ea_guid);
     if (!rel) continue;
@@ -2807,6 +2983,7 @@ function updateConnectOverlay(clientX, clientY) {
 }
 
 function updateQuickLink() {
+  updateBrush();
   const arrow = el('quick-link');
   arrow.hidden = true;
   if (!state.graph || state.connectMode || state.dragConnect || state.multiSelection.length > 1 ||
@@ -2820,7 +2997,7 @@ function updateQuickLink() {
   if (rect.right < wrap.left || rect.left > wrap.right || rect.bottom < wrap.top || rect.top > wrap.bottom) return;
   const left = rect.right + 28 < wrap.right ? rect.right + 5 : rect.left - 27;
   arrow.style.left = Math.max(0, left - wrap.left) + 'px';
-  arrow.style.top = Math.max(0, Math.min(rect.top - wrap.top - 4, wrap.height - 28)) + 'px';
+  arrow.style.top = Math.max(0, Math.min(rect.top - wrap.top + 22, wrap.height - 28)) + 'px';
   arrow.hidden = false;
 }
 
@@ -2947,6 +3124,7 @@ async function refresh(options = {}) {
     if (!Array.isArray(state.schema.elementTypes)) state.schema.elementTypes = [];
     if (!Array.isArray(state.schema.relationshipTypes)) state.schema.relationshipTypes = [];
     state.model = model;
+    if (!hadModel) restoreSheets();
     state.tree = tree;
     if (tree && Array.isArray(tree.diagramTypes)) state.schema.diagramTypes = tree.diagramTypes;
 
@@ -2956,6 +3134,7 @@ async function refresh(options = {}) {
       state.multiSelection = [];
       const found = model.diagrams.find((diagram) => diagramLocator(diagram) === state.pendingDiagramGuid);
       if (found) {
+        rememberSheet();
         state.currentDiagram = found;
         state.pendingDiagramGuid = null;
         state.needFit = true;
@@ -3484,6 +3663,7 @@ function bindEvents() {
   for (const button of el('browser-actions').querySelectorAll('[data-create]')) {
     button.onclick = () => createInBrowser(browserOwner, button.dataset.create);
   }
+  el('appearance-brush').onclick = showAppearance;
   el('quick-link').addEventListener('pointerdown', onConnectPointerDown);
   el('connect-type').addEventListener('change', () => {
     syncRelationTools();
@@ -3802,7 +3982,7 @@ function bindEvents() {
   window.addEventListener('keydown', (event) => {
     const tag = (event.target && event.target.tagName) || '';
     const editing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag);
-    if (el('route-dialog').open || el('attribute-dialog').open || el('browser-dialog').open || (!relationshipMenu.hidden && event.key !== 'Escape')) return;
+    if (el('appearance-dialog').open || el('route-dialog').open || el('attribute-dialog').open || el('browser-dialog').open || (!relationshipMenu.hidden && event.key !== 'Escape')) return;
     if ((!editing || event.target.id === 'connector-style') && connectors.keydown(event)) { event.preventDefault(); return; }
     if (event.key === 'Escape') {
       if (state.canvasGesture) { event.preventDefault(); cancelCanvasGesture(); return; }

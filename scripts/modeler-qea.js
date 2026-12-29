@@ -190,7 +190,7 @@ function readModelerModel(qeaPath, options = {}) {
     for (const diagramRow of diagramRows) {
       const diagramId = Number(diagramRow.Diagram_ID);
       const elementRows = db.prepare(
-        'SELECT o.ea_guid AS ea_guid, o.Name AS name, o.Alias AS alias, d.Sequence AS sequence, '
+        'SELECT o.ea_guid AS ea_guid, o.Name AS name, o.Alias AS alias, d.Sequence AS sequence, d.ObjectStyle AS objectStyle, '
         + 'd.RectLeft AS RectLeft, d.RectTop AS RectTop, d.RectRight AS RectRight, d.RectBottom AS RectBottom '
         + 'FROM t_diagramobjects d JOIN t_object o ON o.Object_ID=d.Object_ID '
         + 'WHERE d.Diagram_ID=? ORDER BY d.Sequence, d.Object_ID',
@@ -202,6 +202,7 @@ function readModelerModel(qeaPath, options = {}) {
           name: text(row.name),
           alias: text(row.alias),
           sequence: Number(row.sequence) || 0,
+          objectStyle: row.objectStyle || '',
           geometry,
           placed: Boolean(geometry),
           rawGeometry: {
@@ -691,11 +692,11 @@ function nextSequence(db, diagramId) {
   return Number(row.max_sequence) + 1;
 }
 
-function insertDiagramObject(db, diagramId, objectId, geometry) {
+function insertDiagramObject(db, diagramId, objectId, geometry, objectStyle = null) {
   const rect = geometry || { left: 0, top: 0, right: 0, bottom: 0 };
   db.prepare(
-    'INSERT INTO t_diagramobjects (Diagram_ID,Object_ID,RectLeft,RectTop,RectRight,RectBottom,Sequence) VALUES (?,?,?,?,?,?,?)',
-  ).run(diagramId, objectId, rect.left, rect.top, rect.right, rect.bottom, nextSequence(db, diagramId));
+    'INSERT INTO t_diagramobjects (Diagram_ID,Object_ID,RectLeft,RectTop,RectRight,RectBottom,Sequence,ObjectStyle) VALUES (?,?,?,?,?,?,?,?)',
+  ).run(diagramId, objectId, rect.left, rect.top, rect.right, rect.bottom, nextSequence(db, diagramId), objectStyle);
 }
 
 function insertDiagramLink(db, diagramId, connectorId, routePath, linkGeometry, style) {
@@ -909,7 +910,7 @@ function addElement(db, mutation, context) {
     const diagram = resolveDiagramRow(db, { diagramGuid: mutation.diagramGuid });
     assertDraftDiagram(db, diagram);
     geometry = normalizeGeometry(mutation.geometry !== undefined ? mutation.geometry : element.geometry);
-    insertDiagramObject(db, diagram.Diagram_ID, objectRow.Object_ID, geometry);
+    insertDiagramObject(db, diagram.Diagram_ID, objectRow.Object_ID, geometry, mutation.objectStyle);
   }
   const row = db.prepare('SELECT * FROM t_object WHERE ea_guid=?').get(eaGuid);
   const out = elementOut(db, row, context);
@@ -1200,7 +1201,7 @@ function addExistingElementToDiagram(db, mutation, context) {
     };
   }
   const geometry = normalizeGeometry(mutation.geometry);
-  insertDiagramObject(db, diagram.Diagram_ID, row.Object_ID, geometry);
+  insertDiagramObject(db, diagram.Diagram_ID, row.Object_ID, geometry, mutation.objectStyle);
   return {
     diagram: { ea_guid: text(diagram.ea_guid), name: text(diagram.Name) },
     element: elementOut(db, row, context),
@@ -1281,6 +1282,30 @@ function removeExistingRelationshipFromDiagram(db, mutation, context) {
     diagram: { ea_guid: text(diagram.ea_guid), name: text(diagram.Name) },
     deleted: relationshipOut(db, row, context),
   };
+}
+
+// EA appearance overrides belong to the occurrence, not the shared element.
+function setElementAppearance(db, mutation) {
+  const diagram = resolveDiagramRow(db, mutation);
+  assertDraftDiagram(db, diagram);
+  const row = resolveObjectRow(db, { guid: mutation.guid });
+  assertDraftElement(db, row);
+  const item = db.prepare('SELECT rowid AS rid, ObjectStyle FROM t_diagramobjects WHERE Diagram_ID=? AND Object_ID=?')
+    .get(diagram.Diagram_ID, row.Object_ID);
+  if (!item) throw new Error('element is not a member of this diagram');
+  const entries = Object.entries(mutation.appearance || {});
+  if (!entries.length) throw new Error('appearance is required');
+  let style = item.ObjectStyle || '';
+  for (const [key, value] of entries) {
+    const max = key === 'fontsz' ? 9999 : 0xffffff;
+    if (!['BCol', 'LCol', 'BFol', 'fontsz'].includes(key) ||
+        (value !== null && (!Number.isInteger(value) || value < -1 || value > max))) {
+      throw new Error('Invalid diagram appearance: ' + key);
+    }
+    style = replaceToken(style, key, value === null ? '' : value);
+  }
+  db.prepare('UPDATE t_diagramobjects SET ObjectStyle=? WHERE rowid=?').run(style, item.rid);
+  return { diagramGuid: diagram.ea_guid, guid: row.ea_guid, objectStyle: style };
 }
 
 function setElementGeometry(db, mutation, context) {
@@ -1427,6 +1452,7 @@ function dispatchMutation(db, mutation, context) {
     case 'removeExistingElementFromDiagram': return removeExistingElementFromDiagram(db, mutation, context);
     case 'addExistingRelationshipToDiagram': return addExistingRelationshipToDiagram(db, mutation, context);
     case 'removeExistingRelationshipFromDiagram': return removeExistingRelationshipFromDiagram(db, mutation, context);
+    case 'setElementAppearance': return setElementAppearance(db, mutation);
     case 'setElementGeometry': return setElementGeometry(db, mutation, context);
     case 'setRelationshipGeometry': return setRelationshipGeometry(db, mutation, context);
     case 'layoutDiagram': return layoutDiagram(db, mutation, context);

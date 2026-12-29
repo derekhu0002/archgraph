@@ -1638,3 +1638,85 @@ test('AT-modeler-t4-14: left marquee selects enclosed elements and links, middle
     assert.deepEqual(requests, []);
     assert.deepEqual(route(), before);
   }));
+
+test('AT-modeler-t4-15: diagram tabs and selection appearance persist independently', t =>
+  connectorScenario(t, async ({ page, sourceGuid, targetGuid, shape, center, route }) => {
+    // GIVEN the same element in two diagrams
+    const model = await fetchModel(page.url().replace(/\/$/, ''));
+    const first = await page.inputValue('#diagram-quick-switch');
+    const second = '{' + require('node:crypto').randomUUID().toUpperCase() + '}';
+    const packageGuid = model.packages.find(p => !p.parentGuid).ea_guid;
+    const result = await page.request.post(new URL('/api/modeler/mutations', page.url()).href, { data: { mutations: [
+      { type: 'addDiagram', packageGuid, diagram: { ea_guid: second, name: 'Second sheet' } },
+      { type: 'addExistingElementToDiagram', diagramGuid: second, guid: sourceGuid,
+        geometry: { left: 50, right: 210, top: -100, bottom: -180 } },
+    ] } });
+    assert.equal(result.status(), 200, await result.text());
+    await page.reload();
+    await waitLoaded(page);
+    const tab = id => page.locator('[role=tab][data-diagram="' + id + '"]');
+    await page.selectOption('#diagram-quick-switch', first);
+    await page.click('#btn-zoom-out');
+    const zoom = await page.innerText('#zoom-display');
+    // WHEN switching via the dropdown and the tab strip THEN preserve zoom and avoid duplicate tabs
+    await page.selectOption('#diagram-quick-switch', second);
+    await tab(first).click();
+    assert.equal(await page.innerText('#zoom-display'), zoom);
+    assert.equal(await tab(first).count(), 1);
+    assert.equal(await tab(second).count(), 1);
+    await page.reload();
+    await waitLoaded(page);
+    assert.equal(await tab(first).getAttribute('aria-selected'), 'true');
+    assert.equal(await tab(second).count(), 1);
+    await page.click('#btn-zoom-out');
+    const before = route();
+    const brush = page.locator('#appearance-brush');
+    const apply = async () => {
+      await page.click('#appearance-apply');
+      await page.waitForSelector('#btn-undo:enabled');
+    };
+    // WHEN formatting one element then a mixed selection THEN patch only requested properties
+    await page.mouse.click(...await center(shape(sourceGuid)));
+    await brush.click();
+    await page.fill('#appearance-fill', '#ffe599');
+    await apply();
+    const a = await shape(sourceGuid).boundingBox(), b = await shape(targetGuid).boundingBox();
+    await page.mouse.move(a.x-7, a.y-7);
+    await page.mouse.down();
+    await page.mouse.move(b.x+b.width+7,b.y+b.height+7,{steps:5});
+    await page.mouse.up();
+    assert.equal(await brush.count(), 1);
+    await brush.click();
+    await page.fill('#appearance-border', '#123456');
+    await page.fill('#appearance-size', '16');
+    await apply();
+    const styles = async () => (await fetchModel(page.url().replace(/\/$/, ''))).diagrams
+      .find(d => d.ea_guid === first).geometry.elements.map(p => p.objectStyle);
+    assert.ok((await styles()).every(s => /LCol=5649426;/.test(s) && /fontsz=160;/.test(s)));
+    assert.equal((await styles()).filter(s => /BCol=/.test(s)).length, 1);
+    assert.deepEqual(route(), before);
+    await page.click('#btn-undo');
+    await page.waitForSelector('#btn-redo:enabled');
+    assert.ok((await styles()).every(s => !/fontsz=/.test(s)));
+    await page.click('#btn-redo');
+    await page.waitForSelector('#btn-undo:enabled');
+    await tab(second).click();
+    const fill = () => shape(sourceGuid).evaluate(n => n.querySelector('[fill]')?.getAttribute('fill') || n.getAttribute('fill'));
+    assert.notEqual((await fill()).toLowerCase(), '#ffe599');
+    await tab(second).locator('..').locator('.close-sheet').click();
+    assert.equal(await tab(second).count(), 0);
+    await page.reload();
+    await waitLoaded(page);
+    await page.selectOption('#diagram-quick-switch', first);
+    assert.equal((await fill()).toLowerCase(), '#ffe599');
+    assert.equal(await page.locator('#diagram-quick-switch option[value="' + second + '"]').count(), 1);
+    await page.mouse.click(...await center(shape(sourceGuid)));
+    await brush.click();
+    await page.click('#appearance-reset');
+    await page.waitForSelector('#btn-undo:enabled');
+    assert.notEqual((await fill()).toLowerCase(), '#ffe599');
+    for (let n = await page.locator('.close-sheet').count(); n > 0; n--) await page.locator('.close-sheet').first().click();
+    assert.equal(await page.locator('[data-modeler-kind=element]').count(), 0);
+    await page.selectOption('#diagram-quick-switch', first);
+    assert.ok(await shape(sourceGuid).isVisible());
+  }));

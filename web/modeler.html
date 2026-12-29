@@ -181,7 +181,7 @@
     button, input, select, textarea, .menu-dropdown, #context-menu, #dialog, .pill, .save-status { border-radius:1px; padding:2px 5px; }
     #topbar { background:#577ea5; color:white; padding:3px 8px; min-height:34px; gap:8px; }
     #brand { font-size:13px; font-weight:400; }
-    #brand:before, #sheet-title:before, #views li.indent:before { content:""; display:inline-block; width:15px; height:14px; vertical-align:middle; margin-right:5px; background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='15' height='14'%3E%3Cpath stroke='%2353626b' fill='%23fff5bc' d='M1 1h6v5H1zM4 6v5h5'/%3E%3Cpath stroke='%23466282' fill='%23cae3ff' d='M8 8h6v5H8zM10 1h4v4h-4z'/%3E%3C/svg%3E"); }
+    #brand:before, .sheet-tab:before, #views li.indent:before { content:""; display:inline-block; width:15px; height:14px; vertical-align:middle; margin-right:5px; background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='15' height='14'%3E%3Cpath stroke='%2353626b' fill='%23fff5bc' d='M1 1h6v5H1zM4 6v5h5'/%3E%3Cpath stroke='%23466282' fill='%23cae3ff' d='M8 8h6v5H8zM10 1h4v4h-4z'/%3E%3C/svg%3E"); }
     #brand small, .topbar-actions, #status-shortcuts { display:none; }
     .menu-trigger { color:white; padding:4px 12px; }
     .menu.open .menu-trigger, .menu-trigger:hover:not(:disabled) { color:#163750; background:#f2f5f8; }
@@ -226,8 +226,25 @@
     @media(max-width:650px) {
       #toolbox { position:absolute; inset:0 auto 0 27px; z-index:30; box-shadow:3px 0 6px #0002; }
     }
-    #sheet-strip { border-bottom:1px solid #aaa; padding-top:2px; }
-    #sheet-title { display:inline-block; background:white; border:1px solid #aaa; border-bottom:none; max-width:100%; padding:0 14px 0 5px; line-height:28px; height:29px; font-size:18px; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+    #sheet-strip { display:flex; gap:2px; min-width:0; overflow-x:auto; scrollbar-width:none; align-items:end; box-shadow:inset 0 -1px #aab5bf; }
+    .sheet { display:flex; align-items:center; border:1px solid #bbc4cb; border-radius:3px 3px 0 0; background:#e2e6eb; height:28px; flex:none; }
+    .sheet:hover { background:#eef6ff; }
+    .sheet.active { background:white; border-bottom-color:white; box-shadow:inset 0 2px #397abe; height:30px; }
+    .sheet button { background:transparent; border:none; border-radius:0; height:23px; color:#253442; padding:0 5px; }
+    .sheet .sheet-tab { max-width:min(230px,42vw); text-overflow:ellipsis; white-space:nowrap; overflow:hidden; font-size:13px; }
+    .sheet.active .sheet-tab { font-weight:600; }
+    .sheet .close-sheet { font-size:16px; margin-right:2px; }
+    .sheet .close-sheet:hover { background:#d2e6fa; color:#153a69; }
+    #appearance-brush { position:absolute; z-index:10; width:24px; height:24px; background:#fff; border:1px solid #91a8be; padding:2px; box-shadow:0 1px 3px #0002; }
+    #appearance-brush:hover { background:#dcefff; }
+    #appearance-dialog { position:fixed; inset:auto; margin:0; width:min(260px,94vw); max-height:92vh; padding:10px; color:#243341; font-size:13px; background:#f5f6f8; border:1px solid #869eb4; box-shadow:0 4px 16px #12283d38; }
+    #appearance-dialog::backdrop { background:transparent; }
+    #appearance-dialog header { font-weight:600; padding-bottom:7px; border-bottom:1px solid #c4ced7; }
+    #appearance-dialog label { display:flex; justify-content:space-between; align-items:center; color:inherit; margin:7px 0; }
+    #appearance-dialog .mixed:after { content:"多个值"; font-size:11px; color:#526c83; }
+    #appearance-dialog input { width:88px; height:25px; padding:1px 3px; background:white; }
+    #appearance-dialog footer { display:flex; gap:4px; padding-top:7px; border-top:1px solid #c4ced7; }
+    #appearance-apply { margin-left:auto; background:#dbeeff; border-color:#5084b7; }
     #graph-container { background-color:white; }
     .node-caption { position:relative; overflow:hidden; text-align:center; padding:0 5px; line-height:1.2; }
     .node-caption small { display:block; font-weight:400; font-size:10px; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
@@ -581,7 +598,7 @@
         <div id="toolbox-list"></div>
         <div id="toolbox-note">拖动元素到画布</div>
       </aside>
-      <div id="sheet-strip"><span id="sheet-title"></span></div>
+      <div id="sheet-strip" role="tablist" aria-label="已打开的图"></div>
     <section id="canvas-wrap" aria-label="画布">
       <div id="graph-container" tabindex="-1"></div>
       <div id="connector-handles"></div>
@@ -595,6 +612,11 @@
         <line x1="0" y1="0" x2="0" y2="0" marker-end="url(#connect-arrow)"></line>
         <circle cx="0" cy="0" r="4"></circle>
       </svg>
+      <button id="appearance-brush" hidden title="设置元素外观" aria-label="设置元素外观" aria-haspopup="dialog">
+        <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><g transform="rotate(40 10 10)" stroke="#34516e" stroke-linejoin="round">
+          <path fill="#ffc46c" d="M5 2h10v6H5z"/><path fill="#fff" d="M5 8h10v3H5z"/>
+          <path fill="#438ad1" d="M5 11h10l-3.4 2v4a1.6 1.6 0 0 1-3.2 0v-4z"/></g></svg>
+      </button>
       <button id="quick-link" hidden title="快速连接：拖到目标元素后选择关系" aria-label="快速连接">
         <svg viewBox="0 0 20 24" aria-hidden="true"><path d="M10 1 18 10H13V22H7V10H2Z"/></svg>
       </button>
@@ -711,6 +733,16 @@
 
   <div id="toast-container" aria-live="polite"></div>
 
+  <dialog id="appearance-dialog" aria-labelledby="appearance-title">
+    <form id="appearance-form">
+      <header id="appearance-title">元素外观</header>
+      <label>边框颜色<input type="color" id="appearance-border" data-key="LCol"></label>
+      <label>填充颜色<input type="color" id="appearance-fill" data-key="BCol"></label>
+      <label>文字颜色<input type="color" id="appearance-text" data-key="BFol"></label>
+      <label>字号 (pt)<input type="number" min="6" max="96" step="0.5" id="appearance-size" data-key="fontsz"></label>
+      <footer><button type="button" id="appearance-reset">恢复默认</button><button type="submit" id="appearance-apply">应用</button><button type="button" id="appearance-cancel">取消</button></footer>
+    </form>
+  </dialog>
   <dialog id="route-dialog" aria-labelledby="route-title">
     <form id="route-form">
       <h2 id="route-title">全图自动布线 · Auto Route</h2>
