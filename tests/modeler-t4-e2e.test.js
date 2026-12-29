@@ -987,7 +987,7 @@ test('AT-modeler-t4-06：共享 Notes 跟随选择，编辑已有属性并保留
   }
 });
 
-test('AT-modeler-t4-07：拖动连线端点不脱离，移动元素自动布线，直连与自定义拐点可撤销并重开', async t => {
+async function connectorScenario(t, run) {
   const probe = probeBrowser();
   if (!probe.ok) return t.skip(probe.reason);
   const { dir, file, service, base } = await startFixture('modeler-connector-');
@@ -1057,10 +1057,21 @@ test('AT-modeler-t4-07：拖动连线端点不脱离，移动元素自动布线�
       return style.inputValue();
     };
     const route = () => queryDb(file, db => db.prepare(
-      'SELECT l.Path, l.Style, s.ea_guid AS source, t.ea_guid AS target FROM t_diagramlinks l '
+      'SELECT l.Path, l.Style, l.Geometry, s.ea_guid AS source, t.ea_guid AS target FROM t_diagramlinks l '
       + 'JOIN t_connector c ON c.Connector_ID=l.ConnectorID JOIN t_object s ON s.Object_ID=c.Start_Object_ID '
       + 'JOIN t_object t ON t.Object_ID=c.End_Object_ID WHERE c.ea_guid=?',
     ).get(relationshipGuid));
+    await run({ page, line, shape, style, bends, point, center, attached, drag, save, selectLine, route, sourceGuid, targetGuid });
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await service.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('AT-modeler-t4-07：拖动连线端点不脱离，移动元素自动布线，直连与自定义拐点可撤销并重开', t =>
+  connectorScenario(t, async ({ page, line, shape, style, bends, point, center, attached, drag, save, selectLine, route, sourceGuid, targetGuid }) => {
     // WHEN dragging the line as a whole THEN both path terminals stay on the two element outlines.
     await attached('initial');
     const initialCenter = await center(shape(sourceGuid));
@@ -1179,13 +1190,64 @@ test('AT-modeler-t4-07：拖动连线端点不脱离，移动元素自动布线�
     await page.click('#btn-undo');
     await page.waitForSelector('#btn-redo:enabled');
     assert.equal(await style.inputValue(), 'orthogonal-rounded');
-    assert.deepEqual(errors, []);
-  } finally {
-    await browser.close();
-    await service.stop();
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
+  }));
+
+test('AT-modeler-t4-11: Custom strokes and independent endpoint handles', t =>
+  connectorScenario(t, async ({ page, style, bends, point, center, attached, drag, save, selectLine, route }) => {
+    // GIVEN a Custom stroke with two bends
+    await selectLine();
+    await save(() => style.selectOption('custom'));
+    for (const ratio of [.27, .73]) {
+      const pos = await point(ratio);
+      await page.keyboard.down('Control');
+      try { await save(() => page.mouse.click(...pos)); } finally { await page.keyboard.up('Control'); }
+    }
+    assert.equal(await bends.count(), 2);
+    const handles = () => Promise.all([center(bends.first()), center(bends.last())]);
+    const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    // WHEN pulling any one of the three segments THEN both bends follow
+    for (const ratio of [.13, .48, .87]) {
+      const before = await handles();
+      const grip = await point(ratio);
+      await save(() => drag(grip, 7, -9, () => attached('stroke preview')));
+      await attached('stroke saved');
+      const after = await handles();
+      before.forEach(([x,y],i) => assert.ok(distance(after[i], [x+7,y-9]) < 3));
+    }
+    const endpoint = end => page.locator('.connector-endpoint[data-end="' + end + '"]');
+    // WHEN repositioning either endpoint THEN the opposite dock and both bends stay fixed
+    for (const [end, r] of [['source',0],['target',1]]) {
+      const before = route(), fixed = await point(1-r), moving = await point(r);
+      const grip = await center(endpoint(end));
+      await save(() => drag(grip, r ? 30 : -30, r ? 35 : -35, () => attached('endpoint preview')));
+      await attached('endpoint saved');
+      assert.ok(distance(fixed, await point(1-r)) < 3);
+      assert.ok(distance(moving, await point(r)) > 8);
+      assert.notEqual(route().Geometry, before.Geometry);
+      assert.equal(route().Path, before.Path);
+      const after = route();
+      await page.click('#btn-undo');
+      await page.waitForSelector('#btn-redo:enabled');
+      assert.deepEqual(route(), before);
+      await save(() => page.click('#btn-redo'));
+      assert.deepEqual(route(), after);
+    }
+    const saved = route();
+    const [x, y] = await center(endpoint('target'));
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 35, y - 45, { steps: 6 });
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    assert.deepEqual(route(), saved);
+    assert.ok(distance([x,y], await center(endpoint('target'))) < 3, 'Escape reverts the preview');
+    await page.reload();
+    await waitLoaded(page);
+    assert.equal(await selectLine(), 'custom');
+    assert.deepEqual(route(), saved);
+    await attached('reloaded');
+    assert.equal(await page.locator('.connector-endpoint').count(), 2);
+  }));
 
 test('AT-modeler-t4-08: parallel links stay individually selectable when changing style by context menu', async t => {
   const probe = probeBrowser();
