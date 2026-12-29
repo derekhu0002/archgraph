@@ -38,6 +38,14 @@ test('modeler-service: HTTP API serves the .qea-backed modeler and persists EA g
     const vendor = await fetch(`${base}/vendor/maxgraph/maxgraph.js`);
     assert.equal(vendor.status, 200);
 
+    // GIVEN typed endpoints WHEN querying connector choices THEN only allowed types are offered.
+    const choices = await jsonFetch(base + '/api/modeler/relationship-options?source=Business%20Actor&target=Business%20Object');
+    assert.equal(choices.status, 200);
+    assert.ok(choices.payload.types.includes('Association'));
+    assert.deepEqual(choices.payload.types, context.relationshipTypes.filter(type =>
+      !context.ontology.validateRelationshipEndpointTypes({ id: 'modeler', type }, { type: 'Business Actor' }, { type: 'Business Object' }).length));
+    assert.equal((await jsonFetch(base + '/api/modeler/relationship-options?source=Unknown')).status, 400);
+
     const info = await jsonFetch(`${base}/api/modeler/info`);
     assert.equal(info.status, 200);
     assert.equal(info.payload.qeaPath, file);

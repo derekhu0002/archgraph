@@ -249,6 +249,18 @@
     #status-file, #status-schema, #status-selection { overflow:hidden; text-overflow:ellipsis; }
     @media(max-width:1200px) { #status-draft { display:none; } }
     @media(max-width:760px) { #brand { display:none; } #toolbar { flex-wrap:nowrap; overflow:auto; } #toolbar > * { flex:none; } }
+    #quick-link { position:absolute; width:22px; height:26px; padding:0; z-index:9; cursor:crosshair; touch-action:none; border:1px solid transparent; background:#ffffffcf; }
+    #quick-link:hover { border-color:#80a6c6; background:#e4f1fe; }
+    #quick-link svg { fill:white; stroke:#333; stroke-width:1.4; }
+    #quick-link:hover svg { fill:#bcdafa; stroke:#16436b; }
+    #relationship-menu { position:fixed; z-index:135; min-width:210px; max-width:min(330px,96vw); max-height:80vh; overflow:auto; padding:2px; border:1px solid #969696; background:linear-gradient(to right,#eeeeee 29px,#d2d2d2 29px 30px,#fff 30px); box-shadow:2px 3px 7px #0003; }
+    #relationship-menu .relation-heading { padding:5px 9px; font-weight:600; background:#e5e5e5; text-overflow:ellipsis; white-space:nowrap; overflow:hidden; }
+    #relationship-menu button { display:flex; width:100%; align-items:center; gap:12px; padding:3px 7px 3px 3px; text-align:left; border:1px solid transparent; background:transparent; }
+    #relationship-menu button:hover, #relationship-menu button:focus-visible, #toolbox-list button[aria-pressed=true] { background:#dcecfb; border-color:#9dbddd; }
+    #relationship-menu small { margin-left:auto; color:#596475; }
+    #relationship-menu svg { width:19px; height:17px; }
+    #toolbox-list button[data-relation] { cursor:crosshair; }
+    #toolbox-list .relations summary { color:#173954; }
   </style>
 </head>
 <body>
@@ -407,6 +419,10 @@
         <line x1="0" y1="0" x2="0" y2="0" marker-end="url(#connect-arrow)"></line>
         <circle cx="0" cy="0" r="4"></circle>
       </svg>
+      <button id="quick-link" hidden title="快速连接：拖到目标元素后选择关系" aria-label="快速连接">
+        <svg viewBox="0 0 20 24" aria-hidden="true"><path d="M10 1 18 10H13V22H7V10H2Z"/></svg>
+      </button>
+      <div id="relationship-menu" hidden role="menu" aria-label="选择关系"></div>
       <div id="connect-target-ring"></div>
       <div id="marquee-overlay"></div>
       <div class="meta" id="canvas-hint">从左侧选择一个视图开始建模；坐标直接写入 .qea 的 EA 几何表。</div>

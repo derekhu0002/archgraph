@@ -607,3 +607,75 @@ test('AT-modeler-t4-03：工具箱搜索、缩放后拖放定位、撤销重做�
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('AT-modeler-t4-04：快速连接候选菜单、取消、工具箱关系与撤销', async t => {
+  const probe = probeBrowser();
+  if (!probe.ok) return t.skip(probe.reason);
+  const { dir, file, service, base } = await startFixture('modeler-quick-link-');
+  const browser = await probe.pw.chromium.launch({ headless: true, executablePath: probe.executablePath });
+  try {
+    // GIVEN two elements in an isolated working diagram.
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    page.setDefaultTimeout(9000);
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(base + '/?toolbox=1');
+    await waitLoaded(page);
+    await createViewViaUi(page, 'Quick Link');
+    const canvas = page.locator('#graph-container');
+    const tool = page.locator('#toolbox-list [data-type="Application Component"]');
+    for (const [i, x] of [150, 440].entries()) {
+      await tool.dragTo(canvas, { targetPosition: { x, y: 200 } });
+      await waitFeedback(page, '创建元素 应用组件' + (i + 1), 'ok');
+    }
+    const nodes = canvas.locator('[data-modeler-kind="element"]');
+    const count = () => queryDb(file, db => db.prepare('SELECT COUNT(*) AS n FROM t_connector').get().n);
+    const original = count();
+    assert.equal(await page.inputValue('#connect-type'), '');
+    const center = async locator => {
+      const rect = await locator.boundingBox();
+      return [rect.x + rect.width / 2, rect.y + rect.height / 2];
+    };
+    const connect = async start => {
+      await page.mouse.move(...await center(start));
+      await page.mouse.down();
+      await page.mouse.move(...await center(nodes.nth(1)), { steps: 10 });
+      await page.mouse.up();
+    };
+    const quick = async () => {
+      await page.mouse.click(...await center(nodes.first()));
+      await page.locator('#quick-link').waitFor();
+      await connect(page.locator('#quick-link'));
+      await page.locator('#relationship-menu [data-relation="Association"]').waitFor();
+    };
+    // WHEN releasing the arrow THEN selection is deferred, and Escape writes nothing.
+    await quick();
+    assert.ok(await page.locator('#relationship-menu [data-relation="Assignment"]').count() === 0);
+    assert.equal(count(), original);
+    await page.keyboard.press('Escape');
+    assert.ok(await page.isHidden('#relationship-menu'));
+    assert.equal(count(), original);
+    await quick();
+    await page.click('#relationship-menu [data-relation="Association"]');
+    await waitFeedback(page, '创建关系 Association', 'ok');
+    assert.equal(count(), original + 1);
+    const model = await fetchModel(base);
+    const relation = model.relationships.find(r => r.name === 'Association' && r.source_id === model.elements.find(e => e.name === '应用组件1').ea_guid);
+    assert.equal(relation.target_id, model.elements.find(e => e.name === '应用组件2').ea_guid);
+    await page.click('#btn-undo');
+    await waitFeedback(page, '已撤销', 'ok');
+    assert.equal(count(), original);
+    // WHEN a relationship is explicitly armed THEN the drag creates it directly.
+    await page.fill('#toolbox-search', '关联');
+    await page.click('#toolbox-list [data-relation="Association"]');
+    await connect(nodes.first());
+    await waitFeedback(page, '完成：创建关系 Association', 'ok');
+    assert.equal(count(), original + 1);
+    assert.ok(await page.isHidden('#relationship-menu'));
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await service.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

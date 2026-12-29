@@ -206,6 +206,7 @@ function drawOverview() {
 }
 
 function updateCanvasChrome() {
+  updateQuickLink();
   drawOverview();
   const graph = state.graph;
   const container = el('graph-container');
@@ -220,7 +221,8 @@ function updateCanvasChrome() {
 
 function updateStatusBar() {
   const diagram = state.currentDiagram;
-  const modeText = state.connectMode ? '连线模式' : '';
+  const preset = el('connect-type').value;
+  const modeText = state.connectMode ? '连线模式 · ' + (relationLabels.get(preset) || preset || '快速连接') : '';
   if (el('status-mode')) el('status-mode').textContent = modeText;
   if (el('status-counts')) {
     el('status-counts').textContent = state.model
@@ -245,7 +247,7 @@ function updateStatusBar() {
   }
   if (el('canvas-hint') && diagram) {
     if (state.connectMode) {
-      el('canvas-hint').textContent = '拖拽连线模式：从一个元素拖到另一个元素创建关系（使用工具栏所选关系类型，Esc 退出）';
+      el('canvas-hint').textContent = modeText + ' · 从起点拖至终点 · Esc 退出';
     } else {
       el('canvas-hint').textContent = `${diagram.name || diagram.view_name} · ${diagram.geometry.elements.length} 元素 / ${diagram.geometry.links.length} 关系 · ${diagram.provenance}${state.gridVisible ? ' · 网格' : ''}${state.snapToGrid ? ' · 吸附' : ''}`;
     }
@@ -731,6 +733,56 @@ function toolboxIcon(type) {
   return svg;
 }
 
+const relationLabels = new Map(Object.entries({
+  Association: '关联', Composition: '组合', Aggregation: '聚合', Assignment: '分配',
+  Realization: '实现', Serving: '服务', Access: '访问', Influence: '影响',
+  Triggering: '触发', Flow: '流', Specialization: '特化', Transition: '转换',
+}));
+
+function relationshipButton(type, menu = false) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.dataset.relation = type;
+  const label = document.createElement('span');
+  label.textContent = relationLabels.get(type) || type;
+  button.title = label.textContent + ' · ' + type;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 20 18');
+  svg.setAttribute('aria-hidden', 'true');
+  const line = document.createElementNS(svg.namespaceURI, 'path');
+  line.setAttribute('d', 'M2 16L17 2');
+  line.setAttribute('stroke', '#334d70');
+  line.setAttribute('stroke-width', '1.4');
+  if (['Realization', 'Access', 'Influence', 'Flow'].includes(type)) line.setAttribute('stroke-dasharray', '3 2');
+  const head = document.createElementNS(svg.namespaceURI, 'path');
+  let shape = 'M10 2H17V9';
+  if (['Aggregation', 'Composition'].includes(type)) shape = 'M2 16L4 10L10 8L8 14Z';
+  if (['Realization', 'Specialization'].includes(type)) shape = 'M17 2L8 5L14 11Z';
+  if (type === 'Association') shape = '';
+  head.setAttribute('d', shape);
+  head.setAttribute('stroke', '#334d70');
+  head.setAttribute('fill', type === 'Composition' ? '#334d70' : 'white');
+  svg.append(line, head);
+  button.append(svg, label);
+  if (menu) {
+    button.setAttribute('role', 'menuitem');
+    if (label.textContent !== type) {
+      const secondary = document.createElement('small');
+      secondary.textContent = type;
+      button.append(secondary);
+    }
+  }
+  return button;
+}
+
+function syncRelationTools() {
+  const type = el('connect-type').value;
+  for (const button of el('toolbox-list').querySelectorAll('[data-relation]')) {
+    button.setAttribute('aria-pressed', String(state.connectMode && type === button.dataset.relation));
+  }
+  updateQuickLink();
+}
+
 function renderToolbox() {
   const list = el('toolbox-list');
   const query = el('toolbox-search').value.trim().toLowerCase();
@@ -746,6 +798,25 @@ function renderToolbox() {
     ['状态机', /State$|^(Choice|Entry Point|Exit Point)$/],
   ];
   list.replaceChildren();
+  const relations = state.schema.relationshipTypes.filter(type =>
+    (type + ' ' + (relationLabels.get(type) || '')).toLowerCase().includes(query));
+  if (relations.length) {
+    const group = document.createElement('details');
+    group.className = 'relations';
+    group.open = Boolean(query) || list.dataset.relationsOpen === 'true';
+    const heading = document.createElement('summary');
+    heading.textContent = '关系 (' + relations.length + ')';
+    group.append(heading);
+    group.ontoggle = () => {
+      if (!query && group.isConnected) list.dataset.relationsOpen = String(group.open);
+    };
+    for (const type of relations) {
+      const button = relationshipButton(type);
+      button.disabled = !editable;
+      group.append(button);
+    }
+    list.append(group);
+  }
   for (const type of types.sort()) {
     const category = categories.find(([, pattern]) => pattern.test(type))?.[0] || '其他元素';
     if (!groups.has(category)) {
@@ -770,9 +841,10 @@ function renderToolbox() {
   for (const name of [...categories.map(([name]) => name), '其他元素']) {
     if (groups.has(name)) list.append(groups.get(name));
   }
+  syncRelationTools();
   list.scrollTop = oldScroll;
   el('toolbox-note').textContent = !state.currentDiagram ? '请先打开视图' : !editable ? '当前视图只读'
-    : types.length ? '拖动元素到画布' : '未找到匹配的元素';
+    : types.length || relations.length ? '拖放元素 · 选关系后拖线' : '未找到匹配的元素';
 }
 
 function setToolboxOpen(open) {
@@ -853,6 +925,16 @@ function bindToolbox() {
     }
   };
   list.onclick = event => {
+    const relation = event.target.closest('button[data-relation]');
+    if (relation && !relation.disabled) {
+      const select = el('connect-type');
+      const active = state.connectMode && select.value === relation.dataset.relation;
+      select.value = relation.dataset.relation;
+      if (!state.connectMode || active) toggleConnectMode();
+      syncRelationTools();
+      updateStatusBar();
+      return;
+    }
     const button = event.target.closest('button[data-type]');
     if (!button || button.disabled) return;
     el('new-el-type').value = button.dataset.type;
@@ -864,7 +946,11 @@ function renderSelectors() {
   renderToolbox();
   populateSelect(el('new-el-type'), state.schema.elementTypes);
   populateSelect(el('new-rel-type'), state.schema.relationshipTypes);
-  populateSelect(el('connect-type'), state.schema.relationshipTypes);
+  const connector = el('connect-type');
+  const previous = connector.value;
+  populateSelect(connector, state.schema.relationshipTypes, '松开后选择…');
+  if (state.schema.relationshipTypes.includes(previous)) connector.value = previous;
+  syncRelationTools();
   const elements = currentDiagramElements().map((element) => ({ value: element.ea_guid, label: `${element.name} (${element.type})` }));
   const prevSource = el('new-rel-source').value;
   const prevTarget = el('new-rel-target').value;
@@ -1122,6 +1208,7 @@ function applySelectionMarkers() {
       if (node) node.setAttribute('data-modeler-selected', 'true');
     } catch { /* marker is cosmetic */ }
   }
+  updateQuickLink();
 }
 
 function selectObject(kind, eaGuid, options = {}) {
@@ -1248,20 +1335,27 @@ function vertexStyle(element) {
 
 function edgeStyle(rel) {
   const canonical = Boolean(rel && rel.provenance === 'canonical-projection');
+  const type = rel?.type;
+  const diamond = type === 'Aggregation' || type === 'Composition';
+  const triangle = type === 'Realization' || type === 'Specialization';
+  const dashed = ['Access', 'Realization', 'Influence', 'Flow'].includes(type);
   return {
     edgeStyle: 'orthogonalEdgeStyle',
     rounded: 0,
-    endArrow: 'open',
+    startArrow: diamond ? 'diamond' : 'none',
+    startFill: type === 'Composition' ? 1 : 0,
+    endArrow: diamond ? 'none' : triangle ? 'block' : 'open',
     endFill: 0,
     strokeColor: canonical ? '#695886' : '#343434',
     fontColor: '#242424',
     labelBackgroundColor: '#ffffff',
     fontSize: 10,
-    dashed: canonical ? 1 : 0,
+    dashed: canonical || dashed ? 1 : 0,
   };
 }
 
 function renderCanvas() {
+  cancelConnector();
   destroyGraph();
   const container = el('graph-container');
   container.innerHTML = '';
@@ -1283,7 +1377,7 @@ function renderCanvas() {
   graph.getLabel = cell => cell?.value instanceof HTMLElement ? cell.value : defaultLabel(cell);
   graph.setPanning(true);
   const panningHandler = getPanningHandler();
-  if (panningHandler) panningHandler.useLeftButtonForPanning = true;
+  if (panningHandler) panningHandler.useLeftButtonForPanning = !state.connectMode;
   applyGraphInteractionOptions();
   try {
     lib.InternalEvent.addMouseWheelListener((evt, up) => {
@@ -1766,9 +1860,11 @@ async function createRelationship(sourceGuid, targetGuid, type, name) {
     targetGuid,
   };
   const mutation = { type: 'addRelationship', diagramGuid: diagramLocator(state.currentDiagram), relationship };
+  const view = state.graph?.getView();
   state.pendingSelection = { kind: 'relationship', eaGuid: guid };
   const result = await runCommand({
     label: `创建关系 ${relationship.name}`,
+    viewport: view && { scale: view.scale, x: view.translate.x, y: view.translate.y, diagram: mutation.diagramGuid },
     fieldId: 'new-rel-name',
     forward: [mutation],
     inverse: [{ type: 'removeRelationship', guid }],
@@ -2029,9 +2125,80 @@ function updateConnectOverlay(clientX, clientY) {
   updateConnectTargetHighlight(targetGuid && targetGuid !== state.dragConnect.sourceGuid ? targetGuid : null);
 }
 
+function updateQuickLink() {
+  const arrow = el('quick-link');
+  arrow.hidden = true;
+  if (!state.graph || state.connectMode || state.dragConnect || state.multiSelection.length > 1 ||
+      state.selection?.kind !== 'element' || state.currentDiagram?.provenance === 'canonical-projection' ||
+      findElement(state.selection.eaGuid)?.provenance === 'canonical-projection') return;
+  const cell = state.graph.getDataModel().getCell(vertexCellId(state.selection.eaGuid));
+  const node = cell && state.graph.getView().getState(cell)?.shape?.node;
+  if (!node) return;
+  const rect = node.getBoundingClientRect();
+  const wrap = el('canvas-wrap').getBoundingClientRect();
+  if (rect.right < wrap.left || rect.left > wrap.right || rect.bottom < wrap.top || rect.top > wrap.bottom) return;
+  const left = rect.right + 28 < wrap.right ? rect.right + 5 : rect.left - 27;
+  arrow.style.left = Math.max(0, left - wrap.left) + 'px';
+  arrow.style.top = Math.max(0, Math.min(rect.top - wrap.top - 4, wrap.height - 28)) + 'px';
+  arrow.hidden = false;
+}
+
+function cancelConnector() {
+  state.dragConnect = null;
+  const menu = el('relationship-menu');
+  menu.hidden = true;
+  menu.replaceChildren();
+  setConnectSourceMarker(null);
+  updateConnectOverlay(0, 0);
+  updateQuickLink();
+  updateStatusBar();
+}
+
+async function chooseRelationship(sourceGuid, targetGuid, x, y, preset) {
+  const source = findElement(sourceGuid);
+  const target = findElement(targetGuid);
+  const menu = el('relationship-menu');
+  const heading = document.createElement('div');
+  heading.className = 'relation-heading';
+  heading.textContent = source.name + ' → ' + target.name;
+  heading.title = heading.textContent;
+  menu.replaceChildren(heading);
+  menu.hidden = false;
+  const position = () => {
+    menu.style.left = Math.max(3, Math.min(x + 4, window.innerWidth - menu.offsetWidth - 5)) + 'px';
+    menu.style.top = Math.max(3, Math.min(y + 3, window.innerHeight - menu.offsetHeight - 5)) + 'px';
+  };
+  position();
+  try {
+    const params = new URLSearchParams({ source: source.type, target: target.type });
+    const { types } = await api('/api/modeler/relationship-options?' + params);
+    // Ignore replies after dismissal, diagram changes or a newer drag.
+    if (!heading.isConnected) return;
+    const accept = type => {
+      if (!heading.isConnected) return;
+      cancelConnector();
+      createRelationship(sourceGuid, targetGuid, type, type);
+    };
+    if (preset && types.includes(preset)) return accept(preset);
+    if (!types.length) heading.textContent = '这两个元素之间没有可用关系';
+    else if (preset) heading.textContent = (relationLabels.get(preset) || preset) + ' 不适用，请选择其他关系';
+    for (const type of types) {
+      const button = relationshipButton(type, true);
+      button.onclick = () => accept(type);
+      menu.append(button);
+    }
+    position();
+    menu.querySelector('button')?.focus({ preventScroll: true });
+  } catch (error) {
+    if (heading.isConnected) heading.textContent = '读取关系失败：' + error.message;
+  }
+}
+
 function onConnectPointerDown(event) {
-  if (!state.connectMode || event.button !== 0 || !state.graph) return;
-  const guid = vertexGuidAtPoint(event.clientX, event.clientY);
+  const quick = event.currentTarget === el('quick-link');
+  if ((!quick && !state.connectMode) || event.button !== 0 || !state.graph || state.busy ||
+      state.currentDiagram?.provenance === 'canonical-projection') return;
+  const guid = quick ? state.selection?.eaGuid : vertexGuidAtPoint(event.clientX, event.clientY);
   if (!guid) return;
   const element = findElement(guid);
   if (element && element.provenance === 'canonical-projection') {
@@ -2040,7 +2207,9 @@ function onConnectPointerDown(event) {
   }
   event.preventDefault();
   event.stopPropagation();
-  state.dragConnect = { sourceGuid: guid, startX: event.clientX, startY: event.clientY };
+  state.dragConnect = { sourceGuid: guid, startX: event.clientX, startY: event.clientY,
+    preset: quick ? '' : el('connect-type').value };
+  updateQuickLink();
   setConnectSourceMarker(guid);
   updateConnectOverlay(event.clientX, event.clientY);
   if (el('status-mode')) el('status-mode').textContent = `连线中: ${elementLabel(guid)} → …`;
@@ -2060,28 +2229,15 @@ function onConnectPointerMove(event) {
 function onConnectPointerUp(event) {
   if (!state.dragConnect) return;
   const drag = state.dragConnect;
-  state.dragConnect = null;
-  setConnectSourceMarker(null);
-  updateConnectOverlay(event.clientX, event.clientY);
   const targetGuid = vertexGuidAtPoint(event.clientX, event.clientY);
-  if (!targetGuid) {
-    feedback('请拖拽到另一个元素上完成连线', 'error');
-    return;
-  }
-  if (targetGuid === drag.sourceGuid) {
-    feedback('关系的起点和终点不能相同', 'error');
-    return;
-  }
-  const type = el('connect-type').value || (state.schema.relationshipTypes || [])[0];
-  if (!type) {
-    feedback('工作区 schema 未声明关系类型', 'error');
-    return;
-  }
-  createRelationship(drag.sourceGuid, targetGuid, type, type);
+  cancelConnector();
+  if (!targetGuid || targetGuid === drag.sourceGuid) return;
+  chooseRelationship(drag.sourceGuid, targetGuid, event.clientX, event.clientY, drag.preset);
 }
 
 function toggleConnectMode() {
   state.connectMode = !state.connectMode;
+  syncRelationTools();
   el('btn-connect-mode').classList.toggle('active', state.connectMode);
   el('canvas-wrap').classList.toggle('connect-mode', state.connectMode);
   if (state.graph && typeof state.graph.setCellsMovable === 'function') state.graph.setCellsMovable(!state.connectMode);
@@ -2557,6 +2713,26 @@ function bindSplitter(splitterId, side) {
 
 function bindEvents() {
   bindToolbox();
+  el('quick-link').addEventListener('pointerdown', onConnectPointerDown);
+  el('connect-type').addEventListener('change', () => {
+    syncRelationTools();
+    updateStatusBar();
+  });
+  const relationshipMenu = el('relationship-menu');
+  document.addEventListener('pointerdown', event => {
+    if (!relationshipMenu.hidden && !relationshipMenu.contains(event.target)) cancelConnector();
+  }, true);
+  window.addEventListener('pointercancel', cancelConnector);
+  window.addEventListener('blur', () => {
+    if (state.dragConnect || !relationshipMenu.hidden) cancelConnector();
+  });
+  relationshipMenu.addEventListener('keydown', event => {
+    if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+    event.preventDefault();
+    const items = Array.from(relationshipMenu.querySelectorAll('button'));
+    const step = event.key === 'ArrowDown' ? 1 : -1;
+    items[(items.indexOf(document.activeElement) + step + items.length) % items.length]?.focus();
+  });
   el('browser-tab').onclick = toggleLeftPanel;
   el('hide-inspector').onclick = toggleRightPanel;
   el('map-in').onclick = zoomInCanvas;
@@ -2836,7 +3012,9 @@ function bindEvents() {
   window.addEventListener('keydown', (event) => {
     const tag = (event.target && event.target.tagName) || '';
     const editing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag);
+    if (!relationshipMenu.hidden && event.key !== 'Escape') return;
     if (event.key === 'Escape') {
+      if (state.dragConnect || !relationshipMenu.hidden) { event.preventDefault(); cancelConnector(); return; }
       if (!el('dialog-backdrop').hidden) { event.preventDefault(); closeDialog(); return; }
       if (!el('context-menu').hidden) { event.preventDefault(); hideContextMenu(); return; }
       if (!el('search-results').hidden) { closeSearchResults(); return; }

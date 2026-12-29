@@ -194,6 +194,21 @@ function createModelerService(options = {}) {
       if (req.method === 'GET' && pathname === '/api/modeler/info') {
         return sendJson(res, 200, info());
       }
+      if (req.method === 'GET' && pathname === '/api/modeler/relationship-options') {
+        const source = url.searchParams.get('source');
+        const target = url.searchParams.get('target');
+        if (![source, target].every(type => context.elementTypes.includes(type))) {
+          return sendJson(res, 400, { error: '端点类型未在当前工作区声明' });
+        }
+        const types = context.relationshipTypes.filter(type => {
+          if (context.typeMapping?.enabled && !context.typeMapping.relationships?.[type]) return false;
+          const errors = context.ontology.validateRelationshipEndpointTypes?.(
+            { id: 'modeler', type }, { type: source }, { type: target },
+          );
+          return !errors?.length;
+        });
+        return sendJson(res, 200, { types });
+      }
       if (req.method === 'GET' && pathname === '/api/modeler/schema') {
         return sendJson(res, 200, {
           language: context.language,
