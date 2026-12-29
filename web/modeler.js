@@ -2133,6 +2133,8 @@ function vertexStyle(element, placed) {
     fontFamily: 'Segoe UI, Microsoft YaHei UI, sans-serif',
     fontStyle: 1,
     overflow: 'hidden',
+    verticalAlign: 'top',
+    spacingTop: 3,
     whiteSpace: 'wrap',
     fillColor: colorHex(appearance.BCol, canonical ? '#faf9ff' : '#ffffff'),
     strokeColor: colorHex(appearance.LCol, canonical ? '#695886' : '#222222'),
@@ -3579,6 +3581,7 @@ function updateResizeOutline() {
 
 // Hit test in screen pixels, including the outer half of a border at any zoom.
 function resizeHit(event) {
+  if (event.target.closest('[data-connector-label]')) return null;
   const canvas = el('graph-container');
   if (!state.graph || state.busy || state.connectMode || !canvas.contains(event.target)) return null;
   const bounds = canvas.getBoundingClientRect();

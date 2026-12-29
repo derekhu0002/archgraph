@@ -1206,7 +1206,8 @@ test('AT-modeler-t4-11: Custom strokes and independent endpoint handles', t =>
     const handles = () => Promise.all([center(bends.first()), center(bends.last())]);
     const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
     // WHEN pulling any one of the three segments THEN both bends follow
-    for (const ratio of [.13, .48, .87]) {
+    // Avoid the independently draggable name at the midpoint of the middle segment.
+    for (const ratio of [.13, .40, .87]) {
       const before = await handles();
       const grip = await point(ratio);
       await save(() => drag(grip, 7, -9, () => attached('stroke preview')));
@@ -1782,3 +1783,55 @@ test('AT-modeler-t4-16: resize edges and nest a composition without changing the
     assert.equal(route().Style, initial.Style);
     assert.equal(route().target, targetGuid);
   }, 340, 'Composition'));
+
+test('AT-modeler-t4-17: top captions and independently movable connector labels with a temporary leader', t =>
+  connectorScenario(t, async ({ page, sourceGuid, shape, center, line, point, drag, save, route }) => {
+    // GIVEN two tall elements with a named relationship on a zoomed canvas
+    await page.click('#btn-zoom-out');
+    const box = await shape(sourceGuid).boundingBox();
+    const name = await page.locator('.node-caption b').filter({ hasText: 'Source' }).first().boundingBox();
+    assert.ok(name.y + name.height / 2 < box.y + box.height * .38, 'name sits near the top');
+    const label = page.locator('[data-connector-label]').first();
+    const leader = page.locator('#label-leader line');
+    const before = route(), path = await line.getAttribute('d');
+    const start = await center(label);
+    const near = (a,b) => Math.hypot(a[0]-b[0],a[1]-b[1]) < 2;
+    const expected = [start[0]+67,start[1]-54];
+    // WHEN dragging the label THEN its own line stays fixed and the dashed leader follows.
+    await save(() => drag(start,67,-54,async () => {
+      assert.ok(await leader.isVisible());
+      assert.ok(await leader.getAttribute('stroke-dasharray'));
+      const ends = await leader.evaluate(l => [1, 2].map(i => {
+        const p = new DOMPoint(l['x'+i].baseVal.value, l['y'+i].baseVal.value).matrixTransform(l.getScreenCTM());
+        return [p.x, p.y];
+      }));
+      assert.ok(near(ends[0], await point(.5)), 'leader starts on the relationship');
+      assert.ok(near(ends[1], expected), 'leader follows the label');
+      assert.ok(near(await center(label), expected));
+      assert.equal(await line.getAttribute('d'), path);
+    }));
+    assert.ok(await leader.isHidden());
+    assert.ok(near(await center(label), expected));
+    const moved = route();
+    assert.equal(moved.Path, before.Path);
+    assert.equal(moved.Style, before.Style);
+    assert.match(moved.Geometry, /LMT=[^;]*OX=\d+:OY=-?\d+/);
+    const pos = await center(label);
+    await page.mouse.move(...pos);
+    await page.mouse.down();
+    await page.mouse.move(pos[0]-40,pos[1]+20,{ steps:4 });
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    assert.ok(await leader.isHidden());
+    assert.ok(near(await center(label),pos));
+    assert.deepEqual(route(),moved);
+    await page.click('#btn-undo');
+    await page.waitForSelector('#btn-redo:enabled');
+    assert.deepEqual(route(),before);
+    await save(() => page.click('#btn-redo'));
+    await page.reload();
+    await waitLoaded(page);
+    await page.click('#btn-zoom-out');
+    assert.deepEqual(route(),moved);
+    assert.ok(near(await center(label),expected));
+  }));

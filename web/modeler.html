@@ -96,6 +96,9 @@
     #member-list button, #link-list button { padding:2px 6px; font-size:11px; }
 
     #canvas-wrap { position:relative; background:#ffffff; overflow:hidden; min-width:0; min-height:0; }
+    [data-connector-label] { cursor:move; user-select:none; touch-action:none; pointer-events:auto; }
+    #label-leader { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:9; }
+    #label-leader[hidden] { display:none; }
     #connector-handles { position:absolute; inset:0; overflow:hidden; z-index:8; pointer-events:none; }
     #connector-handles :is(.connector-bend,.connector-endpoint) { position:absolute; transform:translate(-50%,-50%); padding:0; width:10px; height:10px; min-width:0; border:1px solid #184879; background:#d1ebff; pointer-events:auto; cursor:move; touch-action:none; }
     #connector-handles .connector-endpoint { border-radius:50%; width:12px; height:12px; background:white; border:2px solid #1e66a5; cursor:grab; }
@@ -605,6 +608,9 @@
       <div id="sheet-strip" role="tablist" aria-label="已打开的图"></div>
     <section id="canvas-wrap" aria-label="画布">
       <div id="graph-container" tabindex="-1"></div>
+      <svg id="label-leader" hidden aria-hidden="true">
+        <line stroke="#245788" stroke-width="1.4" stroke-dasharray="5 4"/>
+      </svg>
       <div id="connector-handles"></div>
       <div id="toolbox-ghost" hidden></div>
       <svg id="connect-overlay" xmlns="http://www.w3.org/2000/svg">

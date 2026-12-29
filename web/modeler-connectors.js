@@ -71,6 +71,8 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
     && findRelationship(link.ea_guid)?.provenance !== 'canonical-projection';
   let drag = null;
   let slide = null;
+  let labelDrag = null;
+  const leader = el('label-leader');
   let links = new Map();
   const legacy = new WeakMap();
   const parallel = new WeakMap();
@@ -265,6 +267,7 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
   }
 
   function install(graph, diagram) {
+    finishLabel(false);
     drag = slide = null;
     layer.replaceChildren();
     links = new Map(diagram.geometry.links.filter(link => !link.hidden && !link.composition?.nested).map(link => [edgeCellId(link.ea_guid), link]));
@@ -310,6 +313,7 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
           if (label) {
             label.dataset.modelerKind = 'relationship';
             label.dataset.connectorLabel = link.ea_guid;
+            translateLabel(label, labelOffset(link), view.scale);
           }
           if (path.getAttribute('visibility') === 'hidden') path.setAttribute('stroke-width', '14');
           node.style.cursor = writable(link) ? 'move' : 'pointer';
@@ -521,7 +525,79 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
       inverse: [snapshot(link)], forward: [mutation] });
   }
 
+  // EA stores the middle label separately from docks, bends and the other labels.
+  const middleLabel = /(^|[;$])LMT=([^;]*)/;
+  function labelOffset(link) {
+    const fields = (link.geometry || '').match(middleLabel)?.[2] || '';
+    return { x: Number(fields.match(/(?:^|:)OX=(-?\d+)/)?.[1] || 0),
+      y: Number(fields.match(/(?:^|:)OY=(-?\d+)/)?.[1] || 0) };
+  }
+
+  function labelGeometry(geometry, offset, size) {
+    const match = geometry.match(middleLabel);
+    const fields = (match?.[2] || ('CX=' + size.width + ':CY=' + size.height +
+      ':OX=0:OY=0:HDN=0:BLD=0:ITA=0:UND=0:CLR=-1:ALN=0:DIR=0:ROT=0')).split(':');
+    for (const [key, value] of [['OX', offset.x], ['OY', offset.y]]) {
+      const index = fields.findIndex(f => f.startsWith(key + '='));
+      fields[index < 0 ? fields.length : index] = key + '=' + value;
+    }
+    const entry = 'LMT=' + fields.join(':');
+    if (match) return geometry.replace(middleLabel, match[1] + entry);
+    if (geometry.includes('$')) return geometry.replace('$', '$' + entry + ';');
+    return geometry + (geometry && !geometry.endsWith(';') ? ';' : '') +
+      '$LLB=;LLT=;' + entry + ';LMB=;LRT=;LRB=;IRHS=;ILHS=;';
+  }
+
+  function translateLabel(node, offset, scale) {
+    node.style.translate = offset.x * scale + 'px ' + offset.y * scale + 'px';
+  }
+
+  function startLabel(link, event) {
+    const edge = edgeState(link);
+    const node = edge.text.node;
+    const path = edge.shape.node.querySelector('path');
+    const scale = edge.view.scale;
+    const box = node.getBoundingClientRect();
+    labelDrag = { link, node, path, scale, pointerId:event.pointerId, x:event.clientX, y:event.clientY,
+      origin:labelOffset(link), size:{ width:Math.ceil(box.width / scale), height:Math.ceil(box.height / scale) } };
+    canvas.setPointerCapture(event.pointerId);
+  }
+
+  function moveLabel(event) {
+    const d = labelDrag;
+    const dx = event.clientX - d.x, dy = event.clientY - d.y;
+    if (!d.offset && Math.hypot(dx, dy) < 2) return;
+    d.offset = { x:d.origin.x + Math.round(dx / d.scale), y:d.origin.y + Math.round(dy / d.scale) };
+    translateLabel(d.node, d.offset, d.scale);
+    leader.removeAttribute('hidden');
+    const box = d.node.getBoundingClientRect();
+    const anchor = d.path.getPointAtLength(d.path.getTotalLength() / 2).matrixTransform(d.path.getScreenCTM());
+    const frame = leader.getBoundingClientRect();
+    const coords = { x1:anchor.x - frame.left, y1:anchor.y - frame.top,
+      x2:box.left + box.width / 2 - frame.left, y2:box.top + box.height / 2 - frame.top };
+    for (const [key, value] of Object.entries(coords)) leader.firstElementChild.setAttribute(key, value);
+  }
+
+  function finishLabel(commit) {
+    if (!labelDrag) return;
+    const { link, node, origin, offset, scale, size, pointerId } = labelDrag;
+    labelDrag = null;
+    leader.setAttribute('hidden', '');
+    if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
+    if (!commit || !offset || (offset.x === origin.x && offset.y === origin.y)) {
+      translateLabel(node, origin, scale);
+      return;
+    }
+    const mutation = { type:'setRelationshipGeometry', diagramGuid:diagramLocator(state.currentDiagram),
+      guid:link.ea_guid, geometry:labelGeometry(link.geometry || '', offset, size) };
+    runCommand({ label:'移动连线名称', viewport:viewport(), forward:[mutation], inverse:[snapshot(link)] });
+  }
+
   function keydown(event) {
+    if (labelDrag && event.key === 'Escape') {
+      finishLabel(false);
+      return true;
+    }
     if (slide && event.key === 'Escape') {
       finishSlide(false);
       return true;
@@ -551,10 +627,12 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
         if (editableBends(modeOf(link))) addBend(link, graphPoint(event));
         else toast('切换到自定义线型后可添加拐点 (Ctrl+Shift+C)', 'info');
       } else if (writable(link)) {
-        startSlide(link, event);
+        if (node.dataset.connectorLabel) startLabel(link, event);
+        else startSlide(link, event);
       }
     }, true);
     canvas.addEventListener('pointermove', event => {
+      if (labelDrag?.pointerId === event.pointerId) return moveLabel(event);
       if (!slide || slide.pointerId !== event.pointerId) return;
       const point = graphPoint(event);
       slide.delta = { x: point.x - slide.start.x, y: point.y - slide.start.y };
@@ -564,13 +642,16 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
       displayHandles();
     });
     canvas.addEventListener('pointerup', event => {
+      if (labelDrag?.pointerId === event.pointerId) finishLabel(true);
       if (slide?.pointerId === event.pointerId) finishSlide(true);
     });
     for (const type of ['pointercancel', 'lostpointercapture']) {
       canvas.addEventListener(type, event => {
+        if (labelDrag?.pointerId === event.pointerId) finishLabel(false);
         if (slide?.pointerId === event.pointerId) finishSlide(false);
       });
     }
+    window.addEventListener('blur', () => finishLabel(false));
     canvas.addEventListener('scroll', displayHandles);
   }
 
