@@ -62,6 +62,16 @@ function rectsOverlap(a, b) {
   return a.left < b.right && b.left < a.right && a.top > b.bottom && b.top > a.bottom;
 }
 
+const LAYOUT_ALGORITHMS = Object.freeze(['layered', 'force', 'grid']);
+
+function normalizeLayoutAlgorithm(value) {
+  const algorithm = String(value === undefined || value === null || value === '' ? 'layered' : value).trim().toLowerCase();
+  if (!LAYOUT_ALGORITHMS.includes(algorithm)) {
+    throw new Error(`layout must be one of: ${LAYOUT_ALGORITHMS.join(', ')}`);
+  }
+  return algorithm;
+}
+
 function serializeRoutePoints(points) {
   if (!Array.isArray(points)) {
     throw new Error('route points must be an array of {x,y}');
@@ -76,6 +86,79 @@ function serializeRoutePoints(points) {
     parts.push(`${x}:${y}`);
   }
   return parts.join(';');
+}
+
+function pointKey(point) {
+  return `${point.x}:${point.y}`;
+}
+
+function normalizeRoutePoints(points) {
+  const result = [];
+  for (const point of points) {
+    const x = Math.round(Number(point && point.x));
+    const y = Math.round(Number(point && point.y));
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      throw new Error('route points must have finite x and y numbers');
+    }
+    const next = { x, y };
+    if (!result.length || pointKey(result[result.length - 1]) !== pointKey(next)) result.push(next);
+  }
+  return result;
+}
+
+// Orthogonal route between two EA rectangles (x grows right, y grows up).
+// Ports sit on the facing box borders; elbows share the source/target axis so
+// every consecutive segment is horizontal or vertical. Deterministic.
+function routeOrthogonal(sourceRect, targetRect) {
+  const source = rectLoose(sourceRect);
+  const target = rectLoose(targetRect);
+  if (!source || !target) return [];
+  const sc = { x: (source.left + source.right) / 2, y: (source.top + source.bottom) / 2 };
+  const tc = { x: (target.left + target.right) / 2, y: (target.top + target.bottom) / 2 };
+  const xOverlap = source.left <= target.right && target.left <= source.right;
+  const yOverlap = source.bottom <= target.top && target.bottom <= source.top;
+  const dx = tc.x - sc.x;
+  const dy = tc.y - sc.y;
+  let axis;
+  if (xOverlap && !yOverlap) axis = 'vertical';
+  else if (yOverlap && !xOverlap) axis = 'horizontal';
+  else if (xOverlap && yOverlap) axis = Math.abs(dx) >= Math.abs(dy) ? 'horizontal' : 'vertical';
+  else axis = Math.abs(dx) >= Math.abs(dy) ? 'horizontal' : 'vertical';
+
+  if (axis === 'vertical') {
+    const below = dy <= 0;
+    const sp = { x: sc.x, y: below ? source.bottom : source.top };
+    const tp = { x: tc.x, y: below ? target.top : target.bottom };
+    if (Math.abs(sp.x - tp.x) < 0.5) {
+      return normalizeRoutePoints([sp, { x: sp.x, y: tp.y }]);
+    }
+    const midY = (sp.y + tp.y) / 2;
+    return normalizeRoutePoints([sp, { x: sp.x, y: midY }, { x: tp.x, y: midY }, tp]);
+  }
+  const right = dx >= 0;
+  const sp = { x: right ? source.right : source.left, y: sc.y };
+  const tp = { x: right ? target.left : target.right, y: tc.y };
+  if (Math.abs(sp.y - tp.y) < 0.5) {
+    return normalizeRoutePoints([sp, { x: tp.x, y: sp.y }]);
+  }
+  const midX = (sp.x + tp.x) / 2;
+  return normalizeRoutePoints([sp, { x: midX, y: sp.y }, { x: midX, y: tp.y }, tp]);
+}
+
+// Route a set of directed links over placed node rectangles.
+// edges: [{ id?, source, target }], positions: { id: rect }.
+function routeEdges(input = {}) {
+  const positions = input.positions || {};
+  const routes = {};
+  for (const edge of Array.isArray(input.edges) ? input.edges : []) {
+    if (!edge) continue;
+    const source = String(edge.source);
+    const target = String(edge.target);
+    const id = edge.id !== undefined && edge.id !== null ? String(edge.id) : `${source}\u0000${target}`;
+    const points = routeOrthogonal(positions[source], positions[target]);
+    if (points.length) routes[id] = points;
+  }
+  return routes;
 }
 
 function buildEdges(nodeIds, edges) {
@@ -188,8 +271,121 @@ function orderLayers(nodeIds, dagEdges, layer) {
 //   pinned  : { id: {left,top,right,bottom} } fixed rects (preserve mode only)
 //   mode    : 'relayout' (ignore pinned, arrange everything) | 'preserve'
 // Returns { positions: { id: rect }, pinned: [id...], placed: [id...] }.
+function deterministicGridPlacement(nodes, options) {
+  const sorted = [...nodes].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const candidates = new Map();
+  if (!sorted.length) return candidates;
+  const requested = Number.isInteger(options.maxColumns) && options.maxColumns > 0
+    ? options.maxColumns
+    : Math.ceil(Math.sqrt(sorted.length));
+  const columns = Math.max(1, Math.min(requested, sorted.length));
+  let cursorTop = -options.margin;
+  for (let start = 0; start < sorted.length; start += columns) {
+    const row = sorted.slice(start, start + columns);
+    const rowHeight = Math.max(...row.map((node) => node.height));
+    let x = options.margin;
+    for (const node of row) {
+      const top = cursorTop - Math.round((rowHeight - node.height) / 2);
+      candidates.set(node.id, rectAt(x, top, node.width, node.height));
+      x += node.width + options.gapX;
+    }
+    cursorTop -= rowHeight + options.gapY;
+  }
+  return candidates;
+}
+
+// Deterministic force-directed placement: fixed-seed grid layout + a fixed
+// number of Fruchterman-Reingold iterations (no randomness, sorted iteration).
+function deterministicForcePlacement(nodes, edges, pinned, options) {
+  const sorted = [...nodes].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const candidates = new Map();
+  if (!sorted.length) return candidates;
+  const free = sorted.filter((node) => !pinned.has(node.id));
+  if (!free.length) return candidates;
+  const spacing = Math.max(options.nodeWidth, options.nodeHeight) + Math.max(options.gapX, options.gapY);
+  const columns = Math.max(1, Math.ceil(Math.sqrt(free.length)));
+  const position = new Map();
+  free.forEach((node, index) => {
+    const col = index % columns;
+    const row = Math.floor(index / columns);
+    position.set(node.id, { x: col * spacing, y: -row * spacing });
+  });
+  for (const [id, rect] of pinned) {
+    position.set(id, { x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 });
+  }
+  const n = Math.max(1, sorted.length);
+  const k = Math.sqrt((spacing * spacing * n) / n);
+  const iterations = n <= 60 ? 140 : n <= 200 ? 70 : 35;
+  let temperature = spacing * 2;
+  for (let iteration = 0; iteration < iterations; iteration++) {
+    const displacement = new Map(sorted.map((node) => [node.id, { x: 0, y: 0 }]));
+    for (let i = 0; i < sorted.length; i++) {
+      for (let j = i + 1; j < sorted.length; j++) {
+        const a = sorted[i].id;
+        const b = sorted[j].id;
+        const pa = position.get(a);
+        const pb = position.get(b);
+        if (!pa || !pb) continue;
+        let dx = pa.x - pb.x;
+        let dy = pa.y - pb.y;
+        let distance = Math.hypot(dx, dy);
+        if (distance < 0.001) {
+          dx = ((i + 1) % 7) - 3 + 0.5;
+          dy = ((j + 1) % 5) - 2 + 0.5;
+          distance = Math.hypot(dx, dy) || 1;
+        }
+        const force = (k * k) / distance;
+        const fx = (dx / distance) * force;
+        const fy = (dy / distance) * force;
+        const da = displacement.get(a);
+        const db = displacement.get(b);
+        da.x += fx; da.y += fy;
+        db.x -= fx; db.y -= fy;
+      }
+    }
+    for (const edge of edges) {
+      const pa = position.get(edge.source);
+      const pb = position.get(edge.target);
+      if (!pa || !pb) continue;
+      const dx = pa.x - pb.x;
+      const dy = pa.y - pb.y;
+      const distance = Math.hypot(dx, dy) || 0.001;
+      const force = (distance * distance) / k;
+      const fx = (dx / distance) * force;
+      const fy = (dy / distance) * force;
+      const da = displacement.get(edge.source);
+      const db = displacement.get(edge.target);
+      da.x -= fx; da.y -= fy;
+      db.x += fx; db.y += fy;
+    }
+    for (const node of sorted) {
+      if (pinned.has(node.id)) continue;
+      const p = position.get(node.id);
+      const d = displacement.get(node.id);
+      const length = Math.hypot(d.x, d.y);
+      if (length > 0) {
+        const step = Math.min(length, temperature);
+        p.x += (d.x / length) * step;
+        p.y += (d.y / length) * step;
+      }
+    }
+    temperature = Math.max(0.5, temperature * 0.95);
+  }
+  const allPoints = sorted.map((node) => position.get(node.id)).filter(Boolean);
+  const minX = Math.min(...allPoints.map((point) => point.x));
+  const maxY = Math.max(...allPoints.map((point) => point.y));
+  for (const node of free) {
+    const p = position.get(node.id);
+    const x = options.margin + (p.x - minX);
+    const top = -options.margin - (maxY - p.y);
+    candidates.set(node.id, rectAt(Math.round(x - node.width / 2), Math.round(top + node.height / 2), node.width, node.height));
+  }
+  return candidates;
+}
+
 function layoutDiagramNodes(input = {}) {
   const options = { ...DEFAULTS, ...(input.options || {}) };
+  const algorithm = normalizeLayoutAlgorithm(options.layout !== undefined ? options.layout : input.layout);
   const mode = input.mode === 'preserve' ? 'preserve' : 'relayout';
   const nodes = [];
   const nodeById = new Map();
@@ -220,7 +416,7 @@ function layoutDiagramNodes(input = {}) {
     .filter((node) => !pinned.has(node.id))
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   if (!freeNodes.length) {
-    return { positions, pinned: [...pinned.keys()].sort(), placed: [] };
+    return { positions, pinned: [...pinned.keys()].sort(), placed: [], layout: algorithm };
   }
 
   const edges = buildEdges(nodes.map((node) => node.id), input.edges);
@@ -239,10 +435,15 @@ function layoutDiagramNodes(input = {}) {
     .sort();
 
   const candidates = new Map();
+  if (algorithm === 'grid') {
+    for (const [id, rect] of deterministicGridPlacement(nodes, options)) candidates.set(id, rect);
+  } else if (algorithm === 'force') {
+    for (const [id, rect] of deterministicForcePlacement(nodes, edges, pinned, options)) candidates.set(id, rect);
+  }
   // EA y grows upward: the first row sits just below the origin (negative y)
   // and subsequent rows continue downward (more negative top coordinates).
   let cursorTop = -options.margin;
-  if (connectedIds.length) {
+  if (algorithm === 'layered' && connectedIds.length) {
     const idSet = new Set(connectedIds);
     const connectedEdges = edges.filter((edge) => idSet.has(edge.source) && idSet.has(edge.target));
     const dag = acyclicEdges(connectedIds, connectedEdges);
@@ -277,7 +478,7 @@ function layoutDiagramNodes(input = {}) {
     }
   }
 
-  if (isolatedIds.length) {
+  if (algorithm === 'layered' && isolatedIds.length) {
     const columns = Math.min(Math.max(1, options.maxColumns), isolatedIds.length);
     const cellWidth = Math.max(...isolatedIds.map((id) => nodeById.get(id).width));
     const cellHeight = Math.max(...isolatedIds.map((id) => nodeById.get(id).height));
@@ -316,7 +517,7 @@ function layoutDiagramNodes(input = {}) {
     placed.push(node.id);
   }
 
-  return { positions, pinned: [...pinned.keys()].sort(), placed: placed.sort() };
+  return { positions, pinned: [...pinned.keys()].sort(), placed: placed.sort(), layout: algorithm };
 }
 
 // Human-readability diagnostics for a diagram.
@@ -371,11 +572,15 @@ function layoutHealth(input = {}) {
 
 module.exports = {
   DEFAULTS,
+  LAYOUT_ALGORITHMS,
+  normalizeLayoutAlgorithm,
   normalizeRect,
   rectLoose,
   rectAt,
   rectsOverlap,
   serializeRoutePoints,
+  routeOrthogonal,
+  routeEdges,
   layoutDiagramNodes,
   layoutHealth,
 };

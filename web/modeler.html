@@ -26,6 +26,10 @@
     .row { display:flex; gap:8px; align-items:center; }
     ul { list-style:none; margin:0; padding:0; }
     #views li { padding:7px 8px; border:1px solid transparent; border-radius:6px; cursor:pointer; }
+    #views li.pkg { cursor:default; color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.06em; padding:8px 4px 2px; }
+    #views li.indent { padding-left:16px; }
+    #member-list li, #link-list li { display:flex; gap:6px; align-items:center; justify-content:space-between; padding:4px 0; border-bottom:1px solid var(--line); font-size:12px; }
+    #member-list button, #link-list button { padding:2px 6px; font-size:11px; }
     #views li:hover { background:#1c2b3a; }
     #views li.active { background:#20405f; border-color:#2e7ad1; }
     #canvas-wrap { position:relative; height:100%; background:#0b1218; }
@@ -49,13 +53,33 @@
   </header>
   <main>
     <aside id="left">
-      <h2>模型视图 (Diagrams)</h2>
+      <h2>包 / 视图树</h2>
       <ul id="views"></ul>
       <div class="meta" id="packages"></div>
+      <h2 style="margin-top:18px;">新建视图</h2>
+      <label>所属包</label><select id="new-diagram-package"></select>
+      <label>名称</label><input id="new-diagram-name" placeholder="视图名称">
+      <label>类型（EA diagram type）</label><select id="new-diagram-type"></select>
+      <label>说明</label><textarea id="new-diagram-desc" rows="2"></textarea>
+      <div class="row" style="margin-top:8px"><button class="primary" id="btn-create-diagram">新建视图</button></div>
+      <h2 style="margin-top:18px;">当前视图</h2>
+      <label>名称</label><input id="diagram-name">
+      <label>类型</label><select id="diagram-type"></select>
+      <label>说明</label><textarea id="diagram-desc" rows="2"></textarea>
+      <div class="row" style="margin-top:8px">
+        <button id="btn-save-diagram">保存</button>
+        <button id="btn-delete-diagram">删除视图</button>
+      </div>
     </aside>
     <section id="canvas-wrap">
       <div id="toolbar">
-        <button id="btn-layout">自动布局</button>
+        <select id="layout-algo" title="布局算法">
+          <option value="layered">分层布局 (layered)</option>
+          <option value="force">力导向布局 (force)</option>
+          <option value="grid">网格布局 (grid)</option>
+        </select>
+        <button id="btn-layout">自动布局与布线</button>
+        <button id="btn-route">重新布线</button>
         <button id="btn-refresh">刷新</button>
       </div>
       <svg id="canvas" xmlns="http://www.w3.org/2000/svg">
@@ -80,6 +104,20 @@
       <label>终点</label><select id="rel-target"></select>
       <label>名称</label><input id="rel-name" placeholder="留空使用关系类型">
       <div class="row" style="margin-top:8px"><button class="primary" id="btn-add-relationship">添加到当前视图</button></div>
+      <h2 style="margin-top:18px;">视图成员</h2>
+      <label>添加已有元素到当前视图</label>
+      <div class="row">
+        <select id="member-add-select"></select>
+        <button id="btn-add-member">添加</button>
+      </div>
+      <ul id="member-list"></ul>
+      <h2 style="margin-top:18px;">图上连线</h2>
+      <label>添加已有关系到当前视图</label>
+      <div class="row">
+        <select id="link-add-select"></select>
+        <button id="btn-add-link">添加</button>
+      </div>
+      <ul id="link-list"></ul>
       <div id="feedback"></div>
       <div class="meta" id="selection-info"></div>
     </aside>

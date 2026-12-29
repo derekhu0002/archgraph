@@ -4,6 +4,7 @@
   const state = {
     info: null,
     model: null,
+    tree: null,
     schema: null,
     currentDiagram: null,
     selected: null,
@@ -37,28 +38,40 @@
   function renderViews() {
     const list = el('views');
     list.innerHTML = '';
-    for (const diagram of state.model.diagrams) {
-      const item = document.createElement('li');
-      item.textContent = diagram.view_name || diagram.name || diagram.ea_guid;
-      const badge = document.createElement('span');
-      badge.className = 'pill';
-      badge.textContent = diagram.provenance === 'canonical-projection' ? 'canonical' : 'draft';
-      item.appendChild(document.createTextNode(' '));
-      item.appendChild(badge);
-      if (state.currentDiagram && diagramLocator(state.currentDiagram) === diagramLocator(diagram)) item.classList.add('active');
-      item.addEventListener('click', () => {
-        state.currentDiagram = diagram;
-        renderViews();
-        renderCanvas();
-      });
-      list.appendChild(item);
+    const packages = (state.tree && state.tree.packages) || state.model.packages.map((pkg) => ({ ...pkg, diagrams: [] }));
+    for (const pkg of packages) {
+      const header = document.createElement('li');
+      header.className = 'pkg';
+      header.textContent = pkg.name || pkg.ea_guid;
+      list.appendChild(header);
+      for (const diagram of (pkg.diagrams || [])) {
+        const item = document.createElement('li');
+        item.className = 'indent';
+        item.textContent = `${diagram.name || diagram.ea_guid}`;
+        const badge = document.createElement('span');
+        badge.className = 'pill';
+        badge.textContent = diagram.provenance === 'canonical-projection' ? 'canonical' : 'draft';
+        item.appendChild(document.createTextNode(' '));
+        item.appendChild(badge);
+        if (state.currentDiagram && diagramLocator(state.currentDiagram) === diagramLocator(diagram)) item.classList.add('active');
+        item.addEventListener('click', () => {
+          state.currentDiagram = state.model.diagrams.find((entry) => diagramLocator(entry) === diagramLocator(diagram)) || diagram;
+          state.selected = null;
+          renderViews();
+          renderDiagramControls();
+          renderMembers();
+          renderCanvas();
+        });
+        list.appendChild(item);
+      }
     }
     if (!state.model.diagrams.length) {
-      list.innerHTML = '<li class="muted">当前 .qea 没有视图</li>';
+      list.innerHTML += '<li class="muted">当前 .qea 没有视图</li>';
     }
   }
 
   function populateSelect(select, values, placeholder) {
+    if (!select) return;
     select.innerHTML = '';
     if (placeholder !== undefined) {
       const option = document.createElement('option');
@@ -74,12 +87,103 @@
     }
   }
 
+  function renderDiagramControls() {
+    const diagramTypes = (state.tree && state.tree.diagramTypes) || state.schema.diagramTypes || ['Logical'];
+    populateSelect(el('new-diagram-package'), state.model.packages.map((pkg) => ({ value: pkg.ea_guid, label: pkg.name || pkg.ea_guid })));
+    populateSelect(el('new-diagram-type'), diagramTypes);
+    populateSelect(el('diagram-type'), diagramTypes);
+    const diagram = state.currentDiagram;
+    const editable = Boolean(diagram && diagram.provenance !== 'canonical-projection');
+    for (const id of ['diagram-name', 'diagram-type', 'diagram-desc', 'btn-save-diagram', 'btn-delete-diagram']) {
+      el(id).disabled = !editable;
+    }
+    if (!diagram) {
+      el('diagram-name').value = '';
+      el('diagram-desc').value = '';
+      return;
+    }
+    el('diagram-name').value = diagram.name || '';
+    el('diagram-desc').value = diagram.description || '';
+    if (diagram.type && ![...el('diagram-type').options].some((option) => option.value === diagram.type)) {
+      const option = document.createElement('option');
+      option.value = diagram.type;
+      option.textContent = diagram.type;
+      el('diagram-type').appendChild(option);
+    }
+    el('diagram-type').value = diagram.type || 'Logical';
+  }
+
   function renderSelectors() {
     populateSelect(el('el-type'), state.schema.elementTypes);
     populateSelect(el('rel-type'), state.schema.relationshipTypes);
     const elements = state.model.elements.map((element) => ({ value: element.ea_guid, label: `${element.name} (${element.type})` }));
     populateSelect(el('rel-source'), elements, '选择起点');
     populateSelect(el('rel-target'), elements, '选择终点');
+  }
+
+  function renderMembers() {
+    const memberList = el('member-list');
+    const linkList = el('link-list');
+    memberList.innerHTML = '';
+    linkList.innerHTML = '';
+    const diagram = state.currentDiagram;
+    const editable = Boolean(diagram && diagram.provenance !== 'canonical-projection');
+    if (!diagram) {
+      populateSelect(el('member-add-select'), []);
+      populateSelect(el('link-add-select'), []);
+      el('btn-add-member').disabled = true;
+      el('btn-add-link').disabled = true;
+      return;
+    }
+    const placed = new Set(diagram.geometry.elements.map((entry) => entry.ea_guid));
+    const linked = new Set(diagram.geometry.links.map((entry) => entry.ea_guid));
+    populateSelect(
+      el('member-add-select'),
+      state.model.elements.filter((element) => !placed.has(element.ea_guid)).map((element) => ({ value: element.ea_guid, label: `${element.name} (${element.type})` })),
+      '选择元素',
+    );
+    populateSelect(
+      el('link-add-select'),
+      state.model.relationships.filter((rel) => !linked.has(rel.ea_guid)).map((rel) => ({ value: rel.ea_guid, label: `${rel.name || rel.type} (${rel.type})` })),
+      '选择关系',
+    );
+    el('btn-add-member').disabled = !editable;
+    el('btn-add-link').disabled = !editable;
+
+    for (const placedEntry of diagram.geometry.elements) {
+      const item = document.createElement('li');
+      const label = document.createElement('span');
+      label.textContent = `${placedEntry.name || placedEntry.ea_guid}`;
+      item.appendChild(label);
+      const remove = document.createElement('button');
+      remove.textContent = '移除';
+      remove.disabled = !editable;
+      remove.addEventListener('click', () => runMutation({
+        type: 'removeExistingElementFromDiagram',
+        diagramGuid: diagramLocator(diagram),
+        guid: placedEntry.ea_guid,
+      }));
+      item.appendChild(remove);
+      memberList.appendChild(item);
+    }
+    for (const link of diagram.geometry.links) {
+      const item = document.createElement('li');
+      const label = document.createElement('span');
+      label.textContent = link.name || link.ea_guid;
+      item.appendChild(label);
+      const remove = document.createElement('button');
+      remove.textContent = '移除连线';
+      remove.disabled = !editable;
+      remove.addEventListener('click', () => runMutation({
+        type: 'removeExistingRelationshipFromDiagram',
+        diagramGuid: diagramLocator(diagram),
+        guid: link.ea_guid,
+      }));
+      item.appendChild(remove);
+      linkList.appendChild(item);
+    }
+    if (!diagram.geometry.elements.length) memberList.innerHTML = '<li class="muted">暂无成员</li>';
+    if (!diagram.geometry.links.length) linkList.innerHTML = '<li class="muted">暂无连线</li>';
   }
 
   function renderCanvas() {
@@ -128,6 +232,10 @@
       const path = document.createElementNS(SVG_NS, 'path');
       path.setAttribute('d', d);
       path.setAttribute('class', 'edge');
+      path.addEventListener('click', () => {
+        state.selected = { kind: 'relationship', item: rel };
+        el('selection-info').textContent = `${rel.name || rel.ea_guid} · ${rel.type} · ${rel.provenance}`;
+      });
       viewport.appendChild(path);
     }
 
@@ -202,14 +310,19 @@
         el('selection-info').textContent = `${element.name} · ${element.type} · ${element.provenance}`;
       });
     }
-    el('canvas-hint').textContent = `${diagram.view_name} · ${diagram.geometry.elements.length} 元素 / ${diagram.geometry.links.length} 关系 · ${diagram.provenance}`;
+    el('canvas-hint').textContent = `${diagram.view_name || diagram.name} · ${diagram.geometry.elements.length} 元素 / ${diagram.geometry.links.length} 关系 · ${diagram.provenance}`;
   }
 
   async function refresh() {
-    const model = await api('/api/modeler/model');
+    const [model, tree] = await Promise.all([
+      api('/api/modeler/model'),
+      api('/api/modeler/tree').catch(() => null),
+    ]);
     state.info = model.info;
     state.schema = model.info.schema;
     state.model = model;
+    state.tree = tree;
+    if (tree && Array.isArray(tree.diagramTypes)) state.schema.diagramTypes = tree.diagramTypes;
     if (state.currentDiagram) {
       const locator = diagramLocator(state.currentDiagram);
       state.currentDiagram = model.diagrams.find((diagram) => diagramLocator(diagram) === locator) || model.diagrams[0] || null;
@@ -218,7 +331,9 @@
     }
     renderMeta();
     renderViews();
+    renderDiagramControls();
     renderSelectors();
+    renderMembers();
     renderCanvas();
   }
 
@@ -266,9 +381,72 @@
     });
   });
 
+  el('btn-create-diagram').addEventListener('click', () => {
+    const name = el('new-diagram-name').value.trim();
+    if (!name) return feedback('请输入视图名称');
+    runMutation({
+      type: 'addDiagram',
+      packageGuid: el('new-diagram-package').value || (state.model.packages[0] && state.model.packages[0].ea_guid),
+      diagram: {
+        name,
+        type: el('new-diagram-type').value || 'Logical',
+        description: el('new-diagram-desc').value,
+      },
+    });
+  });
+
+  el('btn-save-diagram').addEventListener('click', () => {
+    if (!state.currentDiagram) return feedback('请先选择一个视图');
+    runMutation({
+      type: 'updateDiagram',
+      guid: diagramLocator(state.currentDiagram),
+      patch: {
+        name: el('diagram-name').value.trim(),
+        type: el('diagram-type').value,
+        description: el('diagram-desc').value,
+      },
+    });
+  });
+
+  el('btn-delete-diagram').addEventListener('click', () => {
+    if (!state.currentDiagram) return feedback('请先选择一个视图');
+    const locator = diagramLocator(state.currentDiagram);
+    state.currentDiagram = null;
+    runMutation({ type: 'removeDiagram', guid: locator });
+  });
+
+  el('btn-add-member').addEventListener('click', () => {
+    if (!state.currentDiagram) return feedback('请先选择一个视图');
+    const guid = el('member-add-select').value;
+    if (!guid) return feedback('请选择要添加的元素');
+    runMutation({ type: 'addExistingElementToDiagram', diagramGuid: diagramLocator(state.currentDiagram), guid });
+  });
+
+  el('btn-add-link').addEventListener('click', () => {
+    if (!state.currentDiagram) return feedback('请先选择一个视图');
+    const guid = el('link-add-select').value;
+    if (!guid) return feedback('请选择要添加的关系');
+    runMutation({ type: 'addExistingRelationshipToDiagram', diagramGuid: diagramLocator(state.currentDiagram), guid });
+  });
+
   el('btn-layout').addEventListener('click', () => {
     if (!state.currentDiagram) return feedback('请先选择一个视图');
-    runMutation({ type: 'layoutDiagram', diagramGuid: diagramLocator(state.currentDiagram), mode: 'relayout' });
+    runMutation({
+      type: 'layoutDiagram',
+      diagramGuid: diagramLocator(state.currentDiagram),
+      mode: 'relayout',
+      layout: el('layout-algo').value,
+      route: true,
+    });
+  });
+
+  el('btn-route').addEventListener('click', () => {
+    if (!state.currentDiagram) return feedback('请先选择一个视图');
+    runMutation({
+      type: 'routeDiagram',
+      diagramGuid: diagramLocator(state.currentDiagram),
+      reroute: true,
+    });
   });
 
   el('btn-refresh').addEventListener('click', () => {

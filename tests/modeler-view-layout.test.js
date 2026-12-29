@@ -1,0 +1,488 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { DatabaseSync } = require('node:sqlite');
+
+const ROOT = path.resolve(__dirname, '..');
+const TEMPLATE = path.join(ROOT, 'argo', 'defaults', 'EA-model-template.qea');
+const modeler = require(path.join(ROOT, 'scripts', 'modeler-qea.js'));
+const { createModelerService } = require(path.join(ROOT, 'scripts', 'modeler-service.js'));
+const layout = require(path.join(ROOT, 'argo', 'scripts', 'ea-diagram-layout.js'));
+
+const EA_PATH_RE = /^-?\d+:-?\d+(;-?\d+:-?\d+)*$/;
+
+function tmpWorkspace(prefix, options = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  const file = path.join(dir, 'isolated.qea');
+  fs.copyFileSync(TEMPLATE, file);
+  if (options.customSchema) {
+    fs.cpSync(path.join(ROOT, '.argo', 'schema'), path.join(dir, '.argo', 'schema'), { recursive: true });
+  }
+  return { dir, file };
+}
+
+function rootPackageGuid(file) {
+  const db = new DatabaseSync(file, { readOnly: true });
+  const row = db.prepare('SELECT ea_guid FROM t_package WHERE Parent_ID=0 ORDER BY Package_ID LIMIT 1').get();
+  db.close();
+  return row.ea_guid;
+}
+
+function sha256File(file) {
+  return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+}
+
+function assertEaRects(positions, label) {
+  for (const [id, rect] of Object.entries(positions)) {
+    assert.ok(rect.right > rect.left, `${label}: ${id} left<right`);
+    assert.ok(rect.top > rect.bottom, `${label}: ${id} top>bottom (EA y grows up)`);
+  }
+}
+
+function assertNoOverlaps(positions, label) {
+  const entries = Object.entries(positions);
+  for (let i = 0; i < entries.length; i++) {
+    for (let j = i + 1; j < entries.length; j++) {
+      assert.equal(layout.rectsOverlap(entries[i][1], entries[j][1]), false, `${label}: ${entries[i][0]} overlaps ${entries[j][0]}`);
+    }
+  }
+}
+
+function assertOrthogonal(points, label) {
+  assert.ok(points.length >= 2, `${label}: route has at least two points`);
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1];
+    const b = points[i];
+    assert.ok(a.x === b.x || a.y === b.y, `${label}: segment ${i - 1}->${i} (${a.x},${a.y})->(${b.x},${b.y}) is orthogonal`);
+  }
+}
+
+async function createViewFixture(prefix, options = {}) {
+  const { dir, file } = tmpWorkspace(prefix, options);
+  const context = modeler.loadModelerSchema(dir);
+  const pkg = rootPackageGuid(file);
+  const created = await modeler.applyModelerMutations({
+    qeaPath: file,
+    workspaceRoot: dir,
+    context,
+    mutations: [{ type: 'addDiagram', packageGuid: pkg, diagram: { name: 'T3 View', type: 'Logical' } }],
+  });
+  return { dir, file, context, pkg, diagramGuid: created.results[0].diagram.ea_guid };
+}
+
+function snapshotSemanticTables(file) {
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    const snapshot = {};
+    for (const [table, columns] of [
+      ['t_package', 'Package_ID,Parent_ID,Name,Notes,ea_guid'],
+      ['t_object', 'Object_ID,Object_Type,Name,Alias,Note,Package_ID,Stereotype,Status,ea_guid'],
+      ['t_connector', 'Connector_ID,Name,Direction,Notes,Connector_Type,Stereotype,Start_Object_ID,End_Object_ID,ea_guid'],
+      ['t_diagram', 'Diagram_ID,Package_ID,Diagram_Type,Name,Notes,Stereotype,StyleEx,ea_guid'],
+    ]) {
+      snapshot[table] = db.prepare(`SELECT ${columns} FROM ${table} ORDER BY 1`).all().map((row) => ({ ...row }));
+    }
+    return snapshot;
+  } finally {
+    db.close();
+  }
+}
+
+test('T3 layout engine: layered/force/grid deterministic switchable layouts respect EA coordinates', () => {
+  const nodes = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }, { id: 'e' }];
+  const edges = [
+    { source: 'a', target: 'b' },
+    { source: 'b', target: 'c' },
+    { source: 'a', target: 'd' },
+    { source: 'd', target: 'e' },
+  ];
+  const results = {};
+  for (const algorithm of ['layered', 'force', 'grid']) {
+    const first = layout.layoutDiagramNodes({ nodes, edges, mode: 'relayout', options: { layout: algorithm } });
+    const second = layout.layoutDiagramNodes({ nodes, edges, mode: 'relayout', options: { layout: algorithm } });
+    assert.deepEqual(first, second, `${algorithm} layout is deterministic`);
+    assert.equal(first.layout, algorithm);
+    assert.equal(Object.keys(first.positions).length, nodes.length);
+    assertEaRects(first.positions, algorithm);
+    assertNoOverlaps(first.positions, algorithm);
+    results[algorithm] = first.positions;
+  }
+  assert.notDeepEqual(results.layered, results.force, 'force layout is a distinct switchable mode');
+  assert.notDeepEqual(results.layered, results.grid, 'grid layout is a distinct switchable mode');
+  assert.throws(() => layout.layoutDiagramNodes({ nodes, edges, options: { layout: 'bogus' } }), /layout must be one of/);
+});
+
+test('T3 layout engine: orthogonal router emits axis-aligned x:y;x:y routes for every relative position', () => {
+  const source = { left: 0, top: 100, right: 180, bottom: 10 };
+  const targets = {
+    right: { left: 260, top: 120, right: 440, bottom: 30 },
+    left: { left: -300, top: 120, right: -120, bottom: 30 },
+    below: { left: 20, top: 0, right: 200, bottom: -90 },
+    above: { left: 20, top: 300, right: 200, bottom: 210 },
+    diagonal: { left: 400, top: 400, right: 580, bottom: 310 },
+  };
+  for (const [label, target] of Object.entries(targets)) {
+    const points = layout.routeOrthogonal(source, target);
+    assertOrthogonal(points, label);
+    const serialized = layout.serializeRoutePoints(points);
+    assert.match(serialized, EA_PATH_RE, `${label}: EA Path serialization`);
+    assert.deepEqual(points, layout.routeOrthogonal(source, target), `${label}: router deterministic`);
+  }
+});
+
+test('T3 view management: diagram CRUD, EA diagram types, membership and link add/remove persist in .qea', async () => {
+  const { dir, file, context, pkg, diagramGuid } = await createViewFixture('modeler-t3-views-');
+  try {
+    await assert.rejects(
+      () => modeler.applyModelerMutations({
+        qeaPath: file, workspaceRoot: dir, context,
+        mutations: [{ type: 'addDiagram', packageGuid: pkg, diagram: { name: 'Bad Type', type: 'NotAnEaDiagramType' } }],
+      }),
+      /EA diagram types/,
+    );
+
+    const second = await modeler.applyModelerMutations({
+      qeaPath: file, workspaceRoot: dir, context,
+      mutations: [{ type: 'addDiagram', packageGuid: pkg, diagram: { name: 'Class View', type: 'Class', description: 'draft class view' } }],
+    });
+    const secondGuid = second.results[0].diagram.ea_guid;
+    assert.equal(second.results[0].diagram.type, 'Class');
+
+    const elements = await modeler.applyModelerMutations({
+      qeaPath: file, workspaceRoot: dir, context,
+      mutations: [
+        { type: 'addElement', packageGuid: pkg, element: { name: 'Alpha', type: 'Business Actor' } },
+        { type: 'addElement', packageGuid: pkg, element: { name: 'Beta', type: 'Business Object' } },
+      ],
+    });
+    const [alphaGuid, betaGuid] = elements.results.map((entry) => entry.element.ea_guid);
+    const rel = await modeler.applyModelerMutations({
+      qeaPath: file, workspaceRoot: dir, context,
+      mutations: [{ type: 'addRelationship', relationship: { name: 'uses', type: 'Association', sourceGuid: alphaGuid, targetGuid: betaGuid } }],
+    });
+    const relGuid = rel.results[0].relationship.ea_guid;
+
+    const membership = await modeler.applyModelerMutations({
+      qeaPath: file, workspaceRoot: dir, context,
+      mutations: [
+        { type: 'addExistingElementToDiagram', diagramGuid: secondGuid, guid: alphaGuid, geometry: { left: 20, top: 120, right: 200, bottom: 30 } },
+        { type: 'addExistingElementToDiagram', diagramGuid: secondGuid, guid: betaGuid, geometry: { left: 320, top: 120, right: 500, bottom: 30 } },
+        { type: 'addExistingRelationshipToDiagram', diagramGuid: secondGuid, guid: relGuid },
+      ],
+    });
+    assert.equal(membership.results[2].created, true);
+    assert.match(membership.results[2].path, EA_PATH_RE, 'adding a link without explicit path auto-routes it');
+    assertOrthogonal(membership.results[2].points, 'auto route on link add');
+
+    const renamed = await modeler.applyModelerMutations({
+      qeaPath: file, workspaceRoot: dir, context,
+      mutations: [{ type: 'updateDiagram', guid: secondGuid, patch: { name: 'Class View Renamed', description: 'updated', type: 'Component' } }],
+    });
+    assert.equal(renamed.results[0].diagram.name, 'Class View Renamed');
+    assert.equal(renamed.results[0].diagram.type, 'Component');
+    assert.equal(renamed.results[0].diagram.description, 'updated');
+
+    // Reopen from disk through a fresh read: everything persisted in EA tables.
+    const reopened = modeler.readModelerModel(file, { typeMapping: context.typeMapping });
+    const view = reopened.diagrams.find((entry) => entry.ea_guid === secondGuid);
+    assert.equal(view.name, 'Class View Renamed');
+    assert.equal(view.type, 'Component');
+    assert.deepEqual(view.geometry.elements.map((entry) => entry.ea_guid).sort(), [alphaGuid, betaGuid].sort());
+    assert.equal(view.geometry.links.length, 1);
+    assert.match(view.geometry.links[0].path, EA_PATH_RE);
+    assertOrthogonal(view.geometry.links[0].points, 'persisted link route');
+
+    const db = new DatabaseSync(file, { readOnly: true });
+    assert.equal(db.prepare('SELECT Diagram_Type FROM t_diagram WHERE ea_guid=?').get(secondGuid).Diagram_Type, 'Component');
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM t_diagramobjects WHERE Diagram_ID=(SELECT Diagram_ID FROM t_diagram WHERE ea_guid=?)').get(secondGuid).count, 2);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM t_diagramlinks WHERE DiagramID=(SELECT Diagram_ID FROM t_diagram WHERE ea_guid=?)').get(secondGuid).count, 1);
+    db.close();
+
+    await modeler.applyModelerMutations({
+      qeaPath: file, workspaceRoot: dir, context,
+      mutations: [
+        { type: 'removeExistingRelationshipFromDiagram', diagramGuid: secondGuid, guid: relGuid },
+        { type: 'removeExistingElementFromDiagram', diagramGuid: secondGuid, guid: betaGuid },
+      ],
+    });
+    const afterRemove = modeler.readModelerModel(file, { typeMapping: context.typeMapping }).diagrams.find((entry) => entry.ea_guid === secondGuid);
+    assert.equal(afterRemove.geometry.links.length, 0);
+    assert.deepEqual(afterRemove.geometry.elements.map((entry) => entry.ea_guid), [alphaGuid]);
+
+    await modeler.applyModelerMutations({
+      qeaPath: file, workspaceRoot: dir, context,
+      mutations: [{ type: 'removeDiagram', guid: secondGuid }],
+    });
+    const remaining = modeler.readModelerModel(file, { typeMapping: context.typeMapping });
+    assert.equal(remaining.diagrams.some((entry) => entry.ea_guid === secondGuid), false);
+    assert.ok(remaining.diagrams.some((entry) => entry.ea_guid === diagramGuid), 'other diagrams survive');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('T3 auto layout + routing: switchable layouts persist EA geometry and routes survive reopen', async () => {
+  const { dir, file, context, pkg, diagramGuid } = await createViewFixture('modeler-t3-layout-');
+  try {
+    const elements = await modeler.applyModelerMutations({
+      qeaPath: file, workspaceRoot: dir, context,
+      mutations: [
+        { type: 'addElement', packageGuid: pkg, diagramGuid, geometry: { left: 0, top: 100, right: 180, bottom: 10 }, element: { name: 'A', type: 'Business Actor' } },
+        { type: 'addElement', packageGuid: pkg, diagramGuid, geometry: { left: 0, top: 100, right: 180, bottom: 10 }, element: { name: 'B', type: 'Business Object' } },
+        { type: 'addElement', packageGuid: pkg, diagramGuid, geometry: { left: 0, top: 100, right: 180, bottom: 10 }, element: { name: 'C', type: 'Application Component' } },
+        { type: 'addElement', packageGuid: pkg, diagramGuid, geometry: { left: 0, top: 100, right: 180, bottom: 10 }, element: { name: 'D', type: 'Node' } },
+      ],
+    });
+    const [a, b, c, d] = elements.results.map((entry) => entry.element.ea_guid);
+    const relationships = await modeler.applyModelerMutations({
+      qeaPath: file, workspaceRoot: dir, context,
+      mutations: [
+        { type: 'addRelationship', diagramGuid, relationship: { name: 'a-b', type: 'Association', sourceGuid: a, targetGuid: b } },
+        { type: 'addRelationship', diagramGuid, relationship: { name: 'b-c', type: 'Association', sourceGuid: b, targetGuid: c } },
+        { type: 'addRelationship', diagramGuid, relationship: { name: 'a-d', type: 'Association', sourceGuid: a, targetGuid: d } },
+      ],
+    });
+    const relGuids = relationships.results.map((entry) => entry.relationship.ea_guid);
+    for (const entry of relationships.results) {
+      assert.ok(entry.route, 'relationship auto-routes when path is omitted');
+      assert.match(entry.route.path, EA_PATH_RE);
+      assertOrthogonal(entry.route.points, 'addRelationship auto route');
+    }
+
+    const layered = await modeler.applyModelerMutations({
+      qeaPath: file, workspaceRoot: dir, context,
+      mutations: [{ type: 'layoutDiagram', diagramGuid, mode: 'relayout', layout: 'layered', route: true }],
+    });
+    const layeredPositions = layered.results[0].positions;
+    assert.equal(layered.results[0].layout, 'layered');
+    assert.equal(Object.keys(layeredPositions).length, 4);
+    assertEaRects(layeredPositions, 'layered');
+    assertNoOverlaps(layeredPositions, 'layered');
+    assert.equal(Object.keys(layered.results[0].routes).length, 3);
+    for (const route of Object.values(layered.results[0].routes)) {
+      assert.match(route.path, EA_PATH_RE);
+      assertOrthogonal(route.points, 'layered route');
+    }
+
+    const forceFirst = await modeler.applyModelerMutations({
+      qeaPath: file, workspaceRoot: dir, context,
+      mutations: [{ type: 'layoutDiagram', diagramGuid, mode: 'relayout', layout: 'force', route: true }],
+    });
+    const forceSecond = await modeler.applyModelerMutations({
+      qeaPath: file, workspaceRoot: dir, context,
+      mutations: [{ type: 'layoutDiagram', diagramGuid, mode: 'relayout', layout: 'force', route: true }],
+    });
+    assert.equal(forceFirst.results[0].layout, 'force');
+    assert.deepEqual(forceFirst.results[0].positions, forceSecond.results[0].positions, 'force layout is deterministic across runs');
+    assert.notDeepEqual(layeredPositions, forceFirst.results[0].positions, 'layout algorithm is switchable');
+    assertEaRects(forceFirst.results[0].positions, 'force');
+    assertNoOverlaps(forceFirst.results[0].positions, 'force');
+
+    const grid = await modeler.applyModelerMutations({
+      qeaPath: file, workspaceRoot: dir, context,
+      mutations: [{ type: 'layoutDiagram', diagramGuid, mode: 'relayout', layout: 'grid', route: true }],
+    });
+    assert.equal(grid.results[0].layout, 'grid');
+    assertEaRects(grid.results[0].positions, 'grid');
+    assertNoOverlaps(grid.results[0].positions, 'grid');
+
+    // Reopen the .qea: boxes and routes match the last layout exactly.
+    const reopened = modeler.readModelerModel(file, { typeMapping: context.typeMapping }).diagrams.find((entry) => entry.ea_guid === diagramGuid);
+    for (const [guid, rect] of Object.entries(grid.results[0].positions)) {
+      assert.deepEqual(reopened.geometry.elements.find((entry) => entry.ea_guid === guid).geometry, rect, 'reopened box geometry matches persisted layout');
+    }
+    const db = new DatabaseSync(file, { readOnly: true });
+    for (const relGuid of relGuids) {
+      const link = reopened.geometry.links.find((entry) => entry.ea_guid === relGuid);
+      assert.match(link.path, EA_PATH_RE);
+      assertOrthogonal(link.points, 'reopened route');
+      const raw = db.prepare('SELECT Path,Geometry FROM t_diagramlinks WHERE DiagramID=(SELECT Diagram_ID FROM t_diagram WHERE ea_guid=?) AND ConnectorID=(SELECT Connector_ID FROM t_connector WHERE ea_guid=?)').get(diagramGuid, relGuid);
+      assert.equal(raw.Path, link.path, 'Path is stored in EA t_diagramlinks.Path');
+      assert.equal(raw.Geometry, 'EDGE=1;', 'Geometry carries the EA EDGE route token');
+    }
+    db.close();
+
+    // Explicit paths are preserved unless reroute is requested; routeDiagram re-routes after a move.
+    await modeler.applyModelerMutations({
+      qeaPath: file, workspaceRoot: dir, context,
+      mutations: [{ type: 'setRelationshipGeometry', diagramGuid, guid: relGuids[0], path: '11:12;13:14' }],
+    });
+    await modeler.applyModelerMutations({
+      qeaPath: file, workspaceRoot: dir, context,
+      mutations: [{ type: 'layoutDiagram', diagramGuid, mode: 'relayout', layout: 'layered' }],
+    });
+    let current = modeler.readModelerModel(file, { typeMapping: context.typeMapping }).diagrams.find((entry) => entry.ea_guid === diagramGuid);
+    assert.equal(current.geometry.links.find((entry) => entry.ea_guid === relGuids[0]).path, '11:12;13:14', 'layout preserves explicit user route');
+    await modeler.applyModelerMutations({
+      qeaPath: file, workspaceRoot: dir, context,
+      mutations: [{ type: 'setElementGeometry', diagramGuid, guid: a, geometry: { left: 700, top: -300, right: 880, bottom: -390 } }],
+    });
+    const rerouted = await modeler.applyModelerMutations({
+      qeaPath: file, workspaceRoot: dir, context,
+      mutations: [{ type: 'routeDiagram', diagramGuid, reroute: true }],
+    });
+    assert.equal(Object.keys(rerouted.results[0].routes).length, 3);
+    assertOrthogonal(rerouted.results[0].routes[relGuids[0]].points, 'routeDiagram after move');
+    current = modeler.readModelerModel(file, { typeMapping: context.typeMapping }).diagrams.find((entry) => entry.ea_guid === diagramGuid);
+    assert.equal(current.geometry.links.find((entry) => entry.ea_guid === relGuids[0]).path, rerouted.results[0].routes[relGuids[0]].path);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('T3 geometry storage: pure layout/route writes touch only .qea geometry, keep revision and canonical rows stable', async () => {
+  const { dir, file, context, pkg, diagramGuid } = await createViewFixture('modeler-t3-storage-');
+  try {
+    const created = await modeler.applyModelerMutations({
+      qeaPath: file, workspaceRoot: dir, context,
+      mutations: [
+        { type: 'addElement', packageGuid: pkg, diagramGuid, geometry: { left: 20, top: 120, right: 200, bottom: 30 }, element: { name: 'Source', type: 'Business Actor' } },
+        { type: 'addElement', packageGuid: pkg, diagramGuid, geometry: { left: 420, top: 120, right: 600, bottom: 30 }, element: { name: 'Target', type: 'Business Object' } },
+      ],
+    });
+    const [sourceGuid, targetGuid] = created.results.map((entry) => entry.element.ea_guid);
+    await modeler.applyModelerMutations({
+      qeaPath: file, workspaceRoot: dir, context,
+      mutations: [{ type: 'addRelationship', diagramGuid, relationship: { name: 'flow', type: 'Association', sourceGuid, targetGuid } }],
+    });
+    const canonicalFile = path.join(dir, 'SystemArchitecture.json');
+    fs.writeFileSync(canonicalFile, '{"name":"sentinel"}');
+    const canonicalHash = sha256File(canonicalFile);
+
+    const revisionBefore = modeler.readModelerModel(file, { typeMapping: context.typeMapping }).draftRevision;
+    const semanticsBefore = snapshotSemanticTables(file);
+    const dbBefore = new DatabaseSync(file, { readOnly: true });
+    const canonicalRowsBefore = JSON.stringify({
+      objects: dbBefore.prepare("SELECT * FROM t_object ORDER BY Object_ID").all(),
+      connectors: dbBefore.prepare("SELECT * FROM t_connector ORDER BY Connector_ID").all(),
+      diagrams: dbBefore.prepare("SELECT * FROM t_diagram ORDER BY Diagram_ID").all(),
+    });
+    dbBefore.close();
+
+    await modeler.applyModelerMutations({
+      qeaPath: file, workspaceRoot: dir, context,
+      mutations: [
+        { type: 'layoutDiagram', diagramGuid, mode: 'relayout', layout: 'force', route: true },
+        { type: 'routeDiagram', diagramGuid, reroute: true },
+        { type: 'setElementGeometry', diagramGuid, guid: sourceGuid, geometry: { left: 99, top: 199, right: 279, bottom: 109 } },
+      ],
+    });
+
+    const modelAfter = modeler.readModelerModel(file, { typeMapping: context.typeMapping });
+    assert.equal(modelAfter.draftRevision, revisionBefore, 'pure layout/route does not change the semantic draft revision');
+    assert.deepEqual(snapshotSemanticTables(file), semanticsBefore, 'semantic EA tables are untouched by geometry writes');
+    const dbAfter = new DatabaseSync(file, { readOnly: true });
+    const canonicalRowsAfter = JSON.stringify({
+      objects: dbAfter.prepare("SELECT * FROM t_object ORDER BY Object_ID").all(),
+      connectors: dbAfter.prepare("SELECT * FROM t_connector ORDER BY Connector_ID").all(),
+      diagrams: dbAfter.prepare("SELECT * FROM t_diagram ORDER BY Diagram_ID").all(),
+    });
+    dbAfter.close();
+    assert.equal(canonicalRowsAfter, canonicalRowsBefore, 'canonical projection rows are unchanged');
+    assert.equal(sha256File(canonicalFile), canonicalHash, 'canonical JSON is never modified');
+    assert.equal(fs.existsSync(path.join(dir, 'design', 'KG', 'ea-layouts')), false, 'no private layout sidecar is created');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('T3 dual schema: custom workspace schema supports view management, layout and routing', async () => {
+  const { dir, file, context, pkg, diagramGuid } = await createViewFixture('modeler-t3-custom-', { customSchema: true });
+  try {
+    assert.equal(context.language, 'Acme + UML 2 State Machine');
+    const states = await modeler.applyModelerMutations({
+      qeaPath: file, workspaceRoot: dir, context,
+      mutations: [
+        { type: 'addElement', packageGuid: pkg, diagramGuid, element: { name: 'Idle', type: 'State' } },
+        { type: 'addElement', packageGuid: pkg, diagramGuid, element: { name: 'Running', type: 'State' } },
+      ],
+    });
+    const [idleGuid, runningGuid] = states.results.map((entry) => entry.element.ea_guid);
+    const transition = await modeler.applyModelerMutations({
+      qeaPath: file, workspaceRoot: dir, context,
+      mutations: [{ type: 'addRelationship', diagramGuid, relationship: { name: 'start', type: 'Transition', sourceGuid: idleGuid, targetGuid: runningGuid } }],
+    });
+    const transitionGuid = transition.results[0].relationship.ea_guid;
+    const laidOut = await modeler.applyModelerMutations({
+      qeaPath: file, workspaceRoot: dir, context,
+      mutations: [{ type: 'layoutDiagram', diagramGuid, mode: 'relayout', layout: 'layered', route: true }],
+    });
+    assertEaRects(laidOut.results[0].positions, 'custom schema layout');
+    assertNoOverlaps(laidOut.results[0].positions, 'custom schema layout');
+    assert.match(laidOut.results[0].routes[transitionGuid].path, EA_PATH_RE);
+    const view = modeler.readModelerModel(file, { typeMapping: context.typeMapping }).diagrams.find((entry) => entry.ea_guid === diagramGuid);
+    assert.equal(view.type, 'Logical');
+    assert.equal(view.geometry.links.find((entry) => entry.ea_guid === transitionGuid).points.length >= 2, true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('T3 service API: tree, diagram CRUD, switchable layout and route endpoints work over HTTP', async () => {
+  const { dir, file, context, pkg } = await createViewFixture('modeler-t3-service-');
+  const service = createModelerService({ workspaceRoot: dir, qeaPath: file, source: 'root-*.qea', host: '127.0.0.1', port: 0, context });
+  let started;
+  try {
+    started = await service.start();
+    const base = `http://127.0.0.1:${started.port}`;
+    const json = async (pathname, options) => {
+      const response = await fetch(`${base}${pathname}`, options);
+      return { status: response.status, payload: await response.json() };
+    };
+    const post = (pathname, body) => json(pathname, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    const tree = await json('/api/modeler/tree');
+    assert.equal(tree.status, 200);
+    assert.ok(Array.isArray(tree.payload.diagramTypes));
+    assert.ok(tree.payload.diagramTypes.includes('Class'));
+    assert.ok(tree.payload.packages.some((entry) => Array.isArray(entry.diagrams) && entry.diagrams.length >= 1));
+
+    const diagram = await json('/api/modeler/diagrams', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ packageGuid: pkg, diagram: { name: 'HTTP T3 View', type: 'Class' } }) });
+    assert.equal(diagram.status, 200);
+    const diagramGuid = diagram.payload.result.diagram.ea_guid;
+    const elements = await json('/api/modeler/elements', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ packageGuid: pkg, diagramGuid, geometry: { left: 20, top: 120, right: 200, bottom: 30 }, element: { name: 'One', type: 'Business Actor' } }) });
+    const two = await json('/api/modeler/elements', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ packageGuid: pkg, diagramGuid, geometry: { left: 320, top: 120, right: 500, bottom: 30 }, element: { name: 'Two', type: 'Business Object' } }) });
+    assert.equal(elements.status, 200);
+    const rel = await json('/api/modeler/relationships', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ diagramGuid, relationship: { name: 'links', type: 'Association', sourceGuid: elements.payload.result.element.ea_guid, targetGuid: two.payload.result.element.ea_guid } }) });
+    assert.equal(rel.status, 200);
+    assert.match(rel.payload.result.route.path, EA_PATH_RE, 'HTTP relationship create auto-routes');
+
+    const layoutHttp = await post(`/api/modeler/diagrams/${encodeURIComponent(diagramGuid)}/layout`, { mode: 'relayout', layout: 'force', route: true });
+    assert.equal(layoutHttp.status, 200);
+    assert.equal(layoutHttp.payload.result.layout, 'force');
+    assertEaRects(layoutHttp.payload.result.positions, 'HTTP force layout');
+    assertNoOverlaps(layoutHttp.payload.result.positions, 'HTTP force layout');
+
+    const routeHttp = await post(`/api/modeler/diagrams/${encodeURIComponent(diagramGuid)}/route`, { reroute: true });
+    assert.equal(routeHttp.status, 200);
+    assert.match(routeHttp.payload.result.routes[rel.payload.result.relationship.ea_guid].path, EA_PATH_RE);
+
+    const badLayout = await post(`/api/modeler/diagrams/${encodeURIComponent(diagramGuid)}/layout`, { layout: 'nope' });
+    assert.equal(badLayout.status, 400);
+    assert.match(badLayout.payload.error, /layout must be one of/);
+
+    const renamed = await json(`/api/modeler/diagrams/${encodeURIComponent(diagramGuid)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ patch: { name: 'HTTP T3 Renamed', description: 'ok' } }) });
+    assert.equal(renamed.status, 200);
+    assert.equal(renamed.payload.result.diagram.name, 'HTTP T3 Renamed');
+
+    const summary = await json(`/api/modeler/diagrams/${encodeURIComponent(diagramGuid)}/geometry`);
+    assert.equal(summary.status, 200);
+    assert.equal(summary.payload.geometry.links.length, 1);
+    assert.match(summary.payload.geometry.links[0].path, EA_PATH_RE);
+
+    const deleted = await json(`/api/modeler/diagrams/${encodeURIComponent(diagramGuid)}`, { method: 'DELETE' });
+    assert.equal(deleted.status, 200);
+  } finally {
+    if (service) await service.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

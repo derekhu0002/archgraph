@@ -108,6 +108,7 @@ const DELIVERABLE_GUARDS = [
   ['FEATURE: archgraph-argo modeler (.qea single source, EA-compatible working-model read/write, canonical read-only, dual schema, packaging)', 'tests/modeler-qea.test.js'],
   ['FEATURE: archgraph-argo modeler HTTP service (.qea-backed API + local UI)', 'tests/modeler-service.test.js'],
   ['FEATURE: archgraph-argo modeler CLI + npm pack artifact self-check', 'tests/modeler-cli-package.test.js'],
+  ['FEATURE: archgraph-argo modeler T3 view management + auto layout/routing (.qea geometry only)', 'tests/modeler-view-layout.test.js'],
   ['FEATURE: schema bundle per-type attribute contracts (attributesByElementType)', 'tests/schema-attribute-contracts.test.js'],
   ['FEATURE: schema bundle extends inheritance (base + delta)', 'tests/schema-bundle-extends.test.js'],
   ['FEATURE: agent-discoverable ontology authoring (schema:true contract + skill + Tier 3 guardrail)', 'tests/ontology-authoring-skill.test.js'],

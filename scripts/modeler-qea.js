@@ -24,6 +24,12 @@ const semanticQea = require('../argo/scripts/qea-semantic-mcp.js');
 const text = (value) => String(value === undefined || value === null ? '' : value);
 const newGuid = () => `{${crypto.randomUUID().toUpperCase()}}`;
 const READONLY_MESSAGE = 'canonical-owned QEA object is read-only through this interface; update the canonical graph with ARGO and let projection refresh QEA';
+const DIAGRAM_TYPES = Object.freeze([
+  'Activity', 'Analysis', 'BPMN', 'Class', 'Communication', 'Component', 'Composite Structure',
+  'Custom', 'Data Modeling', 'Deployment', 'Entity Relationship', 'Flow Chart', 'Interaction Overview',
+  'Logical', 'Object', 'Package', 'Sequence', 'State Machine', 'SysML Block', 'SysML Internal Block',
+  'SysML Parametric', 'Timing', 'Use Case', 'Wireframe',
+]);
 
 function targetError(message, code) {
   const error = new Error(message);
@@ -153,7 +159,16 @@ function readModelerModel(qeaPath, options = {}) {
       parentGuid: row.Parent_ID ? (packageGuidById.get(Number(row.Parent_ID)) || null) : null,
     }));
 
-    const diagramRows = db.prepare('SELECT Diagram_ID, ea_guid FROM t_diagram ORDER BY Diagram_ID').all();
+    const diagramRows = db.prepare('SELECT Diagram_ID, Package_ID, Diagram_Type, Name, Notes, ea_guid FROM t_diagram ORDER BY Diagram_ID').all();
+    const diagramMetaByGuid = new Map(diagramRows.map((row) => [
+      text(row.ea_guid),
+      {
+        name: text(row.Name),
+        type: text(row.Diagram_Type),
+        description: text(row.Notes),
+        packageGuid: packageGuidById.get(Number(row.Package_ID)) || null,
+      },
+    ]));
     const geometryByDiagramGuid = new Map();
     for (const diagramRow of diagramRows) {
       const diagramId = Number(diagramRow.Diagram_ID);
@@ -205,8 +220,13 @@ function readModelerModel(qeaPath, options = {}) {
 
     const diagrams = doc.views.map((view) => {
       const geometry = geometryByDiagramGuid.get(text(view.ea_guid)) || { elements: [], links: [] };
+      const meta = diagramMetaByGuid.get(text(view.ea_guid)) || {};
       return {
         ...view,
+        name: meta.name || text(view.view_name),
+        type: meta.type || 'Logical',
+        description: meta.description !== undefined ? meta.description : text(view.description),
+        packageGuid: meta.packageGuid || null,
         geometry,
         members: {
           elements: [...(view.included_elements || [])],
@@ -371,6 +391,15 @@ function resolveDiagramRow(db, locator = {}) {
   throw new Error('diagram not found: ' + candidates[0]);
 }
 
+function validateDiagramType(type) {
+  const value = text(type).trim();
+  if (!value) throw new Error('diagram.type must be a non-empty EA diagram type');
+  if (!DIAGRAM_TYPES.includes(value)) {
+    throw new Error(`diagram.type must be one of the EA diagram types: ${DIAGRAM_TYPES.join(', ')}`);
+  }
+  return value;
+}
+
 function validateElementType(context, type) {
   const value = text(type).trim();
   if (!value) throw new Error('element.type is required');
@@ -508,6 +537,55 @@ function insertDiagramLink(db, diagramId, connectorId, routePath, linkGeometry) 
   ).run(diagramId, connectorId, linkGeometry || '', '', routePath || '');
 }
 
+function diagramRectMap(db, diagramId) {
+  const rows = db.prepare(
+    'SELECT o.ea_guid AS ea_guid, d.RectLeft AS RectLeft, d.RectTop AS RectTop, d.RectRight AS RectRight, d.RectBottom AS RectBottom '
+    + 'FROM t_diagramobjects d JOIN t_object o ON o.Object_ID=d.Object_ID WHERE d.Diagram_ID=?',
+  ).all(diagramId);
+  const rects = new Map();
+  for (const row of rows) {
+    const rect = rectFromColumns(row);
+    if (rect) rects.set(text(row.ea_guid), rect);
+  }
+  return rects;
+}
+
+// Generate deterministic orthogonal routes for diagram links and persist them
+// into the EA geometry columns (t_diagramlinks.Path as x:y;x:y, Geometry EDGE
+// token when empty). Only geometry columns are touched. Existing paths are
+// preserved unless reroute is explicitly requested.
+function routeDiagramLinks(db, diagramId, options = {}) {
+  const rects = diagramRectMap(db, diagramId);
+  const linkRows = db.prepare(
+    'SELECT dl.rowid AS row_id, dl.Path AS Path, dl.Geometry AS Geometry, '
+    + 'c.ea_guid AS connector_guid, s.ea_guid AS source_guid, t.ea_guid AS target_guid '
+    + 'FROM t_diagramlinks dl '
+    + 'JOIN t_connector c ON c.Connector_ID=dl.ConnectorID '
+    + 'JOIN t_object s ON s.Object_ID=c.Start_Object_ID '
+    + 'JOIN t_object t ON t.Object_ID=c.End_Object_ID '
+    + 'WHERE dl.DiagramID=? ORDER BY c.Connector_ID',
+  ).all(diagramId);
+  const onlyGuid = options.connectorGuid ? text(options.connectorGuid) : null;
+  const routes = {};
+  for (const link of linkRows) {
+    const connectorGuid = text(link.connector_guid);
+    if (onlyGuid && connectorGuid !== onlyGuid) continue;
+    if (!options.reroute && text(link.Path).trim() !== '') continue;
+    const points = layoutLib.routeOrthogonal(rects.get(text(link.source_guid)), rects.get(text(link.target_guid)));
+    if (!points.length) continue;
+    const path = layoutLib.serializeRoutePoints(points);
+    const geometry = text(link.Geometry).trim() ? text(link.Geometry) : 'EDGE=1;';
+    db.prepare('UPDATE t_diagramlinks SET Path=?,Geometry=? WHERE rowid=?').run(path, geometry, link.row_id);
+    routes[connectorGuid] = {
+      path,
+      points: syncLib.parseRoutePoints(path),
+      geometry,
+      edge: syncLib.parseEdgeToken(geometry),
+    };
+  }
+  return routes;
+}
+
 function addElement(db, mutation, context) {
   const pkg = packageByGuid(db, mutation.packageGuid);
   const element = mutation.element || {};
@@ -622,11 +700,17 @@ function addRelationship(db, mutation, context) {
     assertDraftDiagram(db, diagram);
   }
   const connectorRow = db.prepare('SELECT * FROM t_connector WHERE ea_guid=?').get(eaGuid);
+  let autoRoute = null;
   if (mutation.diagramGuid) {
     const diagram = resolveDiagramRow(db, { diagramGuid: mutation.diagramGuid });
     insertDiagramLink(db, diagram.Diagram_ID, connectorRow.Connector_ID, routePath, linkGeometry);
+    if (routePath === null) {
+      const routes = routeDiagramLinks(db, diagram.Diagram_ID, { connectorGuid: eaGuid, reroute: true });
+      autoRoute = routes[eaGuid] || null;
+    }
   }
-  return { relationship: relationshipOut(db, connectorRow, context) };
+  const out = relationshipOut(db, connectorRow, context);
+  return autoRoute ? { relationship: out, route: autoRoute } : { relationship: out };
 }
 
 function updateRelationship(db, mutation, context) {
@@ -678,6 +762,7 @@ function addDiagram(db, mutation, context) {
   if (!text(diagram.name).trim()) throw new Error('addDiagram requires diagram.name');
   const eaGuid = newGuid();
   const stereotype = text(diagram.stereotype) || text(context.typeMapping?.diagramStereotype);
+  const diagramType = validateDiagramType(text(diagram.type).trim() || 'Logical');
   let parentId = null;
   if (diagram.parentElementGuid) {
     const parentRow = resolveObjectRow(db, { guid: diagram.parentElementGuid });
@@ -685,7 +770,7 @@ function addDiagram(db, mutation, context) {
   }
   db.prepare(
     'INSERT INTO t_diagram (Package_ID,ParentID,Diagram_Type,Name,Notes,Stereotype,ea_guid) VALUES (?,?,?,?,?,?,?)',
-  ).run(pkg.Package_ID, parentId, text(diagram.type) || 'Logical', text(diagram.name), text(diagram.description), stereotype, eaGuid);
+  ).run(pkg.Package_ID, parentId, diagramType, text(diagram.name), text(diagram.description), stereotype, eaGuid);
   const row = db.prepare('SELECT * FROM t_diagram WHERE ea_guid=?').get(eaGuid);
   return { diagram: diagramOut(db, row, context) };
 }
@@ -698,7 +783,7 @@ function updateDiagram(db, mutation, context) {
   const args = [];
   if (Object.hasOwn(patch, 'name')) { set.push('Name=?'); args.push(text(patch.name)); }
   if (Object.hasOwn(patch, 'description')) { set.push('Notes=?'); args.push(text(patch.description)); }
-  if (Object.hasOwn(patch, 'type')) { set.push('Diagram_Type=?'); args.push(text(patch.type)); }
+  if (Object.hasOwn(patch, 'type')) { set.push('Diagram_Type=?'); args.push(validateDiagramType(patch.type)); }
   if (Object.hasOwn(patch, 'stereotype')) { set.push('Stereotype=?'); args.push(text(patch.stereotype)); }
   if (!set.length) throw new Error('updateDiagram patch must include name, description, type, or stereotype');
   db.prepare('UPDATE t_diagram SET ' + set.join(',') + ' WHERE Diagram_ID=?').run(...args, row.Diagram_ID);
@@ -775,15 +860,27 @@ function addExistingRelationshipToDiagram(db, mutation, context) {
       created: false,
     };
   }
-  const routePath = normalizeRouteInput(mutation);
+  const routePathInput = normalizeRouteInput(mutation);
   const linkGeometry = normalizeLinkGeometry(mutation);
-  insertDiagramLink(db, diagram.Diagram_ID, row.Connector_ID, routePath, linkGeometry);
+  insertDiagramLink(db, diagram.Diagram_ID, row.Connector_ID, routePathInput, linkGeometry);
+  let routePath = routePathInput || '';
+  let finalGeometry = linkGeometry || '';
+  if (routePathInput === null) {
+    const routes = routeDiagramLinks(db, diagram.Diagram_ID, { connectorGuid: text(row.ea_guid), reroute: true });
+    const auto = routes[text(row.ea_guid)];
+    if (auto) {
+      routePath = auto.path;
+      finalGeometry = auto.geometry;
+    }
+  }
   return {
     diagram: { ea_guid: text(diagram.ea_guid), name: text(diagram.Name) },
     relationship: relationshipOut(db, row, context),
     created: true,
-    path: routePath || '',
-    geometry: linkGeometry || '',
+    path: routePath,
+    points: syncLib.parseRoutePoints(routePath),
+    geometry: finalGeometry,
+    edge: syncLib.parseEdgeToken(finalGeometry),
   };
 }
 
@@ -861,7 +958,12 @@ function layoutDiagram(db, mutation, context) {
     if (rect) pinned[text(row.ea_guid)] = rect;
   }
   const mode = mutation.mode === 'preserve' || mutation.mode === 'relayout' ? mutation.mode : 'relayout';
-  const result = layoutLib.layoutDiagramNodes({ nodes, edges: links, pinned, mode, options: mutation.options });
+  const layoutName = layoutLib.normalizeLayoutAlgorithm(
+    mutation.layout !== undefined ? mutation.layout
+      : (mutation.options && mutation.options.layout !== undefined ? mutation.options.layout : 'layered'),
+  );
+  const options = { ...(mutation.options || {}), layout: layoutName };
+  const result = layoutLib.layoutDiagramNodes({ nodes, edges: links, pinned, mode, options });
   const byGuid = new Map(members.map((row) => [text(row.ea_guid), row]));
   const applied = {};
   for (const [id, rect] of Object.entries(result.positions || {})) {
@@ -871,12 +973,30 @@ function layoutDiagram(db, mutation, context) {
       .run(rect.left, rect.top, rect.right, rect.bottom, member.rowid);
     applied[id] = rect;
   }
+  const reroute = mutation.route === true || mutation.reroute === true
+    || Boolean(mutation.options && (mutation.options.reroute === true || mutation.options.route === true));
+  const routes = routeDiagramLinks(db, diagram.Diagram_ID, { reroute });
   return {
     diagram: { ea_guid: text(diagram.ea_guid), name: text(diagram.Name) },
     mode,
+    layout: result.layout || layoutName,
     positions: applied,
     pinned: result.pinned || [],
     placed: result.placed || [],
+    routes,
+  };
+}
+
+function routeDiagram(db, mutation, context) {
+  const diagram = resolveDiagramRow(db, mutation);
+  assertDraftDiagram(db, diagram);
+  const connectorGuid = mutation.relationshipGuid || mutation.connectorGuid || mutation.guid || null;
+  const reroute = mutation.reroute !== false;
+  const routes = routeDiagramLinks(db, diagram.Diagram_ID, { reroute, connectorGuid });
+  return {
+    diagram: { ea_guid: text(diagram.ea_guid), name: text(diagram.Name) },
+    reroute,
+    routes,
   };
 }
 
@@ -898,6 +1018,7 @@ function dispatchMutation(db, mutation, context) {
     case 'setElementGeometry': return setElementGeometry(db, mutation, context);
     case 'setRelationshipGeometry': return setRelationshipGeometry(db, mutation, context);
     case 'layoutDiagram': return layoutDiagram(db, mutation, context);
+    case 'routeDiagram': return routeDiagram(db, mutation, context);
     default: throw new Error('unsupported modeler mutation: ' + text(mutation.type));
   }
 }
@@ -961,6 +1082,7 @@ async function applyModelerMutations(options = {}) {
 }
 
 module.exports = {
+  DIAGRAM_TYPES,
   resolveQeaTarget,
   assertQeaModel,
   loadModelerSchema,

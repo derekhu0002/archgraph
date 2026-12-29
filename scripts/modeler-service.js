@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const {
+  DIAGRAM_TYPES,
   resolveQeaTarget,
   assertQeaModel,
   loadModelerSchema,
@@ -219,6 +220,29 @@ function createModelerService(options = {}) {
       if (req.method === 'GET' && pathname === '/api/modeler/diagrams') {
         return sendJson(res, 200, { diagrams: readModel().diagrams });
       }
+      if (req.method === 'GET' && pathname === '/api/modeler/tree') {
+        const model = readModel();
+        const byPackage = new Map(model.packages.map((pkg) => [pkg.ea_guid, { ...pkg, diagrams: [] }]));
+        for (const diagram of model.diagrams) {
+          const node = byPackage.get(diagram.packageGuid);
+          if (node) node.diagrams.push({
+            ea_guid: diagram.ea_guid,
+            name: diagram.name,
+            type: diagram.type,
+            description: diagram.description,
+            provenance: diagram.provenance,
+            memberCount: (diagram.geometry && diagram.geometry.elements ? diagram.geometry.elements.length : 0),
+            linkCount: (diagram.geometry && diagram.geometry.links ? diagram.geometry.links.length : 0),
+          });
+        }
+        return sendJson(res, 200, {
+          packages: [...byPackage.values()],
+          diagramTypes: DIAGRAM_TYPES,
+        });
+      }
+      if (req.method === 'GET' && pathname === '/api/modeler/diagram-types') {
+        return sendJson(res, 200, { diagramTypes: DIAGRAM_TYPES });
+      }
 
       const diagramMatch = pathname.match(/^\/api\/modeler\/diagrams\/([^/]+)$/);
       if (req.method === 'GET' && diagramMatch) {
@@ -309,7 +333,25 @@ function createModelerService(options = {}) {
       const layoutMatch = pathname.match(/^\/api\/modeler\/diagrams\/([^/]+)\/layout$/);
       if (req.method === 'POST' && layoutMatch) {
         const body = await readJsonBody(req, MAX_BODY_BYTES);
-        return sendJson(res, 200, await singleMutation({ type: 'layoutDiagram', diagramGuid: layoutMatch[1], mode: body.mode, options: body.options }, body.dryRun === true));
+        return sendJson(res, 200, await singleMutation({
+          type: 'layoutDiagram',
+          diagramGuid: layoutMatch[1],
+          mode: body.mode,
+          layout: body.layout,
+          route: body.route,
+          reroute: body.reroute,
+          options: body.options,
+        }, body.dryRun === true));
+      }
+      const routeMatch = pathname.match(/^\/api\/modeler\/diagrams\/([^/]+)\/route$/);
+      if (req.method === 'POST' && routeMatch) {
+        const body = await readJsonBody(req, MAX_BODY_BYTES);
+        return sendJson(res, 200, await singleMutation({
+          type: 'routeDiagram',
+          diagramGuid: routeMatch[1],
+          relationshipGuid: body.relationshipGuid || body.guid,
+          reroute: body.reroute !== false,
+        }, body.dryRun === true));
       }
       const diagramElementGeometryMatch = pathname.match(/^\/api\/modeler\/diagrams\/([^/]+)\/elements\/([^/]+)\/geometry$/);
       if (req.method === 'PUT' && diagramElementGeometryMatch) {
