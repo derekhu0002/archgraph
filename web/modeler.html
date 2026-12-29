@@ -342,6 +342,72 @@
     #views .attribute-row { display:block; height:21px; padding:0 4px 0 18px; white-space:nowrap; border:none; background:transparent; }
     #views .attribute-row:hover { background:#dfefff; }
     .node-caption .attribute-line { border-top:1px solid #888; margin-top:3px; text-align:left; }
+
+    .dock-stack,.dock-edge,.dock-pin,#reset-docks { display:none }
+    @media(min-width:901px) {
+      #reset-docks { display:inline-block }
+      #workspace.docking {
+        --west:0px; --east:0px; --north:0px; --south:0px;
+        padding:var(--rail-top) var(--rail-right) var(--rail-bottom) var(--rail-left);
+        grid-template-columns:var(--west) auto minmax(0,1fr) auto var(--east)!important;
+        grid-template-rows:var(--north) minmax(0,1fr) var(--south);
+      }
+      #workspace.has-left { --west:min(var(--left-width),34vw) }
+      #workspace.has-right { --east:min(var(--right-width),36vw) }
+      #workspace.has-top { --north:26% }
+      #workspace.has-bottom { --south:26% }
+      .docking #document,.docking .splitter { grid-row:2 }
+      #workspace.docking .splitter { display:none; width:5px }
+      #workspace.has-left #split-left,#workspace.has-right #split-right { display:block }
+      .docking .dock-stack { display:flex; min-width:0; min-height:0; overflow:hidden; background:#eee; gap:3px }
+      .dock-stack.left { grid-area:2/1; flex-direction:column }
+      .dock-stack.right { grid-area:2/5; flex-direction:column }
+      .dock-stack.top { grid-area:1/1/2/6 }
+      .dock-stack.bottom { grid-area:3/1/4/6 }
+      .dock-stack > :is(#left,#right,#toolbox,#notes-pane) { flex:1 1 0; min-width:0; width:auto; margin:0; border:1px solid #bfc5cb }
+      .dock-stack > #right { order:1 }
+      .dock-stack > #notes-pane { order:2 }
+      .dock-stack > #toolbox { order:3 }
+      .dock-stack:is(.left,.right) > #notes-pane { flex-grow:.55 }
+      .docking #notes-pane { background:#f1f1f1; padding:0 5px 4px }
+      .docking #notes-pane:not(.flyout),.docking #notes-pane.peek { display:flex; flex-direction:column }
+      .docking #shared-notes { flex:1; min-height:40px; max-height:none; resize:none }
+      .docking :is(#left,#right,#notes-pane,#toolbox) .dock-title {
+        display:flex; align-items:center; gap:3px; flex:none; margin:0 -5px 3px; padding:2px 5px;
+        background:#e2e5e8; color:#37414b; font:16px/24px "Segoe UI","Microsoft YaHei UI",sans-serif;
+        cursor:move; user-select:none; touch-action:none; position:sticky; top:0; z-index:2
+      }
+      .docking #toolbox .dock-title { margin:0 }
+      .dock-title:focus-within,.dock-title:hover { background:#d6e6f6!important }
+      .docking .dock-title .dock-pin { margin-left:auto; display:grid; place-items:center; width:22px; height:22px; border:none; background:transparent; padding:0; color:#414c58 }
+      #notes-pane .dock-title .dock-pin { margin-left:2px }
+      .dock-title .dock-pin:hover { background:#b9d6f4!important }
+      .dock-pin[aria-pressed=false] svg { transform:rotate(90deg) }
+      #hide-inspector,#toolbox-close { order:2 }
+      .docking .dock-edge { position:absolute; display:flex; gap:3px; z-index:38; background:#e5e5e5 }
+      .dock-edge:is(.left,.right) { top:var(--rail-top); bottom:var(--rail-bottom); flex-direction:column }
+      .dock-edge.left { left:0 }
+      .dock-edge.right { right:0 }
+      .dock-edge.top { top:0 }
+      .dock-edge.bottom { bottom:0 }
+      .dock-edge:is(.top,.bottom) { left:0; right:0 }
+      .dock-tab { background:#fafafa; border:1px solid #c3c9ce; padding:2px 10px; height:25px }
+      :is(.left,.right) > .dock-tab { writing-mode:vertical-rl; padding:10px 2px; width:25px; height:auto }
+      .dock-tab:hover { background:#d8eafa; border-color:#5289ba }
+      #workspace .flyout:not(.peek) { display:none }
+      #workspace .flyout { position:absolute; grid-area:auto; z-index:37; border:1px solid #81a5c8; box-shadow:0 3px 12px #23394d40; inset:var(--rail-top) var(--rail-right) var(--rail-bottom) var(--rail-left); margin:0; width:auto }
+      #workspace .flyout[data-side=left] { right:auto; width:min(35vw,360px) }
+      #workspace .flyout[data-side=right] { left:auto; width:min(35vw,360px) }
+      #workspace .flyout[data-side=top] { bottom:auto; height:32% }
+      #workspace .flyout[data-side=bottom] { top:auto; height:32% }
+      .dock-preview { position:absolute; inset:0; background:#438ed433; border:2px solid #448bcc; color:#164f83; pointer-events:none; z-index:99; font-size:15px }
+      .dock-preview:not([hidden]) { display:grid; place-items:center }
+      .dock-preview.left { right:72% }
+      .dock-preview.right { left:72% }
+      .dock-preview.top { bottom:74% }
+      .dock-preview.bottom { top:74% }
+      .dock-preview.center { inset:44% 37%; background:#eef7ff }
+    }
   </style>
 </head>
 <body>
@@ -413,6 +479,7 @@
 
   <div id="toolbar" role="toolbar" aria-label="建模工具栏">
     <button id="btn-toggle-left" title="显示/隐藏左栏">浏览器</button>
+    <button id="reset-docks" title="还原窗口布局">重置布局</button>
     <button id="btn-toggle-right" title="显示/隐藏右栏">特性</button>
     <span class="sep"></span>
     <button id="btn-new-element" title="新建元素">＋元素</button>

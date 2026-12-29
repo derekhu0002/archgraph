@@ -283,6 +283,7 @@ function applyPanelState(next, persist = true) {
     btnRight.setAttribute('aria-pressed', String(!rightCollapsed));
     btnRight.title = rightCollapsed ? '显示属性栏' : '隐藏属性栏';
   }
+  syncDocks?.();
   if (persist) safeStorageSet(STORAGE_KEYS.panels, JSON.stringify({ leftCollapsed, rightCollapsed }));
   if (state.graph) {
     try { state.graph.sizeDidChange(); } catch { /* ignore */ }
@@ -1093,6 +1094,7 @@ function renderToolbox() {
 
 function setToolboxOpen(open) {
   el('toolbox').hidden = !open;
+  syncDocks?.();
   el('toolbox-tab').setAttribute('aria-expanded', String(open));
   safeStorageSet('archgraph.modeler.toolbox', String(open));
 }
@@ -3410,9 +3412,7 @@ function bindSplitter(splitterId, side) {
     if (event.button !== 0) return;
     event.preventDefault();
     const startX = event.clientX;
-    const startWidth = side === 'left'
-      ? el('left').getBoundingClientRect().width
-      : el('right').getBoundingClientRect().width;
+    const startWidth = document.querySelector('.dock-stack.' + side).getBoundingClientRect().width;
     splitter.setPointerCapture && splitter.setPointerCapture(event.pointerId);
     const onMove = (moveEvent) => {
       const delta = side === 'left' ? moveEvent.clientX - startX : startX - moveEvent.clientX;
@@ -3425,10 +3425,13 @@ function bindSplitter(splitterId, side) {
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
-      safeStorageSet('archgraph.modeler.sizes', JSON.stringify({
-        leftWidth: el('left') ? Math.round(el('left').getBoundingClientRect().width) : 280,
-        rightWidth: el('right') ? Math.round(el('right').getBoundingClientRect().width) : 360,
-      }));
+      const sizes = {};
+      for (const edge of ['left', 'right']) {
+        const width = document.querySelector('.dock-stack.' + edge).getBoundingClientRect().width;
+        const preferred = parseFloat(document.documentElement.style.getPropertyValue('--' + edge + '-width'));
+        if (preferred || width) sizes[edge + 'Width'] = preferred || Math.round(width);
+      }
+      safeStorageSet('archgraph.modeler.sizes', JSON.stringify(sizes));
       if (state.graph) { try { state.graph.sizeDidChange(); } catch { /* ignore */ } }
     };
     window.addEventListener('pointermove', onMove);
@@ -3806,7 +3809,160 @@ function bindEvents() {
   });
 }
 
+// Workspace preferences belong to this browser, never to the QEA model.
+let syncDocks;
+function installDocks() {
+  const root = el('workspace');
+  const desktop = matchMedia('(min-width: 901px)');
+  const key = 'archgraph.modeler.docks.v1';
+  const sides = ['left', 'right', 'top', 'bottom'];
+  const panels = [
+    ['left', '浏览器', 'left'], ['right', '特性', 'right'],
+    ['notes-pane', '注释', 'right'], ['toolbox', '工具箱', 'home'],
+  ];
+  function make(parent, tag, cls) {
+    const node = document.createElement(tag);
+    node.className = cls;
+    parent.append(node);
+    return node;
+  }
+  const slots = {}, rails = {};
+  for (const side of sides) {
+    slots[side] = make(root, 'div', 'dock-stack ' + side);
+    rails[side] = make(root, 'div', 'dock-edge ' + side);
+  }
+  const preview = make(root, 'div', 'dock-preview');
+  preview.hidden = true;
+  let saved;
+  try { saved = JSON.parse(safeStorageGet(key)); } catch { /* defaults */ }
+  const layout = {};
+  let open, timer;
+  function close() {
+    clearTimeout(timer);
+    open?.classList.remove('peek');
+    open = null;
+  }
+  function later() {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (!open || open.matches(':hover') || open.contains(document.activeElement)) return;
+      close();
+    }, 320);
+  }
+  function save() {
+    safeStorageSet(key, JSON.stringify(layout));
+    syncDocks();
+  }
+  function drag(title, item) {
+    title.onpointerdown = e => {
+      if (e.button || e.target.closest('button') || !desktop.matches) return;
+      const start = root.getBoundingClientRect();
+      let side;
+      title.setPointerCapture(e.pointerId);
+      title.onpointermove = ev => {
+        if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 6) return;
+        const x = (ev.clientX - start.left) / start.width;
+        const y = (ev.clientY - start.top) / start.height;
+        const distances = [x, 1 - x, y, 1 - y];
+        const nearest = Math.min(...distances);
+        side = nearest >= 0 && nearest <= .31 ? sides[distances.indexOf(nearest)] : null;
+        preview.hidden = false;
+        preview.className = 'dock-preview ' + (side || 'center');
+        preview.textContent = side ? '停靠到' + ({ left:'左侧', right:'右侧', top:'顶部', bottom:'底部' })[side] : '拖到工作区边缘停靠';
+      };
+      function cancel() {
+        preview.hidden = true;
+        title.onpointermove = title.onpointerup = title.onlostpointercapture = null;
+        window.removeEventListener('keydown', escape);
+      }
+      function escape(ev) { if (ev.key === 'Escape') cancel(); }
+      window.addEventListener('keydown', escape);
+      title.onlostpointercapture = cancel;
+      title.onpointerup = () => {
+        cancel();
+        if (side) {
+          item.side = side;
+          item.auto = false;
+          save();
+        }
+      };
+    };
+  }
+  const items = panels.map(([id, name, home]) => {
+    const pane = el(id);
+    const marker = document.createComment(id);
+    pane.before(marker);
+    const title = pane.querySelector('h2.dock, header');
+    if (id === 'right') pane.prepend(title);
+    title.classList.add('dock-title');
+    title.title = '拖动标题栏到工作区边缘停靠';
+    const pin = make(title, 'button', 'dock-pin');
+    pin.innerHTML = '<svg width="15" height="15" viewBox="0 0 16 16" stroke="currentColor" fill="none"><path d="M4 2h8M5 2v6l-2 2h10l-2-2V2M8 10v5"/></svg>';
+    const tab = make(root, 'button', 'dock-tab');
+    tab.dataset.reveal = id;
+    tab.textContent = name;
+    const item = layout[id] = {
+      side: sides.includes(saved?.[id]?.side) ? saved[id].side : home,
+      auto: saved?.[id]?.auto === true,
+    };
+    pin.onclick = () => {
+      item.auto = !item.auto;
+      if (item.auto && item.side === 'home') item.side = 'left';
+      save();
+    };
+    tab.onmouseenter = tab.onclick = () => {
+      close();
+      open = pane;
+      pane.classList.add('peek');
+    };
+    tab.onmouseleave = pane.onmouseleave = pane.onfocusout = later;
+    pane.onmouseenter = () => clearTimeout(timer);
+    drag(title, item);
+    return { id, pane, marker, pin, tab, item, home };
+  });
+  document.addEventListener('pointerdown', e => {
+    if (open && !open.contains(e.target) && !e.target.closest('.dock-tab')) close();
+  }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  syncDocks = () => {
+    close();
+    root.classList.toggle('docking', desktop.matches);
+    for (const { pane, marker, pin, tab, item } of items) {
+      const { side, auto } = item;
+      const home = !desktop.matches || side === 'home';
+      const visible = !pane.hidden && !pane.classList.contains('collapsed');
+      tab.remove();
+      pane.classList.toggle('flyout', !home && auto);
+      pane.dataset.side = side;
+      pin.title = pin.ariaLabel = auto ? '固定' : '取消固定（自动隐藏）';
+      pin.setAttribute('aria-pressed', String(!auto));
+      if (home) {
+        if (marker.nextSibling !== pane) marker.after(pane);
+      } else if (auto) {
+        if (pane.parentNode !== root) root.append(pane);
+        if (visible) rails[side].append(tab);
+      } else if (pane.parentNode !== slots[side]) slots[side].append(pane);
+    }
+    for (const side of sides) {
+      const used = [...slots[side].children].some(p => !p.hidden && !p.classList.contains('collapsed'));
+      root.classList.toggle('has-' + side, used);
+      root.style.setProperty('--rail-' + side, rails[side].childElementCount ? '25px' : '0px');
+    }
+    requestAnimationFrame(() => state.graph?.sizeDidChange());
+  };
+  el('reset-docks').onclick = () => {
+    for (const { item, home } of items) Object.assign(item, { side: home, auto: false });
+    for (const side of ['left','right']) document.documentElement.style.removeProperty('--' + side + '-width');
+    safeStorageSet('archgraph.modeler.sizes', '{}');
+    applyPanelState({ leftCollapsed: false, rightCollapsed: false });
+    save();
+  };
+  desktop.addEventListener('change', syncDocks);
+  syncDocks();
+}
+
 function initModeler() {
+  installDocks();
   loadRecentDiagrams();
   const prefs = readPanelPrefs();
   const narrow = window.innerWidth <= 900;

@@ -1275,3 +1275,67 @@ test('AT-modeler-t4-08: parallel links stay individually selectable when changin
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('AT-modeler-t4-09: workspace docking and auto hide', async t => {
+  const probe = probeBrowser();
+  if (!probe.ok) return t.skip(probe.reason);
+  const { dir, service, base } = await startFixture('modeler-docking-');
+  const browser = await probe.pw.chromium.launch({ headless: true, executablePath: probe.executablePath });
+  try {
+    // GIVEN an open desktop with Notes visible
+    const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+    page.setDefaultTimeout(5000);
+    await page.goto(base);
+    await page.waitForSelector('#notes-pane header');
+    const doc = () => page.locator('#document').boundingBox();
+    const before = await doc();
+    // WHEN dragging Notes to each edge of the workspace
+    const workspace = await page.locator('#workspace').boundingBox();
+    const notes = () => page.locator('#notes-pane').boundingBox();
+    async function dock(x, y) {
+      const handle = await page.locator('#notes-pane header strong').boundingBox();
+      await page.mouse.move(handle.x + 8, handle.y + 8);
+      await page.mouse.down();
+      await page.mouse.move(workspace.x + workspace.width * x, workspace.y + workspace.height * y, { steps: 12 });
+      await page.mouse.up();
+    }
+    await dock(.5, .02);
+    assert.ok((await notes()).y < (await doc()).y);
+    await dock(.02, .5);
+    assert.ok((await notes()).x < (await doc()).x);
+    await dock(.98, .5);
+    assert.ok((await notes()).x > (await doc()).x + (await doc()).width);
+    await dock(.5, .98);
+    // THEN pinned panels consume space and unpinned panels overlay without reflow
+    assert.ok((await doc()).height < before.height);
+    await page.click('#notes-pane .dock-pin');
+    assert.ok(await page.isHidden('#notes-pane'));
+    const tab = page.locator('[data-reveal="notes-pane"]');
+    await tab.hover();
+    await page.waitForSelector('#notes-pane');
+    const overlay = await doc();
+    assert.ok(overlay.height > before.height - 40);
+    await page.hover('#graph-container');
+    await page.waitForSelector('#notes-pane', { state: 'hidden' });
+    assert.deepEqual(await doc(), overlay);
+    await page.reload();
+    await tab.hover();
+    await page.click('#notes-pane .dock-pin');
+    await page.reload();
+    await page.waitForSelector('#notes-pane');
+    assert.ok((await doc()).height < before.height);
+    await page.click('#reset-docks');
+    assert.equal((await doc()).height, before.height);
+    await page.click('#toolbox-tab');
+    for (const id of ['left', 'right', 'toolbox']) {
+      await page.click('#' + id + ' .dock-pin');
+      await page.locator('[data-reveal="' + id + '"]').hover();
+      await page.click('#' + id + ' .dock-pin');
+      assert.ok(await page.isVisible('#' + id));
+    }
+  } finally {
+    await browser.close();
+    await service.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
