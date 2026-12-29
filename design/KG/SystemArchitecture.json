@@ -16730,6 +16730,43 @@
           "description": "design/KG/SystemArchitecture.json; archgraph.qea（ARG-47 项目二 TARA 详解文章撰写与平台适配任务总结 T2 记忆）"
         }
       ]
+    },
+    {
+      "id": "modeler-t1-001",
+      "type": "Work Package",
+      "name": "自研建模工具 T1：archgraph-argo modeler 命令与 .qea 数据源接入",
+      "parent": "1249",
+      "description": "ARG-58 / ARG-22（2026-12-29 用户确认）：保留 EA，新增自研可视化建模工具，以 `npx archgraph-argo modeler` 命令随 archgraph-argo npm 包发布；唯一数据源为工作区 `.qea`（EA 同款 SQLite 模型），规格与 EA 一致。\n\nT1 基础层交付：\n1. npm 打包与命令：package.json 新增 `archgraph-argo` bin（modeler 子命令，保留 argo-deploy/argo-init），files 纳入服务端脚本/静态 UI/vendored MaxGraph。\n2. 启动：零配置本地 Web 服务（127.0.0.1，默认 8787），支持 --workspace/--qea/--port/--host/--no-open；.qea 目标解析与 argo-init 一致（--qea > ARGO_EA_QEA 存在文件 > 根唯一 *.qea，仓外路径合法，缺失/多义/旧格式清晰报错且不破坏文件）。\n3. 读取层 scripts/modeler-qea.js：复用 qea-draft-target + qea-semantic-mcp 语义读取；读 t_package/t_diagram/t_diagramobjects(RectLeft/Top/Right/Bottom)/t_diagramlinks(Path/Geometry)；区分 qea-working-model 与 canonical-projection（后者只读）。\n4. 写入层：元素/关系/图/图成员/图连接/几何布局 create/update/delete；EA 表结构/列与坐标约定（x 向右、y 向上、top>bottom、路由 x:y;x:y）；类型/stereotype 来自 workspace schema bundle（默认 ArchiMate 3.2 与仓库自定义 Acme + UML 2 State Machine 双模式）；写前备份到 .argo/temp/qea-backups/，跨进程文件锁 + SQLite 事务；schema_id/schema_view_id 锚定的 canonical 投影行禁止修改/删除；不写 canonical JSON / Neo4j；纯布局不改变语义 draftRevision（ARG-39）。\n5. 测试：tests/modeler-qea.test.js、tests/modeler-service.test.js、tests/modeler-cli-package.test.js；验收守护登记。",
+      "testcases": [
+        {
+          "name": "AT-modeler-t1-01",
+          "type": "Acceptance Test",
+          "Input": "tests/modeler-qea.test.js",
+          "acceptanceCriteria": "tests/modeler-qea.test.js",
+          "description": "GIVEN 临时 .qea fixture 与工作区 schema；WHEN 解析 .qea 目标并执行 working-model 读写；THEN EA 表/列/坐标/stereotype 一致，canonical 投影行只读不变，备份/锁/事务生效，纯布局不改变语义 revision，默认与自定义 schema 双模式通过。"
+        },
+        {
+          "name": "AT-modeler-t1-02",
+          "type": "Acceptance Test",
+          "Input": "tests/modeler-service.test.js",
+          "acceptanceCriteria": "tests/modeler-service.test.js",
+          "description": "GIVEN 以 .qea 为唯一数据源的模型器 HTTP 服务；WHEN 调用读取/变更/几何/布局 API；THEN 服务返回 .qea 数据并持久化到 EA 几何表，静态 UI 与 vendored 资源可访问。"
+        },
+        {
+          "name": "AT-modeler-t1-03",
+          "type": "Acceptance Test",
+          "Input": "tests/modeler-cli-package.test.js",
+          "acceptanceCriteria": "tests/modeler-cli-package.test.js",
+          "description": "GIVEN archgraph-argo npm 包；WHEN npm pack 清单检查并运行 archgraph-argo modeler；THEN 打包产物含 modeler 脚本/UI/vendored MaxGraph，命令可启动本地服务，缺失 .qea 报错清晰且不产生文件。"
+        }
+      ],
+      "attributes": [
+        {
+          "name": "commit",
+          "value": "98b2430",
+          "description": "bin/archgraph-argo.js; package.json; scripts/modeler-cli.js; scripts/modeler-qea.js; scripts/modeler-service.js; web/modeler.html; web/modeler.js; tests/modeler-qea.test.js; tests/modeler-service.test.js; tests/modeler-cli-package.test.js; tests/acceptance-guardian.test.js; tests/overseer-ltm-layering.test.js; tests/ea-web-browser.test.js; tests/ea-web-shell.test.js"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -20068,7 +20105,8 @@
         "2765",
         "2766",
         "subgraph-semantic-retrieval-001",
-        "ea-tooling-diagram-001"
+        "ea-tooling-diagram-001",
+        "modeler-t1-001"
       ],
       "included_relationships": [
         "1980",
