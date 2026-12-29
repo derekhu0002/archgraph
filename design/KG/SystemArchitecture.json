@@ -8418,6 +8418,11 @@
         {
           "name": "deliveryStatus",
           "value": "delivered"
+        },
+        {
+          "name": "commit",
+          "value": "65ee9e0",
+          "description": "argo/scripts/ea-qea-sync-lib.js; argo/scripts/systemarchitecture-mcp-server.js; tests/architecture-view-context.test.js; tests/ea-qea-sync.test.js（EA 坐标约定 top>bottom 修复 ARG-66）"
         }
       ],
       "testcases": [
@@ -8426,7 +8431,7 @@
           "type": "Acceptance Test",
           "Input": "tests/architecture-view-context.test.js",
           "acceptanceCriteria": "tests/architecture-view-context.test.js",
-          "description": "GIVEN getArchitectureViewContext includeEaGeometry=true 的 geometry.relationships；WHEN 读取任一视图成员连接器；THEN path 为 EA 真实走线串（绝不含 'SX='/'EDGE=' 覆盖令牌）、points 为解析出的 [{x,y}]、geometry 单列保留覆盖串、edge 为 EDGE 令牌；带拐点连接器 points 非空，自动布线连接器 path='' 且 points=[]。"
+          "description": "GIVEN getArchitectureViewContext includeEaGeometry=true 的 geometry；WHEN 读取视图成员元素矩形与连接器；THEN geometry.elements 为 .qea 原样透传的 EA 坐标矩形（left<right、top>bottom，y 向上，不归一化/不翻转）；geometry.relationships 上 path 为 EA 真实走线串（绝不含 'SX='/'EDGE=' 覆盖令牌）、points 为解析出的 [{x,y}]、geometry 单列保留覆盖串、edge 为 EDGE 令牌；带拐点连接器 points 非空，自动布线连接器 path='' 且 points=[]。"
         }
       ]
     },
@@ -17011,6 +17016,36 @@
           "description": "design/KG/SystemArchitecture.json; archgraph.qea（WP modeler-t4-001 + AT-modeler-t4-01..02 登记）"
         }
       ]
+    },
+    {
+      "id": "overseer-arg66-view-context-geometry-fix-001",
+      "type": "Business Object",
+      "name": "任务总结：EA 视图几何坐标约定修复（ARG-66）",
+      "parent": "project-overseer-001",
+      "description": "任务总结（2026-12-29 · ARG-66 · 项目经理·archgraph）：修复 T2 提交 a7cc462 重写 archgraph.qea 几何导致 architecture-view-context 测试回归（ARG-63 AC7）。\n\n【结果与证据】\n- 缺陷：tests/architecture-view-context.test.js 在 T2 交付 HEAD 7be3254 失败（element 1310 rect must be sane：旧断言 g.top < g.bottom，而 .qea 实际 top>bottom）。根因：a7cc462 的 .qea 投影把 t_diagramobjects 几何统一为 EA 坐标约定（x 向右、y 向上、top>bottom；全库 654/654 行 top>bottom，元素 1310/视图 176 为 left=40,top=-40,right=220,bottom=-130），旧测试仍断言 top<bottom。\n- 契约裁决：采用 EA 坐标约定 top>bottom；readViewDiagramGeometry 原样透传 .qea 存储值、不做归一化/翻转（与 argo/scripts/ea-diagram-layout.js 及 modeler T1–T4 一致）。\n- 修复 commit 65ee9e0：argo/scripts/ea-qea-sync-lib.js（readViewDiagramGeometry 注释明确原样 EA 坐标）；argo/scripts/systemarchitecture-mcp-server.js（getArchitectureViewContext includeEaGeometry 描述明确 EA 坐标约定）；tests/architecture-view-context.test.js（断言 left<right && top>bottom）；tests/ea-qea-sync.test.js（几何读取夹具改用 EA 约定 rect 并断言原样读回）。\n- 图谱/AT 更新：更新 AT-overseer-view-geometry-route-fix-01 描述（补充 geometry.elements 遵循 EA 坐标约定）；新增本 T2 总结元素；同步 tests/overseer-ltm-layering.test.js 成员清单（含并行 ARG-62 的 overseer-arg62-modeler-t4-001）。\n- 验证：node --test tests/architecture-view-context.test.js tests/ea-qea-sync.test.js tests/argo-mcp-tools.test.js 26 pass / 0 fail；全量 npm test 结果待回填；validateSystemArchitecture passed。\n\n【关键决策】不选择“读取归一化到 top<bottom”——会掩盖 EA 原生坐标约定、与 modeler/布局引擎写入冲突，且破坏 raw readback 语义；采用“读取原样透传 + 测试/文档按 EA 约定”。不修改 .qea（活草稿模型，禁止 git 回退）。\n\n【陷阱与修复】症状：测试断言 top<bottom 失败；原因：T2 投影把几何统一为 EA 约定后旧断言过时；修复：测试断言与读取契约文档对齐。另：并行 T4 提交 7616966 向 overseer-modeler-001 新增 overseer-arg62-modeler-t4-001 但未同步 exact-membership 测试，本修复一并更新清单。\n\n【本次 T2 目标】overseer-modeler-001 下元素 overseer-arg66-view-context-geometry-fix-001\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-arg66-view-context-geometry-fix-001",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "ACTIVE"
+        },
+        {
+          "name": "sessionDate",
+          "value": "2026-12-29"
+        },
+        {
+          "name": "issue",
+          "value": "ARG-66"
+        },
+        {
+          "name": "commit",
+          "value": "65ee9e0",
+          "description": "argo/scripts/ea-qea-sync-lib.js; argo/scripts/systemarchitecture-mcp-server.js; tests/architecture-view-context.test.js; tests/ea-qea-sync.test.js"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -22188,7 +22223,8 @@
       "description": "项目总管长期记忆的建模工具主题分层视图：承载自研建模工具（archgraph-argo modeler）T1/T2/T3 任务总结，避免 core LTM 视图超过 30 成员上限。",
       "included_elements": [
         "overseer-arg59-modeler-t2-001",
-        "overseer-arg62-modeler-t4-001"
+        "overseer-arg62-modeler-t4-001",
+        "overseer-arg66-view-context-geometry-fix-001"
       ]
     }
   ]

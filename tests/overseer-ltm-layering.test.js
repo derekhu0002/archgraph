@@ -66,6 +66,8 @@ const MEMBERS_BY_VIEW = {
   ],
   'overseer-modeler-001': [
     'overseer-arg59-modeler-t2-001',
+    'overseer-arg62-modeler-t4-001',
+    'overseer-arg66-view-context-geometry-fix-001',
   ],
 };
 
