@@ -2150,17 +2150,18 @@ const connectors = connectorTools({ state, el, diagramLocator, edgeCellId, verte
 function edgeStyle(rel, link) {
   const canonical = Boolean(rel && rel.provenance === 'canonical-projection');
   const type = rel?.type;
-  const diamond = type === 'Aggregation' || type === 'Composition';
+  const diamond = type === 'Aggregation' || type === 'Composition' || link.composition;
+  const reverse = link.composition?.reverse;
   const triangle = type === 'Realization' || type === 'Specialization';
   const dashed = ['Access', 'Realization', 'Influence', 'Flow'].includes(type);
   return {
     movable: false, disconnectable: false, bendable: false, cloneable: false,
     rounded: connectors.modeOf(link) === 'orthogonal-rounded',
     curved: connectors.modeOf(link) === 'bezier',
-    startArrow: diamond ? 'diamond' : 'none',
-    startFill: type === 'Composition' ? 1 : 0,
-    endArrow: diamond ? 'none' : triangle ? 'block' : 'open',
-    endFill: 0,
+    startArrow: diamond && !reverse ? 'diamond' : 'none',
+    startFill: type === 'Composition' || link.composition ? 1 : 0,
+    endArrow: reverse ? 'diamond' : diamond ? 'none' : triangle ? 'block' : 'open',
+    endFill: reverse ? 1 : 0,
     strokeColor: canonical ? '#695886' : '#343434',
     fontColor: '#242424',
     labelBackgroundColor: '#ffffff',
@@ -2169,7 +2170,28 @@ function edgeStyle(rel, link) {
   };
 }
 
+// Paint enclosing elements first so a nested part remains selectable.
+function diagramPaintOrder(diagram) {
+  const parents = new Map();
+  const elements = new Map(diagram.geometry.elements.map(p => [p.ea_guid, p]));
+  for (const { composition } of diagram.geometry.links) {
+    if (!composition?.nested) continue;
+    if (!parents.has(composition.part)) parents.set(composition.part, []);
+    parents.get(composition.part).push(composition.whole);
+  }
+  const ordered = new Set();
+  function visit(placed) {
+    if (!placed || ordered.has(placed)) return;
+    for (const id of parents.get(placed.ea_guid) || []) visit(elements.get(id));
+    ordered.add(placed);
+  }
+  for (const placed of elements.values()) visit(placed);
+  return [...ordered];
+}
+
 function renderCanvas() {
+  cancelCanvasGesture();
+  el('resize-outline').hidden = true;
   el('connector-handles').replaceChildren();
   cancelConnector();
   destroyGraph();
@@ -2216,7 +2238,8 @@ function renderCanvas() {
   const dataModel = graph.getDataModel();
   graph.batchUpdate(() => {
     const parent = graph.getDefaultParent();
-    for (const placed of diagram.geometry.elements) {
+    state.paintOrder = diagramPaintOrder(diagram);
+    for (const placed of state.paintOrder) {
       const element = findElement(placed.ea_guid);
       const rect = normalizeRect(placed.geometry) || { left: 40, top: 140, right: 220, bottom: 60 };
       state.diagramRects.set(placed.ea_guid, rect);
@@ -2233,6 +2256,7 @@ function renderCanvas() {
       });
     }
     for (const link of diagram.geometry.links) {
+      if (link.hidden || link.composition?.nested) continue;
       const rel = findRelationship(link.ea_guid);
       if (!rel) continue;
       const sourceGuid = rel.source_id || (rel.source && rel.source.ea_guid);
@@ -2333,7 +2357,6 @@ function fitCanvas() {
 async function handleCellsMoved(move) {
   if (state.suppressMove || !state.currentDiagram || !state.graph) return;
   const diagram = state.currentDiagram;
-  const locator = diagramLocator(diagram);
   const dataModel = state.graph.getDataModel();
   // A single-node drop onto a different element is a link gesture. Restore
   // the pre-drag geometry in the same graph transaction before any QEA write.
@@ -2344,7 +2367,9 @@ async function handleCellsMoved(move) {
     const source = parseCellId(cell.getId());
     const previous = source && state.lastPositions.get(source.eaGuid);
     const target = previous && vertexGuidAtPoint(pointer.clientX, pointer.clientY, source.eaGuid);
-    if (target && source.kind === 'element') {
+    const placingPart = target && diagram.geometry.links.some(({ composition }) =>
+      composition?.whole === target && composition.part === source.eaGuid);
+    if (target && source.kind === 'element' && !placingPart) {
       const geometry = cell.getGeometry().clone();
       geometry.x = previous.left;
       geometry.y = -previous.top;
@@ -2355,9 +2380,17 @@ async function handleCellsMoved(move) {
       return;
     }
   }
+  await saveElementBounds();
+}
+
+async function saveElementBounds(resizedGuid) {
+  const diagram = state.currentDiagram;
+  const locator = diagramLocator(diagram);
+  const dataModel = state.graph.getDataModel();
   const forward = [];
   const inverse = [];
   for (const placed of diagram.geometry.elements) {
+    if (resizedGuid && placed.ea_guid !== resizedGuid) continue;
     const cell = dataModel.getCell(vertexCellId(placed.ea_guid));
     if (!cell) continue;
     const geometry = cell.getGeometry();
@@ -2368,7 +2401,9 @@ async function handleCellsMoved(move) {
     const height = Math.max(20, Math.round(geometry.height));
     let left = Math.round(geometry.x);
     let top = Math.round(-geometry.y);
-    if (state.snapToGrid) {
+    if (left === previous.left && top === previous.top && width === previous.right - previous.left &&
+        height === previous.top - previous.bottom) continue;
+    if (!resizedGuid && state.snapToGrid) {
       left = Math.round(left / 20) * 20;
       top = Math.round(top / 20) * 20;
     }
@@ -2413,7 +2448,7 @@ async function handleCellsMoved(move) {
     if (stripEndpoints) forward.push(stripEndpoints);
     if (stripEndpoints || (link.mode === 2 && rel?.provenance !== 'canonical-projection')) inverse.push(connectors.snapshot(link));
   }
-  await runCommand({ label: '移动元素', forward, inverse, viewport: connectors.viewport() });
+  await runCommand({ label: resizedGuid ? '调整元素大小' : '移动元素', forward, inverse, viewport: connectors.viewport() });
 }
 
 function relationshipsForElement(guid) {
@@ -2907,7 +2942,7 @@ function addSelectedToView() {
 function vertexGuidAtPoint(clientX, clientY, excludeGuid) {
   if (!state.graph || !state.currentDiagram) return null;
   const view = state.graph.getView();
-  for (const placed of (state.currentDiagram.geometry.elements || [])) {
+  for (const placed of [...state.paintOrder].reverse()) {
     if (placed.ea_guid === excludeGuid) continue;
     const cell = state.graph.getDataModel().getCell(vertexCellId(placed.ea_guid));
     if (!cell) continue;
@@ -2983,6 +3018,7 @@ function updateConnectOverlay(clientX, clientY) {
 }
 
 function updateQuickLink() {
+  updateResizeOutline();
   updateBrush();
   const arrow = el('quick-link');
   arrow.hidden = true;
@@ -3522,12 +3558,82 @@ function handleAction(action, payload) {
   }
 }
 
+function canResize(guid) {
+  return state.currentDiagram?.provenance !== 'canonical-projection' &&
+    findElement(guid)?.provenance !== 'canonical-projection' && !state.connectMode;
+}
+
+function updateResizeOutline() {
+  const outline = el('resize-outline');
+  outline.hidden = true;
+  const selected = state.selection;
+  if (!state.graph || state.multiSelection.length > 1 || selected?.kind !== 'element' || !canResize(selected.eaGuid)) return;
+  const cell = state.graph.getDataModel().getCell(vertexCellId(selected.eaGuid));
+  const node = cell && state.graph.getView().getState(cell);
+  if (!node) return;
+  const canvas = el('graph-container');
+  Object.assign(outline.style, { left: node.x - canvas.scrollLeft + 'px', top: node.y - canvas.scrollTop + 'px',
+    width: node.width + 'px', height: node.height + 'px' });
+  outline.hidden = false;
+}
+
+// Hit test in screen pixels, including the outer half of a border at any zoom.
+function resizeHit(event) {
+  const canvas = el('graph-container');
+  if (!state.graph || state.busy || state.connectMode || !canvas.contains(event.target)) return null;
+  const bounds = canvas.getBoundingClientRect();
+  const x = event.clientX - bounds.left + canvas.scrollLeft;
+  const y = event.clientY - bounds.top + canvas.scrollTop;
+  const graph = state.graph, view = graph.getView();
+  for (let i = state.paintOrder.length - 1; i >= 0; i--) {
+    const guid = state.paintOrder[i].ea_guid;
+    const cell = graph.getDataModel().getCell(vertexCellId(guid));
+    const box = cell && view.getState(cell);
+    if (!box) continue;
+    const left = x-box.x, right = box.width-left, top = y-box.y, bottom = box.height-top;
+    if (Math.min(left,right,top,bottom) < -4) continue;
+    const side = bottom <= 8 && right <= 8 ? 'se' : right <= 4 ? 'e' : left <= 4 ? 'w' :
+      bottom <= 4 ? 's' : top <= 4 ? 'n' : null;
+    if (side && canResize(guid)) return { guid, cell, side };
+    if (Math.min(left,right,top,bottom) >= 0) break;
+  }
+  return null;
+}
+
+function resizeCursor(hit) {
+  const canvas = el('graph-container');
+  canvas.classList.toggle('sizing', Boolean(hit));
+  if (hit) canvas.style.setProperty('--size-cursor', hit.side + '-resize');
+}
+
+function previewResize(gesture, dx, dy) {
+  const { cell, initial, side } = gesture.resize;
+  const next = initial.clone();
+  const scale = gesture.graph.getView().scale;
+  const x = Math.round(dx / scale), y = Math.round(dy / scale);
+  if (side === 'w') {
+    next.width = Math.max(20, initial.width - x);
+    next.x += initial.width - next.width;
+  } else if (side.includes('e')) next.width = Math.max(20, initial.width + x);
+  if (side === 'n') {
+    next.height = Math.max(20, initial.height - y);
+    next.y += initial.height - next.height;
+  } else if (side.includes('s')) next.height = Math.max(20, initial.height + y);
+  gesture.graph.getDataModel().setGeometry(cell, next);
+  updateCanvasChrome();
+}
+
 function beginCanvasGesture(event) {
   const graph = state.graph;
   if (!graph || !state.currentDiagram || state.canvasGesture || state.dragConnect) return;
   const pan = event.button === 1;
   const canvas = el('graph-container');
-  if (!pan) {
+  const resize = event.button === 0 && resizeHit(event);
+  if (resize) {
+    resize.initial = resize.cell.getGeometry().clone();
+    selectObject('element', resize.guid, { selectCell: true });
+    resizeCursor(resize);
+  } else if (!pan) {
     if (event.button !== 0 || state.connectMode || !canvas.contains(event.target) ||
         event.target.closest('[data-modeler-guid], [data-connector-label]') ||
         vertexGuidAtPoint(event.clientX, event.clientY)) return;
@@ -3539,7 +3645,7 @@ function beginCanvasGesture(event) {
   canvas.focus({ preventScroll: true });
   const view = graph.getView();
   state.canvasGesture = {
-    graph, pan, pointerId: event.pointerId, shift: event.shiftKey,
+    graph, pan, resize, pointerId: event.pointerId, shift: event.shiftKey,
     x: event.clientX, y: event.clientY, tx: view.translate.x, ty: view.translate.y,
   };
   canvas.setPointerCapture(event.pointerId);
@@ -3552,6 +3658,7 @@ function moveCanvasGesture(event) {
   if (gesture.graph !== state.graph) return cancelCanvasGesture();
   event.preventDefault();
   const dx = event.clientX - gesture.x, dy = event.clientY - gesture.y;
+  if (gesture.resize) return previewResize(gesture, dx, dy);
   if (gesture.pan) {
     const view = gesture.graph.getView();
     view.setTranslate(gesture.tx + dx / view.scale, gesture.ty + dy / view.scale);
@@ -3566,10 +3673,12 @@ function moveCanvasGesture(event) {
   });
 }
 
-function cancelCanvasGesture(event) {
+function cancelCanvasGesture(event, commit = false) {
   const gesture = state.canvasGesture;
   if (!gesture || (event?.pointerId != null && gesture.pointerId !== event.pointerId)) return;
   state.canvasGesture = null;
+  resizeCursor(null);
+  if (gesture.resize && !commit && state.graph === gesture.graph) previewResize(gesture, 0, 0);
   const canvas = el('graph-container');
   if (canvas.hasPointerCapture(gesture.pointerId)) canvas.releasePointerCapture(gesture.pointerId);
   canvas.classList.remove('panning');
@@ -3579,7 +3688,11 @@ function cancelCanvasGesture(event) {
 function finishCanvasGesture(event) {
   const gesture = state.canvasGesture;
   if (!gesture || gesture.pointerId !== event.pointerId) return;
-  cancelCanvasGesture();
+  cancelCanvasGesture(event, true);
+  if (gesture.resize && gesture.graph === state.graph) {
+    saveElementBounds(gesture.resize.guid).catch(error => feedback(error.message, 'error'));
+    return;
+  }
   if (gesture.pan || gesture.graph !== state.graph) return;
   const left = Math.min(gesture.x, event.clientX), right = Math.max(gesture.x, event.clientX);
   const top = Math.min(gesture.y, event.clientY), bottom = Math.max(gesture.y, event.clientY);
@@ -3930,6 +4043,10 @@ function bindEvents() {
   });
   container.addEventListener('pointerdown', onConnectPointerDown, true);
   el('canvas-wrap').addEventListener('pointerdown', beginCanvasGesture, true);
+  container.addEventListener('pointermove', event => {
+    if (!event.buttons && !state.canvasGesture) resizeCursor(resizeHit(event));
+  });
+  container.addEventListener('pointerleave', () => { if (!state.canvasGesture) resizeCursor(null); });
   container.addEventListener('lostpointercapture', cancelCanvasGesture);
   window.addEventListener('pointercancel', cancelCanvasGesture, true);
   window.addEventListener('blur', cancelCanvasGesture);

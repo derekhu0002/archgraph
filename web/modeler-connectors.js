@@ -267,7 +267,7 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
   function install(graph, diagram) {
     drag = slide = null;
     layer.replaceChildren();
-    links = new Map(diagram.geometry.links.map(link => [edgeCellId(link.ea_guid), link]));
+    links = new Map(diagram.geometry.links.filter(link => !link.hidden && !link.composition?.nested).map(link => [edgeCellId(link.ea_guid), link]));
     groupParallelLinks();
     const boxes = new Map(diagram.geometry.elements.map(e => {
       const r = e.geometry;
@@ -595,7 +595,7 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
       const from = rel?.source_id || rel?.source?.ea_guid;
       const to = rel?.target_id || rel?.target?.ea_guid;
       const a = boxes.get(from), b = boxes.get(to);
-      if (!a || !b || a === b || link.hidden || !writable(link)) {
+      if (!a || !b || a === b || link.hidden || link.composition?.nested || !writable(link)) {
         plan.skipped++;
         continue;
       }

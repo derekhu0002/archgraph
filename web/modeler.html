@@ -117,6 +117,10 @@
     #connect-overlay line { stroke:#277ab7; stroke-width:2; stroke-dasharray:5 4; }
     #connect-overlay circle { fill:#277ab7; }
     #connect-target-ring { position:absolute; z-index:6; pointer-events:none; border:2px solid var(--warn); border-radius:6px; box-shadow:0 0 10px rgba(255,180,84,.55); display:none; }
+    #resize-outline { position:absolute; pointer-events:none; border:1px solid #4183c4; z-index:6; }
+    #resize-outline i { position:absolute; width:7px; height:7px; background:white; border:1px solid #2265a7; transform:translate(-50%,-50%); }
+    #resize-outline i:last-child { background:#3884c8; width:9px; height:9px; }
+    #graph-container.sizing, #graph-container.sizing * { cursor:var(--size-cursor)!important; }
     #marquee-overlay { position:absolute; z-index:7; pointer-events:none; border:1px dashed #277ab7; background:rgba(77,163,255,.12); display:none; }
     #graph-container.panning, #graph-container.panning * { cursor:grabbing!important; }
     .connect-mode #graph-container { cursor:crosshair; }
@@ -622,6 +626,11 @@
       </button>
       <div id="relationship-menu" hidden role="menu" aria-label="选择关系"></div>
       <div id="connect-target-ring"></div>
+      <div id="resize-outline" aria-hidden="true" hidden>
+        <i style="left:50%;top:0"></i><i style="left:50%;top:100%"></i>
+        <i style="left:0;top:50%"></i><i style="left:100%;top:50%"></i>
+        <i style="left:100%;top:100%"></i>
+      </div>
       <div id="marquee-overlay"></div>
       <div class="meta" id="canvas-hint">从左侧选择一个视图开始建模；坐标直接写入 .qea 的 EA 几何表。</div>
       <div id="loading-overlay" hidden><div class="spinner"></div><span>加载模型中…</span></div>

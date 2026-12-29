@@ -215,11 +215,27 @@ function readModelerModel(qeaPath, options = {}) {
       });
       const linkRows = db.prepare(
         'SELECT c.ea_guid AS ea_guid, c.Name AS name, dl.Path AS Path, dl.Geometry AS Geometry, '
-        + 'dl.Style AS Style, dl.Hidden AS Hidden '
+        + 'dl.Style AS Style, dl.Hidden AS Hidden, c.SourceIsAggregate, c.DestIsAggregate, '
+        + 'src.ea_guid AS sourceGuid, dst.ea_guid AS targetGuid '
         + 'FROM t_diagramlinks dl JOIN t_connector c ON c.Connector_ID=dl.ConnectorID '
+        + 'LEFT JOIN t_object src ON src.Object_ID=c.Start_Object_ID '
+        + 'LEFT JOIN t_object dst ON dst.Object_ID=c.End_Object_ID '
         + 'WHERE dl.DiagramID=? ORDER BY dl.ConnectorID',
       ).all(diagramId);
+      const bounds = new Map(elements.map(e => [e.ea_guid, e.geometry]));
       const links = linkRows.map((row) => {
+        // EA marks the whole with aggregation kind 2. Do not persist this
+        // derived suppression as an explicit hide on the diagram link.
+        const reverse = Number(row.DestIsAggregate) === 2;
+        let composition;
+        if (reverse || Number(row.SourceIsAggregate) === 2) {
+          const whole = reverse ? row.targetGuid : row.sourceGuid;
+          const part = reverse ? row.sourceGuid : row.targetGuid;
+          const w = bounds.get(whole), p = bounds.get(part);
+          const nested = Boolean(w && p && whole !== part && w.left <= p.left && w.right >= p.right &&
+            w.top >= p.top && w.bottom <= p.bottom && (w.right - w.left > p.right - p.left || w.top - w.bottom > p.top - p.bottom));
+          composition = { whole, part, nested, reverse };
+        }
         const routePath = text(row.Path);
         const geometry = text(row.Geometry);
         return {
@@ -231,6 +247,7 @@ function readModelerModel(qeaPath, options = {}) {
           edge: syncLib.parseEdgeToken(geometry),
           ...linkStyle(row.Style),
           hidden: Number(row.Hidden) === 1,
+          ...(composition ? { composition } : {}),
         };
       });
       geometryByDiagramGuid.set(text(diagramRow.ea_guid), { elements, links });

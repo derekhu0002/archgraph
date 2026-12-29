@@ -1720,3 +1720,65 @@ test('AT-modeler-t4-15: diagram tabs and selection appearance persist independen
     await page.selectOption('#diagram-quick-switch', first);
     assert.ok(await shape(sourceGuid).isVisible());
   }));
+
+test('AT-modeler-t4-16: resize edges and nest a composition without changing the relationship', t =>
+  connectorScenario(t, async ({ page, shape, sourceGuid, targetGuid, center, drag, save, line, route }) => {
+    // GIVEN a whole and part with an existing composition on a zoomed diagram
+    await page.click('#btn-zoom-out');
+    const whole = shape(sourceGuid), part = shape(targetGuid);
+    const original = await whole.boundingBox(), other = await part.boundingBox();
+    const initial = route();
+    // WHEN dragging a corner or any edge THEN only the intended bounds move
+    for (const [side,dx,dy] of [['se',85,76],['w',-20,0],['n',0,-20],['e',20,0],['s',0,20]]) {
+      const box = await whole.boundingBox();
+      const x = box.x + box.width * (side.includes('e') ? 1 : side === 'w' ? 0 : .5);
+      const y = box.y + box.height * (side.includes('s') ? 1 : side === 'n' ? 0 : .5);
+      await save(() => drag([x,y],dx,dy,async () => {
+        const live = await whole.boundingBox();
+        assert.ok(live.width > box.width + 3 || live.height > box.height + 3, side + ' live preview');
+      }));
+      const after = await whole.boundingBox();
+      assert.ok(dx ? after.width > box.width + 3 : Math.abs(after.width-box.width) < 2);
+      assert.ok(dy ? after.height > box.height + 3 : Math.abs(after.height-box.height) < 2);
+      assert.deepEqual(await part.boundingBox(), other);
+    }
+    const enlarged = await whole.boundingBox();
+    assert.ok(enlarged.width > original.width && enlarged.height > original.height);
+    const corner = [enlarged.x + enlarged.width, enlarged.y + enlarged.height];
+    await page.mouse.move(...corner);
+    await page.mouse.down();
+    await page.mouse.move(corner[0]-30, corner[1]-20, { steps:5 });
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    assert.deepEqual(await whole.boundingBox(), enlarged);
+    await save(() => drag(corner,-24,-16));
+    const smaller = await whole.boundingBox();
+    assert.ok(smaller.width < enlarged.width && smaller.height < enlarged.height);
+    assert.equal(smaller.x, enlarged.x);
+    assert.equal(smaller.y, enlarged.y);
+    const home = await center(part);
+    const inside = await center(whole);
+    // WHEN dropping the part inside the whole THEN no new link gesture, just suppress the existing edge
+    await save(() => drag(home,inside[0]-home[0],inside[1]-home[1]));
+    assert.ok(await page.isHidden('#relationship-menu'));
+    assert.equal(await line.count(), 0);
+    assert.equal(route().source, sourceGuid);
+    assert.equal(route().target, targetGuid);
+    await page.click('#btn-undo');
+    await page.waitForSelector('#btn-redo:enabled');
+    assert.equal(await line.count(), 1);
+    await save(() => page.click('#btn-redo'));
+    await page.reload();
+    await waitLoaded(page);
+    assert.equal(await line.count(), 0);
+    const nested = await center(part);
+    const box = await whole.boundingBox();
+    // Partial overlap is no longer containment, even with the pointer inside the whole.
+    await save(() => drag(nested,box.x + box.width - 18 - nested[0],0));
+    assert.equal(await line.count(), 1);
+    const partial = await center(part);
+    await save(() => drag(partial,box.x + box.width + 100 - partial[0],0));
+    assert.equal(await line.count(), 1);
+    assert.equal(route().Style, initial.Style);
+    assert.equal(route().target, targetGuid);
+  }, 340, 'Composition'));
