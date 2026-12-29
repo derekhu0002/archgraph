@@ -17,6 +17,8 @@ function tmpWorkspace(prefix, options = {}) {
   const file = path.join(dir, 'isolated.qea');
   fs.copyFileSync(TEMPLATE, file);
   if (options.customSchema) {
+    fs.mkdirSync(path.join(dir, '.argo'), { recursive: true });
+    fs.copyFileSync(path.join(ROOT, '.argo', 'modeler.json'), path.join(dir, '.argo', 'modeler.json'));
     fs.cpSync(path.join(ROOT, '.argo', 'schema'), path.join(dir, '.argo', 'schema'), { recursive: true });
   }
   return { dir, file };
@@ -429,6 +431,14 @@ test('modeler-t2 API: custom workspace schema drives types and endpoint matrix f
       mutations: [{ type: 'addElement', packageGuid: pkg, element: { name: 'Actor', type: 'Business Actor' } }],
     });
     const actorGuid = actor.results[0].element.ea_guid;
+    // GIVEN a state and an unrelated endpoint WHEN bypassing the picker THEN writes are also restricted.
+    assert.deepEqual(modeler.relationshipOptions(context, 'Entry Point', 'Application Component'), ['Association']);
+    assert.ok(!modeler.relationshipOptions(context, 'Final State', 'State').includes('Transition'));
+    assert.ok(!modeler.relationshipOptions(context, 'State', 'Initial State').includes('Transition'));
+    await assert.rejects(() => modeler.applyModelerMutations({
+      qeaPath: file, workspaceRoot: dir, context, mutations: [{ type: 'addRelationship',
+        relationship: { name: 'invalid', type: 'Serving', sourceGuid: actorGuid, targetGuid: idleGuid } }],
+    }), /violates/);
     await assert.rejects(
       () => modeler.applyModelerMutations({
         qeaPath: file,

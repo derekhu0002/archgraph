@@ -13,6 +13,7 @@ const {
   resolveQeaTarget,
   assertQeaModel,
   loadModelerSchema,
+  relationshipOptions,
   readModelerModel,
   applyModelerMutations,
 } = require('./modeler-qea.js');
@@ -200,13 +201,7 @@ function createModelerService(options = {}) {
         if (![source, target].every(type => context.elementTypes.includes(type))) {
           return sendJson(res, 400, { error: '端点类型未在当前工作区声明' });
         }
-        const types = context.relationshipTypes.filter(type => {
-          if (context.typeMapping?.enabled && !context.typeMapping.relationships?.[type]) return false;
-          const errors = context.ontology.validateRelationshipEndpointTypes?.(
-            { id: 'modeler', type }, { type: source }, { type: target },
-          );
-          return !errors?.length;
-        });
+        const types = relationshipOptions(context, source, target);
         return sendJson(res, 200, { types });
       }
       if (req.method === 'GET' && pathname === '/api/modeler/schema') {
@@ -250,6 +245,7 @@ function createModelerService(options = {}) {
             type: diagram.type,
             description: diagram.description,
             provenance: diagram.provenance,
+            parentElementGuid: diagram.parentElementGuid,
             memberCount: (diagram.geometry && diagram.geometry.elements ? diagram.geometry.elements.length : 0),
             linkCount: (diagram.geometry && diagram.geometry.links ? diagram.geometry.links.length : 0),
           });

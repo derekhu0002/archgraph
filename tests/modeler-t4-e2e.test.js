@@ -446,6 +446,7 @@ test('AT-modeler-t4-01：EA 风格外壳/菜单工具栏状态栏/搜索导航�
     await page.mouse.move(nodeB.x + nodeB.width / 2, nodeB.y + nodeB.height / 2, { steps: 8 });
     assert.equal(await page.locator('#connect-target-ring').isVisible(), true, 'target ring highlights drop target');
     await page.mouse.up();
+    await page.click('#relationship-menu [data-relation="Association"]');
     await waitFeedback(page, '创建关系 Association', 'ok');
     assert.equal(queryDb(file, (db) => db.prepare('SELECT COUNT(*) AS count FROM t_connector').get().count), connectorCountBefore + 1, 'drag-connect creates connector in .qea');
     await page.click('#btn-connect-mode');
@@ -648,6 +649,13 @@ test('AT-modeler-t4-04：快速连接候选菜单、取消、工具箱关系与�
       await connect(page.locator('#quick-link'));
       await page.locator('#relationship-menu [data-relation="Association"]').waitFor();
     };
+    // GIVEN ordinary move mode WHEN dropped on another node THEN offer a link without moving.
+    const before = await center(nodes.first());
+    await connect(nodes.first());
+    await page.locator('#relationship-menu [data-relation="Association"]').waitFor();
+    await page.keyboard.press('Escape');
+    assert.deepEqual(await center(nodes.first()), before);
+    assert.equal(count(), original);
     // WHEN releasing the arrow THEN selection is deferred, and Escape writes nothing.
     await quick();
     assert.ok(await page.locator('#relationship-menu [data-relation="Assignment"]').count() === 0);
@@ -665,14 +673,74 @@ test('AT-modeler-t4-04：快速连接候选菜单、取消、工具箱关系与�
     await page.click('#btn-undo');
     await waitFeedback(page, '已撤销', 'ok');
     assert.equal(count(), original);
-    // WHEN a relationship is explicitly armed THEN the drag creates it directly.
+    // WHEN a relationship is explicitly armed THEN the popup still requires confirmation.
     await page.fill('#toolbox-search', '关联');
     await page.click('#toolbox-list [data-relation="Association"]');
     await connect(nodes.first());
+    await page.locator('#relationship-menu [data-relation="Association"]').waitFor();
+    assert.equal(count(), original);
+    await page.click('#relationship-menu [data-relation="Association"]');
     await waitFeedback(page, '完成：创建关系 Association', 'ok');
     assert.equal(count(), original + 1);
     assert.ok(await page.isHidden('#relationship-menu'));
     assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await service.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('AT-modeler-t4-05：浏览器新建包、包内元素及包图和元素图', async t => {
+  const probe = probeBrowser();
+  if (!probe.ok) return t.skip(probe.reason);
+  const { dir, file, service, base } = await startFixture('modeler-browser-');
+  const browser = await probe.pw.chromium.launch({ headless: true, executablePath: probe.executablePath });
+  try {
+    // GIVEN the EA model root WHEN creating children through its browser menu.
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    page.setDefaultTimeout(8000);
+    await page.goto(base);
+    await waitLoaded(page);
+    const row = name => page.locator('#views .browser-node').filter({ hasText: name }).first();
+    const create = async (parent, kind, name) => {
+      await parent.click({ button: 'right' });
+      await page.click('#context-menu [data-create="' + kind + '"]');
+      await page.fill('#browser-name', name);
+      await page.click('#browser-save');
+      await row(name).waitFor();
+      await page.locator('#browser-dialog').waitFor({ state: 'hidden' });
+    };
+    await create(page.locator('#views .browser-node').first(), 'package', 'Sandbox');
+    await page.click('#btn-undo');
+    await row('Sandbox').waitFor({ state: 'detached' });
+    await page.click('#btn-redo');
+    await row('Sandbox').waitFor();
+    await create(row('Sandbox'), 'package', 'Subpackage');
+    await create(row('Subpackage'), 'element', 'Owner');
+    await create(row('Subpackage'), 'diagram', 'Package View');
+    await create(row('Owner'), 'diagram', 'Owned View');
+    // THEN real EA ownership survives reload and an element created in a package is not placed on a diagram.
+    await page.reload();
+    await waitLoaded(page);
+    const model = await fetchModel(base);
+    const pkg = model.packages.find(e => e.name === 'Subpackage');
+    const owner = model.elements.find(e => e.name === 'Owner');
+    assert.equal(owner.packageGuid, pkg.ea_guid);
+    const owned = model.diagrams.find(d => d.name === 'Owned View');
+    assert.equal(owned.parentElementGuid, owner.ea_guid);
+    assert.equal(owned.packageGuid, pkg.ea_guid);
+    assert.equal(model.diagrams.find(d => d.name === 'Package View').parentElementGuid, null);
+    assert.equal(owned.geometry.elements.length, 0);
+    const reject = async mutation => {
+      const response = await page.request.post(base + '/api/modeler/mutations', { data: { mutations: [mutation] } });
+      assert.equal(response.status(), 400);
+    };
+    await reject({ type: 'removeEmptyPackage', guid: pkg.ea_guid });
+    await reject({ type: 'removeElement', guid: owner.ea_guid });
+    await reject({ type: 'addDiagram', packageGuid: pkg.parentGuid, diagram: { name: 'Mismatch', parentElementGuid: owner.ea_guid } });
+    assert.ok(await page.locator('#views [data-owner="' + owner.ea_guid + '"]').count());
+    assert.equal(queryDb(file, db => db.prepare("SELECT count(*) n FROM t_package p JOIN t_object o ON p.ea_guid=o.ea_guid AND p.Parent_ID=o.Package_ID AND p.Package_ID=o.PDATA1 WHERE p.Name='Subpackage' AND o.Object_Type='Package'").get().n), 1);
   } finally {
     await browser.close();
     await service.stop();

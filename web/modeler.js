@@ -595,39 +595,184 @@ function navigateToObject(kind, guid) {
   selectObject(kind, guid, { focus: true });
 }
 
+const browserLabels = { package: '包', element: '元素', diagram: '图' };
+const collapsedBranches = new Set();
+let browserOwner = null;
+
+function selectOwner(owner) {
+  browserOwner = owner;
+  for (const node of el('views').querySelectorAll('.browser-node')) {
+    node.setAttribute('aria-pressed', String(node.dataset.id === owner?.guid));
+  }
+  for (const button of el('browser-actions').querySelectorAll('[data-create]')) {
+    button.disabled = !owner || owner.readonly || (owner.kind === 'element' && button.dataset.create !== 'diagram');
+  }
+  if (owner) el('new-diagram-package').value = owner.packageGuid;
+}
+
+function createInBrowser(owner, kind) {
+  if (!owner || owner.readonly || state.busy) return;
+  hideContextMenu();
+  const dialog = el('browser-dialog');
+  const form = el('browser-form');
+  form.reset();
+  el('browser-error').textContent = '';
+  el('browser-title').textContent = '新建' + browserLabels[kind];
+  el('browser-parent').textContent = '所属' + browserLabels[owner.kind] + '　' + owner.name;
+  el('browser-type-label').hidden = kind === 'package';
+  populateSelect(el('browser-type'), kind === 'diagram'
+    ? state.schema.diagramTypes || ['Logical'] : state.schema.elementTypes);
+  if (kind === 'diagram' && state.schema.diagramTypes?.includes('Logical')) el('browser-type').value = 'Logical';
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const name = el('browser-name').value.trim();
+    if (!name || state.busy) return;
+    const guid = newEaGuid();
+    const entry = { ea_guid: guid, name, description: el('browser-notes').value, type: el('browser-type').value };
+    const packageGuid = owner.packageGuid;
+    let forward, inverse;
+    if (kind === 'package') {
+      forward = { type: 'addPackage', parentGuid: packageGuid, package: entry };
+      inverse = { type: 'removeEmptyPackage', guid };
+    } else if (kind === 'element') {
+      forward = { type: 'addElement', packageGuid, element: entry };
+      inverse = { type: 'removeElement', guid };
+      state.pendingSelection = { kind: 'element', eaGuid: guid };
+    } else {
+      if (owner.kind === 'element') entry.parentElementGuid = owner.guid;
+      forward = { type: 'addDiagram', packageGuid, diagram: entry };
+      inverse = { type: 'removeDiagram', diagramGuid: guid };
+      state.pendingDiagramGuid = guid;
+    }
+    collapsedBranches.delete(owner.guid);
+    const parentRow = Array.from(el('views').querySelectorAll('.browser-node')).find(row => row.dataset.id === owner.guid);
+    for (let branch = parentRow?.closest('details'); branch; branch = branch.parentElement.closest('details')) {
+      collapsedBranches.delete(branch.querySelector('summary > button').dataset.id);
+    }
+    el('browser-save').disabled = true;
+    const result = await runCommand({ label: '新建' + browserLabels[kind] + ' ' + name, forward: [forward], inverse: [inverse] });
+    el('browser-save').disabled = false;
+    if (!result) {
+      state.pendingDiagramGuid = null;
+      state.pendingSelection = null;
+      el('browser-error').textContent = el('feedback').textContent;
+      return;
+    }
+    dialog.close();
+    const node = Array.from(el('views').querySelectorAll('.browser-node')).find(b => b.dataset.id === guid);
+    node?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (kind !== 'diagram') node?.click();
+  };
+  dialog.showModal();
+  el('browser-name').focus();
+}
+
+function browserMenu(event, owner) {
+  event.preventDefault();
+  selectOwner(owner);
+  const menu = el('context-menu');
+  menu.replaceChildren();
+  const head = document.createElement('div');
+  head.className = 'ctx-head';
+  head.textContent = owner.name + (owner.readonly ? ' · 只读' : '');
+  menu.append(head);
+  for (const kind of owner.kind === 'package' ? ['package', 'element', 'diagram'] : ['diagram']) {
+    const button = document.createElement('button');
+    button.dataset.create = kind;
+    button.setAttribute('role', 'menuitem');
+    button.disabled = owner.readonly;
+    button.textContent = '新建' + browserLabels[kind] + '…';
+    button.onclick = () => createInBrowser(owner, kind);
+    menu.append(button);
+  }
+  showContextMenu(menu, event.clientX, event.clientY);
+}
+
 function renderViews() {
   const list = el('views');
-  list.innerHTML = '';
-  const packages = (state.tree && state.tree.packages)
-    || state.model.packages.map((pkg) => ({ ...pkg, diagrams: [] }));
-  for (const pkg of packages) {
-    const header = document.createElement('li');
-    header.className = 'pkg';
-    header.textContent = pkg.name || pkg.ea_guid;
-    list.appendChild(header);
-    for (const diagram of pkg.diagrams || []) {
-      const item = document.createElement('li');
-      item.className = 'indent';
-      item.dataset.diagramGuid = diagram.ea_guid;
-      item.textContent = `${diagram.name || diagram.ea_guid}`;
-      const badge = document.createElement('span');
-      badge.className = `pill${diagram.provenance === 'canonical-projection' ? ' canonical' : ''}`;
-      badge.textContent = diagram.provenance === 'canonical-projection' ? 'canonical' : 'draft';
-      item.appendChild(document.createTextNode(' '));
-      item.appendChild(badge);
-      if (state.currentDiagram && diagramLocator(state.currentDiagram) === diagramLocator(diagram)) item.classList.add('active');
-      item.addEventListener('click', () => {
-        chooseDiagram(diagram.ea_guid, { record: true });
-      });
-      list.appendChild(item);
+  const { packages, elements, diagrams } = state.model;
+  const packageIds = new Set(packages.map(p => p.ea_guid));
+  if (!list.childElementCount) {
+    for (const pkg of packages) {
+      if (pkg.parentGuid && pkg.ea_guid !== state.currentDiagram?.packageGuid &&
+          elements.some(e => e.packageGuid === pkg.ea_guid && e.provenance === 'canonical-projection')) {
+        collapsedBranches.add(pkg.ea_guid);
+      }
     }
   }
-  if (!state.model.diagrams.length) {
-    const item = document.createElement('li');
-    item.className = 'muted';
-    item.textContent = '当前 .qea 没有视图';
-    list.appendChild(item);
+  const nodes = new Map();
+  const children = new Map();
+  function register(kind, item, parent) {
+    const guid = item.ea_guid;
+    const entry = { kind, guid, name: item.name || item.view_name || guid,
+      packageGuid: kind === 'package' ? guid : item.packageGuid, item,
+      readonly: item.provenance === 'canonical-projection' };
+    nodes.set(guid, entry);
+    if (!children.has(parent)) children.set(parent, []);
+    children.get(parent).push(entry);
   }
+  for (const pkg of packages) register('package', pkg, pkg.parentGuid);
+  for (const d of diagrams) register('diagram', d, d.parentElementGuid || d.packageGuid);
+  for (const e of elements) {
+    if (!packageIds.has(e.ea_guid)) register('element', e, e.parentGuid || e.packageGuid);
+  }
+  const visited = new Set();
+  function append(container, entry, parent) {
+    const { kind, guid, name, item } = entry;
+    if (visited.has(guid)) return;
+    visited.add(guid);
+    const row = document.createElement('button');
+    row.className = 'browser-node';
+    row.dataset.kind = kind;
+    row.dataset.id = guid;
+    row.dataset.owner = parent || '';
+    row.title = name + (entry.readonly ? ' · 只读' : '');
+    if (kind === 'element') row.append(toolboxIcon(item.type));
+    row.append(document.createTextNode(name));
+    if (kind === 'diagram') {
+      row.dataset.diagramGuid = guid;
+      row.classList.toggle('current', diagramLocator(state.currentDiagram) === guid);
+      row.onclick = () => {
+        selectOwner(nodes.get(parent));
+        chooseDiagram(guid, { record: true });
+      };
+    } else {
+      row.oncontextmenu = event => browserMenu(event, entry);
+      row.onclick = () => {
+        selectOwner(entry);
+        if (kind === 'element') selectObject(kind, guid, { focus: true });
+      };
+    }
+    const nested = children.get(guid);
+    if (!nested?.length) {
+      const leaf = document.createElement('div');
+      leaf.style.paddingLeft = '13px';
+      leaf.append(row);
+      container.append(leaf);
+      return;
+    }
+    const branch = document.createElement('details');
+    const head = document.createElement('summary');
+    const body = document.createElement('div');
+    body.className = 'branch';
+    head.append(row);
+    branch.append(head, body);
+    branch.open = !collapsedBranches.has(guid);
+    branch.ontoggle = () => {
+      if (branch.isConnected) {
+        if (branch.open) collapsedBranches.delete(guid);
+        else collapsedBranches.add(guid);
+      }
+    };
+    for (const child of nested) append(body, child, guid);
+    container.append(branch);
+  }
+  const scroll = list.scrollTop;
+  list.replaceChildren();
+  for (const item of nodes.values()) if (!visited.has(item.guid) && item.kind === 'package' && !item.item.parentGuid) append(list, item, null);
+  for (const item of nodes.values()) if (!visited.has(item.guid)) append(list, item, null);
+  list.scrollTop = scroll;
+  selectOwner(nodes.get(browserOwner?.guid) || nodes.get(rootPackageGuid()));
   renderRecentViews();
 }
 
@@ -942,6 +1087,39 @@ function bindToolbox() {
   };
 }
 
+async function filterRelationshipTypes(select, sourceGuid, targetGuid, existing = '') {
+  const request = Symbol();
+  select.pendingFilter = request;
+  const source = findElement(sourceGuid);
+  const target = findElement(targetGuid);
+  if (!source || !target) return;
+  const previous = select.value;
+  populateSelect(select, [], '正在校验关系…');
+  try {
+    const params = new URLSearchParams({ source: source.type, target: target.type });
+    const { types } = sourceGuid === targetGuid ? { types: [] } :
+      await api('/api/modeler/relationship-options?' + params);
+    if (request !== select.pendingFilter) return;
+    if (existing && !types.includes(existing)) types.unshift(existing);
+    populateSelect(select, types, types.length ? undefined : '无可用关系');
+    if (types.includes(previous)) select.value = previous;
+  } catch (error) {
+    if (request === select.pendingFilter) populateSelect(select, [], error.message);
+  }
+}
+
+function filterNewRelation() {
+  const source = el('new-rel-source').value;
+  const target = el('new-rel-target').value;
+  const select = el('new-rel-type');
+  if (!source || !target) {
+    select.pendingFilter = null;
+    populateSelect(select, state.schema.relationshipTypes);
+    return;
+  }
+  filterRelationshipTypes(select, source, target);
+}
+
 function renderSelectors() {
   renderToolbox();
   populateSelect(el('new-el-type'), state.schema.elementTypes);
@@ -959,6 +1137,7 @@ function renderSelectors() {
   if (elements.some((entry) => entry.value === prevSource)) el('new-rel-source').value = prevSource;
   if (elements.some((entry) => entry.value === prevTarget)) el('new-rel-target').value = prevTarget;
   else if (elements.length > 1) el('new-rel-target').selectedIndex = 2;
+  filterNewRelation();
 }
 
 function renderMembers() {
@@ -1114,6 +1293,7 @@ function diagramContains(kind, eaGuid) {
 }
 
 function renderProperties() {
+  el('prop-type').pendingFilter = null;
   const form = el('props-form');
   const empty = el('properties-empty');
   const banner = el('readonly-banner');
@@ -1161,6 +1341,7 @@ function renderProperties() {
     elementFields.hidden = true;
     const sourceGuid = item.source_id || (item.source && item.source.ea_guid);
     const targetGuid = item.target_id || (item.target && item.target.ea_guid);
+    filterRelationshipTypes(el('prop-type'), sourceGuid, targetGuid, item.type);
     endpoints.textContent = `起点：${elementLabel(sourceGuid)} → 终点：${elementLabel(targetGuid)}`;
     el('prop-desc').value = item.description || item.statement || '';
   }
@@ -1390,7 +1571,9 @@ function renderCanvas() {
   graph.getView().addListener(lib.InternalEvent.TRANSLATE, updateCanvasChrome);
   try { graph.addListener(lib.InternalEvent.PAN, () => updateCanvasChrome()); } catch { /* pan listener optional */ }
   graph.getSelectionModel().addListener(lib.InternalEvent.CHANGE, onGraphSelectionChange);
-  graph.addListener(lib.InternalEvent.MOVE_CELLS, () => { handleCellsMoved().catch(() => {}); });
+  graph.addListener(lib.InternalEvent.MOVE_CELLS, (_, move) => {
+    handleCellsMoved(move).catch(error => feedback(error.message, 'error'));
+  });
   if (typeof graph.setCellsMovable === 'function') graph.setCellsMovable(!state.connectMode);
 
   state.diagramRects = new Map();
@@ -1518,11 +1701,31 @@ function fitCanvas() {
   updateZoomStatus();
 }
 
-async function handleCellsMoved() {
+async function handleCellsMoved(move) {
   if (state.suppressMove || !state.currentDiagram || !state.graph) return;
   const diagram = state.currentDiagram;
   const locator = diagramLocator(diagram);
   const dataModel = state.graph.getDataModel();
+  // A single-node drop onto a different element is a link gesture. Restore
+  // the pre-drag geometry in the same graph transaction before any QEA write.
+  const moved = move.getProperty('cells') || [];
+  const pointer = move.getProperty('event');
+  if (pointer && moved.length === 1 && !move.getProperty('clone') && !pointer.altKey) {
+    const cell = moved[0];
+    const source = parseCellId(cell.getId());
+    const previous = source && state.lastPositions.get(source.eaGuid);
+    const target = previous && vertexGuidAtPoint(pointer.clientX, pointer.clientY, source.eaGuid);
+    if (target && source.kind === 'element') {
+      const geometry = cell.getGeometry().clone();
+      geometry.x = previous.left;
+      geometry.y = -previous.top;
+      dataModel.setGeometry(cell, geometry);
+      if (diagram.provenance !== 'canonical-projection' && findElement(source.eaGuid)?.provenance !== 'canonical-projection') {
+        chooseRelationship(source.eaGuid, target, pointer.clientX, pointer.clientY, '');
+      }
+      return;
+    }
+  }
   const forward = [];
   const inverse = [];
   for (const placed of diagram.geometry.elements) {
@@ -1682,6 +1885,7 @@ function buildDeleteDiagramCommand(diagram) {
     packageGuid: diagram.packageGuid || rootPackageGuid(),
     diagram: {
       ea_guid: locator,
+      parentElementGuid: diagram.parentElementGuid,
       name: diagram.name || diagram.view_name || 'View',
       type: diagram.type || 'Logical',
       description: diagram.description || '',
@@ -2048,10 +2252,11 @@ function addSelectedToView() {
   }
 }
 
-function vertexGuidAtPoint(clientX, clientY) {
+function vertexGuidAtPoint(clientX, clientY, excludeGuid) {
   if (!state.graph || !state.currentDiagram) return null;
   const view = state.graph.getView();
   for (const placed of (state.currentDiagram.geometry.elements || [])) {
+    if (placed.ea_guid === excludeGuid) continue;
     const cell = state.graph.getDataModel().getCell(vertexCellId(placed.ea_guid));
     if (!cell) continue;
     const cellState = view.getState(cell);
@@ -2179,16 +2384,17 @@ async function chooseRelationship(sourceGuid, targetGuid, x, y, preset) {
       cancelConnector();
       createRelationship(sourceGuid, targetGuid, type, type);
     };
-    if (preset && types.includes(preset)) return accept(preset);
+    const preferred = preset && types.includes(preset);
     if (!types.length) heading.textContent = '这两个元素之间没有可用关系';
-    else if (preset) heading.textContent = (relationLabels.get(preset) || preset) + ' 不适用，请选择其他关系';
+    else if (preset && !preferred) heading.textContent = (relationLabels.get(preset) || preset) + ' 不适用，请选择其他关系';
     for (const type of types) {
       const button = relationshipButton(type, true);
+      button.classList.toggle('preferred', type === preset);
       button.onclick = () => accept(type);
       menu.append(button);
     }
     position();
-    menu.querySelector('button')?.focus({ preventScroll: true });
+    (menu.querySelector('.preferred') || menu.querySelector('button'))?.focus({ preventScroll: true });
   } catch (error) {
     if (heading.isConnected) heading.textContent = '读取关系失败：' + error.message;
   }
@@ -2456,6 +2662,14 @@ function openContextMenu(clientX, clientY, target) {
     menu.appendChild(head);
     const canonical = Boolean(item && item.provenance === 'canonical-projection');
     addContextItem(menu, '查看/编辑属性', 'focus-property', target, { disabled: canonical });
+    if (target.kind === 'element' && item && item.type !== 'Package' && !canonical) {
+      const button = document.createElement('button');
+      button.textContent = '在此元素下新建图…';
+      button.setAttribute('role', 'menuitem');
+      button.onclick = () => createInBrowser({ kind: 'element', guid: item.ea_guid,
+        name: item.name, packageGuid: item.packageGuid }, 'diagram');
+      menu.append(button);
+    }
     if (state.currentDiagram) {
       const member = diagramContains(target.kind, target.guid);
       const diagramEditable = state.currentDiagram.provenance !== 'canonical-projection';
@@ -2478,6 +2692,10 @@ function openContextMenu(clientX, clientY, target) {
     addContextItem(menu, '显示/隐藏左栏', 'toggle-left', null);
     addContextItem(menu, '显示/隐藏右栏', 'toggle-right', null);
   }
+  showContextMenu(menu, clientX, clientY);
+}
+
+function showContextMenu(menu, clientX, clientY) {
   menu.hidden = false;
   const rect = menu.getBoundingClientRect();
   const maxLeft = Math.max(4, window.innerWidth - rect.width - 8);
@@ -2713,6 +2931,13 @@ function bindSplitter(splitterId, side) {
 
 function bindEvents() {
   bindToolbox();
+  el('browser-cancel').onclick = () => el('browser-dialog').close();
+  el('browser-fold').onclick = () => {
+    for (const branch of el('views').querySelectorAll('.branch details')) branch.open = false;
+  };
+  for (const button of el('browser-actions').querySelectorAll('[data-create]')) {
+    button.onclick = () => createInBrowser(browserOwner, button.dataset.create);
+  }
   el('quick-link').addEventListener('pointerdown', onConnectPointerDown);
   el('connect-type').addEventListener('change', () => {
     syncRelationTools();
@@ -2903,6 +3128,8 @@ function bindEvents() {
       el('new-el-desc').value = '';
     }
   });
+  el('new-rel-source').addEventListener('change', filterNewRelation);
+  el('new-rel-target').addEventListener('change', filterNewRelation);
   el('create-relationship-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     const source = el('new-rel-source').value;
@@ -3012,7 +3239,7 @@ function bindEvents() {
   window.addEventListener('keydown', (event) => {
     const tag = (event.target && event.target.tagName) || '';
     const editing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag);
-    if (!relationshipMenu.hidden && event.key !== 'Escape') return;
+    if (el('browser-dialog').open || (!relationshipMenu.hidden && event.key !== 'Escape')) return;
     if (event.key === 'Escape') {
       if (state.dragConnect || !relationshipMenu.hidden) { event.preventDefault(); cancelConnector(); return; }
       if (!el('dialog-backdrop').hidden) { event.preventDefault(); closeDialog(); return; }
@@ -3048,7 +3275,8 @@ function initModeler() {
   loadRecentDiagrams();
   const prefs = readPanelPrefs();
   const narrow = window.innerWidth <= 900;
-  const leftCollapsed = typeof prefs.leftCollapsed === 'boolean' ? prefs.leftCollapsed : window.innerWidth < 1250;
+  const showBrowser = new URLSearchParams(location.search).get('browser') === '1';
+  const leftCollapsed = !showBrowser && (typeof prefs.leftCollapsed === 'boolean' ? prefs.leftCollapsed : window.innerWidth < 1250);
   const rightCollapsed = typeof prefs.rightCollapsed === 'boolean' ? prefs.rightCollapsed : narrow;
   applyPanelState({ leftCollapsed, rightCollapsed }, false);
   try {

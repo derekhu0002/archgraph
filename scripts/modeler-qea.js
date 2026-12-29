@@ -120,9 +120,12 @@ function loadModelerSchema(workspaceRoot) {
   const { bundle, ontology } = loadSchemaBundleAndOntology(workspaceRoot);
   const mapping = mdg.writeMdgTechnology(workspaceRoot, { writeTechnology: false }).mapping;
   const enums = resolveTypeEnums(bundle);
+  const settings = path.join(workspaceRoot, '.argo', 'modeler.json');
+  const filters = fs.existsSync(settings) ? JSON.parse(fs.readFileSync(settings, 'utf8')).endpointFilters : [];
   return {
     bundle,
     ontology,
+    endpointFilters: filters || [],
     typeMapping: mapping,
     elementTypes: enums.elementTypes,
     relationshipTypes: enums.relationshipTypes,
@@ -159,11 +162,15 @@ function readModelerModel(qeaPath, options = {}) {
       parentGuid: row.Parent_ID ? (packageGuidById.get(Number(row.Parent_ID)) || null) : null,
     }));
 
-    const diagramRows = db.prepare('SELECT Diagram_ID, Package_ID, Diagram_Type, Name, Notes, Stereotype, ea_guid FROM t_diagram ORDER BY Diagram_ID').all();
+    const diagramRows = db.prepare(
+      'SELECT d.Diagram_ID, d.Package_ID, d.Diagram_Type, d.Name, d.Notes, d.Stereotype, d.ea_guid, o.ea_guid AS ownerGuid '
+      + 'FROM t_diagram d LEFT JOIN t_object o ON o.Object_ID=d.ParentID ORDER BY d.Diagram_ID',
+    ).all();
     const diagramMetaByGuid = new Map(diagramRows.map((row) => [
       text(row.ea_guid),
       {
         name: text(row.Name),
+        parentElementGuid: row.ownerGuid || null,
         type: text(row.Diagram_Type),
         stereotype: text(row.Stereotype),
         description: text(row.Notes),
@@ -229,6 +236,7 @@ function readModelerModel(qeaPath, options = {}) {
         description: meta.description !== undefined ? meta.description : text(view.description),
         stereotype: meta.stereotype || '',
         packageGuid: meta.packageGuid || null,
+        parentElementGuid: meta.parentElementGuid || null,
         geometry,
         members: {
           elements: [...(view.included_elements || [])],
@@ -450,22 +458,39 @@ function validateElementType(context, type) {
   return mapped;
 }
 
+// Local filters can only narrow the schema. Both the picker and the writer use this check.
+function relationshipErrors(context, type, source, target) {
+  const errors = context.ontology.validateRelationshipEndpointTypes?.({ id: 'modeler', type }, source, target);
+  if (errors?.length) return errors;
+  for (const filter of context.endpointFilters || []) {
+    if (!filter.involving.includes(source.type) && !filter.involving.includes(target.type)) continue;
+    if (!filter.allow.some(rule => rule.type === type &&
+        (!rule.sources || rule.sources.includes(source.type)) &&
+        (!rule.targets || rule.targets.includes(target.type)))) {
+      return [type + ' violates Modeler endpoint filter: ' + source.type + ' → ' + target.type];
+    }
+  }
+  return [];
+}
+
+function relationshipOptions(context, source, target) {
+  return context.relationshipTypes.filter(type =>
+    (!context.typeMapping?.enabled || context.typeMapping.relationships?.[type]) &&
+    !relationshipErrors(context, type, { type: source }, { type: target }).length);
+}
+
 function validateRelationshipType(context, type, sourceRow, targetRow) {
   const value = text(type).trim();
   if (!value) throw new Error('relationship.type is required');
   if (!context.ontology.isSupportedRelationshipType(value)) {
     throw new Error('relationship type is not declared by the workspace ontology: ' + value);
   }
-  if (context.ontology && typeof context.ontology.validateRelationshipEndpointTypes === 'function') {
-    const sourceType = semanticQea.canonicalType(context.typeMapping, 'elements', sourceRow.Stereotype, sourceRow.Object_Type);
-    const targetType = semanticQea.canonicalType(context.typeMapping, 'elements', targetRow.Stereotype, targetRow.Object_Type);
-    const errors = context.ontology.validateRelationshipEndpointTypes(
-      { id: 'modeler', type: value },
-      { name: text(sourceRow.Name), type: sourceType },
-      { name: text(targetRow.Name), type: targetType },
-    );
-    if (Array.isArray(errors) && errors.length) throw new Error(errors.join('; '));
-  }
+  const endpoint = row => ({
+    type: semanticQea.canonicalType(context.typeMapping, 'elements', row.Stereotype, row.Object_Type),
+    name: text(row.Name),
+  });
+  const errors = relationshipErrors(context, value, endpoint(sourceRow), endpoint(targetRow));
+  if (errors.length) throw new Error(errors.join('; '));
   const mapped = context.typeMapping?.relationships?.[value];
   if (context.typeMapping?.enabled && !mapped) {
     throw new Error('EA MDG mapping has no relationship type: ' + value);
@@ -605,6 +630,7 @@ function diagramOut(db, row, context) {
     stereotype: text(row.Stereotype),
     description: text(row.Notes),
     packageGuid: pkg ? text(pkg.ea_guid) : null,
+    parentElementGuid: row.ParentID ? db.prepare('SELECT ea_guid FROM t_object WHERE Object_ID=?').get(row.ParentID)?.ea_guid : null,
     provenance: 'qea-working-model',
     elements: [],
     relationships: [],
@@ -676,6 +702,40 @@ function routeDiagramLinks(db, diagramId, options = {}) {
     };
   }
   return routes;
+}
+
+function addPackage(db, mutation) {
+  const parent = packageByGuid(db, mutation.parentGuid);
+  const pkg = mutation.package || {};
+  const name = text(pkg.name).trim();
+  if (!name) throw new Error('package.name must not be empty');
+  const guid = resolveProvidedGuid(pkg.ea_guid) || newGuid();
+  assertGuidFree(db, 't_package', guid);
+  assertGuidFree(db, 't_object', guid);
+  const result = db.prepare('INSERT INTO t_package (Name, Parent_ID, Notes, ea_guid) VALUES (?,?,?,?)')
+    .run(name, parent.Package_ID, text(pkg.description), guid);
+  // EA stores the corresponding Package object in its parent, linked by PDATA1.
+  db.prepare("INSERT INTO t_object (Object_Type, Name, Package_ID, PDATA1, ea_guid) VALUES ('Package',?,?,?,?)")
+    .run(name, parent.Package_ID, String(result.lastInsertRowid), guid);
+  return { package: { ea_guid: guid, name, parentGuid: parent.ea_guid } };
+}
+
+function removeEmptyPackage(db, mutation) {
+  const pkg = packageByGuid(db, mutation.guid);
+  const obj = resolveObjectRow(db, { guid: pkg.ea_guid });
+  assertDraftElement(db, obj);
+  if (!pkg.Parent_ID || obj.Object_Type !== 'Package' || Number(obj.PDATA1) !== pkg.Package_ID ||
+      db.prepare('SELECT 1 FROM t_package WHERE Parent_ID=?').get(pkg.Package_ID) ||
+      db.prepare('SELECT 1 FROM t_object WHERE Package_ID=? OR ParentID=?').get(pkg.Package_ID, obj.Object_ID) ||
+      db.prepare('SELECT 1 FROM t_diagram WHERE Package_ID=? OR ParentID=?').get(pkg.Package_ID, obj.Object_ID) ||
+      db.prepare('SELECT 1 FROM t_diagramobjects WHERE Object_ID=?').get(obj.Object_ID) ||
+      db.prepare('SELECT 1 FROM t_objectproperties WHERE Object_ID=?').get(obj.Object_ID) ||
+      db.prepare('SELECT 1 FROM t_connector WHERE Start_Object_ID=? OR End_Object_ID=?').get(obj.Object_ID, obj.Object_ID)) {
+    throw new Error('cannot undo creation of a non-empty or referenced package');
+  }
+  db.prepare('DELETE FROM t_object WHERE Object_ID=?').run(obj.Object_ID);
+  db.prepare('DELETE FROM t_package WHERE Package_ID=?').run(pkg.Package_ID);
+  return { guid: pkg.ea_guid };
 }
 
 function addElement(db, mutation, context) {
@@ -760,6 +820,9 @@ function connectorDiagramLinks(db, connectorId) {
 function removeElement(db, mutation, context) {
   const row = resolveObjectRow(db, mutation);
   assertDraftElement(db, row);
+  if (row.Object_Type === 'Package' || db.prepare('SELECT 1 FROM t_diagram WHERE ParentID=?').get(row.Object_ID)) {
+    throw new Error('cannot remove a package or an element owning diagrams');
+  }
   const connectors = db.prepare(
     'SELECT * FROM t_connector WHERE Start_Object_ID=? OR End_Object_ID=? ORDER BY Connector_ID',
   ).all(row.Object_ID, row.Object_ID);
@@ -930,6 +993,10 @@ function addDiagram(db, mutation, context) {
   let parentId = null;
   if (diagram.parentElementGuid) {
     const parentRow = resolveObjectRow(db, { guid: diagram.parentElementGuid });
+    assertDraftElement(db, parentRow);
+    if (parentRow.Package_ID !== pkg.Package_ID || parentRow.Object_Type === 'Package') {
+      throw new Error('diagram owner must be an element in the selected package');
+    }
     parentId = parentRow.Object_ID;
   }
   db.prepare(
@@ -1169,6 +1236,8 @@ function routeDiagram(db, mutation, context) {
 
 function dispatchMutation(db, mutation, context) {
   switch (mutation.type) {
+    case 'addPackage': return addPackage(db, mutation);
+    case 'removeEmptyPackage': return removeEmptyPackage(db, mutation);
     case 'addElement': return addElement(db, mutation, context);
     case 'updateElement': return updateElement(db, mutation, context);
     case 'removeElement': return removeElement(db, mutation, context);
@@ -1253,6 +1322,7 @@ module.exports = {
   resolveQeaTarget,
   assertQeaModel,
   loadModelerSchema,
+  relationshipOptions,
   readModelerModel,
   applyModelerMutations,
   backupQea,

@@ -298,11 +298,14 @@ test('AT-modeler-t2-01：默认 schema 下 MaxGraph 画布渲染/元素与关系
     const connectorCountBefore = queryDb(file, (db) => db.prepare('SELECT COUNT(*) AS count FROM t_connector').get().count);
     await page.selectOption('#new-rel-source', client.ea_guid);
     await page.selectOption('#new-rel-target', serviceEl.ea_guid);
-    await page.selectOption('#new-rel-type', 'Composition');
-    await page.fill('#new-rel-name', 'invalid composition');
-    await page.click('#btn-create-relationship');
-    await waitFeedback(page, '操作失败', 'error');
-    assert.match(await page.locator('#feedback').innerText(), /Composition|violates/);
+    await page.locator('#new-rel-type option[value="Association"]').waitFor({ state: 'attached' });
+    assert.equal(await page.locator('#new-rel-type option[value="Composition"]').count(), 0);
+    const rejected = await page.request.post(base + '/api/modeler/mutations', { data: { mutations: [{
+      type: 'addRelationship', diagramGuid,
+      relationship: { name: 'invalid composition', type: 'Composition', sourceGuid: client.ea_guid, targetGuid: serviceEl.ea_guid },
+    }] } });
+    assert.equal(rejected.status(), 400);
+    assert.match((await rejected.json()).error, /Composition|violates/);
     assert.equal(queryDb(file, (db) => db.prepare('SELECT COUNT(*) AS count FROM t_connector').get().count), connectorCountBefore, 'invalid relationship does not modify .qea');
 
     // relationship update via property panel
@@ -333,6 +336,7 @@ test('AT-modeler-t2-01：默认 schema 下 MaxGraph 画布渲染/元素与关系
     await page.mouse.move(nodeA.x + nodeA.width / 2 + 8, nodeA.y + nodeA.height / 2 + 8, { steps: 3 });
     await page.mouse.move(nodeB.x + nodeB.width / 2, nodeB.y + nodeB.height / 2, { steps: 8 });
     await page.mouse.up();
+    await page.click('#relationship-menu [data-relation="Association"]');
     await waitFeedback(page, '创建关系 Association', 'ok');
     const connectCountAfter = queryDb(file, (db) => db.prepare('SELECT COUNT(*) AS count FROM t_connector').get().count);
     assert.equal(connectCountAfter, connectCountBefore + 1, 'drag-connect creates a connector in .qea');

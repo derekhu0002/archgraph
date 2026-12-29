@@ -1,0 +1,20 @@
+{
+  "endpointFilters": [
+    {
+      "involving": ["State", "Initial State", "Final State", "Composite State", "Choice", "Entry Point", "Exit Point"],
+      "allow": [
+        { "type": "Association" },
+        {
+          "type": "Transition",
+          "sources": ["State", "Initial State", "Composite State", "Choice", "Entry Point", "Exit Point"],
+          "targets": ["State", "Final State", "Composite State", "Choice", "Entry Point", "Exit Point"]
+        },
+        {
+          "type": "Composition",
+          "sources": ["Composite State"],
+          "targets": ["State", "Initial State", "Final State", "Composite State", "Choice", "Entry Point", "Exit Point"]
+        }
+      ]
+    }
+  ]
+}

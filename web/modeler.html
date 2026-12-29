@@ -261,6 +261,28 @@
     #relationship-menu svg { width:19px; height:17px; }
     #toolbox-list button[data-relation] { cursor:crosshair; }
     #toolbox-list .relations summary { color:#173954; }
+    #browser-actions { display:flex; gap:1px; padding:3px 0; }
+    #browser-actions button { border:1px solid transparent; background:transparent; }
+    #browser-actions button:hover { background:#d7e9fa; border-color:#92b8dd; }
+    #browser-fold { margin-left:auto; }
+    #views { overflow:auto; max-height:52vh; padding:3px; background:white; border:1px solid #ccc; scrollbar-width:thin; }
+    #views summary { cursor:pointer; white-space:nowrap; color:#666; list-style-position:inside; }
+    #views summary::marker { font-size:10px; }
+    #views details > .branch { padding-left:14px; margin-left:5px; border-left:1px dotted #c1c7ce; }
+    .browser-node { display:inline-flex; align-items:center; gap:5px; height:22px; padding:1px 4px; white-space:nowrap; background:transparent; border:1px solid transparent; vertical-align:middle; }
+    .browser-node svg { width:15px; height:15px; }
+    .browser-node[aria-pressed=true] { background:#cde6fc; border-color:#92b8dd; }
+    .browser-node[data-kind=package]:before { content:""; width:14px; height:10px; background:#ffe296; border:1px solid #aa8644; box-shadow:inset 0 2px #fff3b6; }
+    .browser-node[data-kind=diagram]:before { content:""; width:12px; height:12px; border:1px solid #6386a8; background:linear-gradient(45deg,#bddcff 30%,white 30% 65%,#d6e8ac 65%); }
+    .browser-node.current { font-weight:600; color:#175488; }
+    #browser-dialog { width:min(370px,94vw); border:1px solid #7992aa; background:#f1f1f1; padding:0 14px 14px; box-shadow:0 9px 25px #0003; }
+    #browser-dialog::backdrop { background:#2342; }
+    #browser-title { margin:0 -14px 10px; padding:7px 10px; background:#577ea5; color:white; }
+    #browser-parent { color:#45617b; overflow-wrap:anywhere; }
+    #browser-dialog .row { justify-content:flex-end; margin-top:12px; }
+    #browser-dialog button { min-width:75px; }
+    #browser-error { color:#a33; }
+    #relationship-menu button.preferred { background:#d9ebfa; font-weight:600; }
   </style>
 </head>
 <body>
@@ -367,8 +389,14 @@
 
   <main id="workspace">
     <aside id="left" aria-label="模型浏览器">
-      <h2>包 / 视图树</h2>
-      <ul id="views"></ul>
+      <h2 class="dock">浏览器</h2>
+      <div id="browser-actions" role="toolbar" aria-label="浏览器新建">
+        <button data-create="package" title="新建包 Package">＋包</button>
+        <button data-create="element" title="新建元素 Element">＋元素</button>
+        <button data-create="diagram" title="新建图 Diagram">＋图</button>
+        <button id="browser-fold" title="折叠子树">«</button>
+      </div>
+      <div id="views" aria-label="项目浏览器"></div>
       <div class="meta" id="packages"></div>
       <h2>最近打开</h2>
       <ul id="recent-views"></ul>
@@ -519,6 +547,17 @@
 
   <div id="toast-container" aria-live="polite"></div>
 
+  <dialog id="browser-dialog">
+    <form id="browser-form">
+      <h2 id="browser-title"></h2>
+      <div id="browser-parent"></div>
+      <label for="browser-name">名称</label><input id="browser-name" required autocomplete="off">
+      <label id="browser-type-label">类型<select id="browser-type"></select></label>
+      <label for="browser-notes">注释</label><textarea id="browser-notes" rows="3"></textarea>
+      <div id="browser-error" role="alert"></div>
+      <div class="row"><button id="browser-save" class="primary">确定</button><button type="button" id="browser-cancel">取消</button></div>
+    </form>
+  </dialog>
   <div id="dialog-backdrop" hidden>
     <div id="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
       <h3 id="dialog-title"></h3>
