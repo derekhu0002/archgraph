@@ -109,6 +109,7 @@ async function waitFeedback(page, contains, kind) {
 }
 
 async function createViewViaUi(page, name, type = 'Logical') {
+  await page.click('#view-management');
   await page.fill('#new-diagram-name', name);
   await page.selectOption('#new-diagram-type', type);
   await page.click('#btn-create-diagram');
@@ -131,6 +132,7 @@ async function clickCanvasNode(page, guid) {
 }
 
 async function selectTree(page, kind, guid) {
+  await page.click('#view-management');
   const item = page.locator(`#tree .tree-item[data-guid="${guid}"][data-kind="${kind}"]`);
   await item.waitFor({ state: 'visible', timeout: 10000 });
   await item.click();
@@ -268,6 +270,7 @@ test('AT-modeler-t2-01：默认 schema 下 MaxGraph 画布渲染/元素与关系
     assert.equal(await page.locator('#prop-name').isEditable(), true);
 
     // view management UI rename
+    await page.click('#view-management');
     await page.fill('#diagram-name', 'T2 Renamed View');
     await page.click('#btn-save-diagram');
     await waitFeedback(page, '更新视图 T2 Renamed View', 'ok');

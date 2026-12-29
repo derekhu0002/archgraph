@@ -116,9 +116,11 @@ function assertQeaModel(qeaPath) {
   }
 }
 
+const { loadTechnology, resolveDiagram } = require('./modeler-mdg');
+
 function loadModelerSchema(workspaceRoot) {
   const { bundle, ontology } = loadSchemaBundleAndOntology(workspaceRoot);
-  const mapping = mdg.writeMdgTechnology(workspaceRoot, { writeTechnology: false }).mapping;
+  const technology = mdg.writeMdgTechnology(workspaceRoot, { writeTechnology: false });
   const enums = resolveTypeEnums(bundle);
   const settings = path.join(workspaceRoot, '.argo', 'modeler.json');
   const filters = fs.existsSync(settings) ? JSON.parse(fs.readFileSync(settings, 'utf8')).endpointFilters : [];
@@ -126,7 +128,9 @@ function loadModelerSchema(workspaceRoot) {
     bundle,
     ontology,
     endpointFilters: filters || [],
-    typeMapping: mapping,
+    typeMapping: technology.mapping,
+    technologyPath: technology.technologyPath,
+    ...loadTechnology(technology),
     elementTypes: enums.elementTypes,
     relationshipTypes: enums.relationshipTypes,
     language: bundle.config?.language || ontology.language || '',
@@ -462,6 +466,9 @@ function validateElementType(context, type) {
 function relationshipErrors(context, type, source, target) {
   const errors = context.ontology.validateRelationshipEndpointTypes?.({ id: 'modeler', type }, source, target);
   if (errors?.length) return errors;
+  if (context.allows && !context.allows(source.type, type, target.type)) {
+    return [type + ' violates MDG constraints: ' + source.type + ' → ' + target.type];
+  }
   for (const filter of context.endpointFilters || []) {
     if (!filter.involving.includes(source.type) && !filter.involving.includes(target.type)) continue;
     if (!filter.allow.some(rule => rule.type === type &&
@@ -988,8 +995,9 @@ function addDiagram(db, mutation, context) {
   if (!text(diagram.name).trim()) throw new Error('addDiagram requires diagram.name');
   const eaGuid = resolveProvidedGuid(diagram.ea_guid || diagram.eaGuid || mutation.ea_guid) || newGuid();
   assertGuidFree(db, 't_diagram', eaGuid);
-  const stereotype = text(diagram.stereotype) || text(context.typeMapping?.diagramStereotype);
-  const diagramType = validateDiagramType(text(diagram.type).trim() || 'Logical');
+  const profile = context.mdg && resolveDiagram(context, diagram);
+  const stereotype = profile?.stereotype || text(diagram.stereotype) || text(context.typeMapping?.diagramStereotype);
+  const diagramType = profile?.type || validateDiagramType(text(diagram.type).trim() || 'Logical');
   let parentId = null;
   if (diagram.parentElementGuid) {
     const parentRow = resolveObjectRow(db, { guid: diagram.parentElementGuid });
@@ -1017,8 +1025,14 @@ function updateDiagram(db, mutation, context) {
     set.push('Name=?'); args.push(text(patch.name));
   }
   if (Object.hasOwn(patch, 'description')) { set.push('Notes=?'); args.push(text(patch.description)); }
-  if (Object.hasOwn(patch, 'type')) { set.push('Diagram_Type=?'); args.push(validateDiagramType(patch.type)); }
-  if (Object.hasOwn(patch, 'stereotype')) { set.push('Stereotype=?'); args.push(text(patch.stereotype)); }
+  if (context.mdg && (Object.hasOwn(patch, 'type') || Object.hasOwn(patch, 'stereotype'))) {
+    const profile = resolveDiagram(context, patch);
+    set.push('Diagram_Type=?', 'Stereotype=?');
+    args.push(profile.type, profile.stereotype);
+  } else {
+    if (Object.hasOwn(patch, 'type')) { set.push('Diagram_Type=?'); args.push(validateDiagramType(patch.type)); }
+    if (Object.hasOwn(patch, 'stereotype')) { set.push('Stereotype=?'); args.push(text(patch.stereotype)); }
+  }
   if (!set.length) throw new Error('updateDiagram patch must include name, description, type, or stereotype');
   db.prepare('UPDATE t_diagram SET ' + set.join(',') + ' WHERE Diagram_ID=?').run(...args, row.Diagram_ID);
   const updated = db.prepare('SELECT * FROM t_diagram WHERE Diagram_ID=?').get(row.Diagram_ID);

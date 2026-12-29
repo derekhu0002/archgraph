@@ -44,6 +44,7 @@ async function startFixture(prefix) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   const file = path.join(dir, 'isolated.qea');
   fs.copyFileSync(TEMPLATE, file);
+  if (prefix === 'modeler-browser-') require('../argo/scripts/ea-mdg').writeMdgTechnology(dir);
   const context = modeler.loadModelerSchema(dir);
   const service = createModelerService({ workspaceRoot: dir, qeaPath: file, source: 'root-*.qea', host: '127.0.0.1', port: 0, context });
   const { port } = await service.start();
@@ -92,6 +93,7 @@ function queryDb(file, fn) {
 }
 
 async function createViewViaUi(page, name, type = 'Logical') {
+  await page.click('#view-management');
   await page.fill('#new-diagram-name', name);
   await page.selectOption('#new-diagram-type', type);
   await page.click('#btn-create-diagram');
@@ -108,6 +110,7 @@ async function createElementViaUi(page, name, type, description = '') {
 }
 
 async function selectTree(page, kind, guid) {
+  await page.click('#view-management');
   const item = page.locator(`#tree .tree-item[data-guid="${guid}"][data-kind="${kind}"]`);
   await item.waitFor({ state: 'visible', timeout: 10000 });
   await item.click();
@@ -476,6 +479,7 @@ test('AT-modeler-t4-01：EA 风格外壳/菜单工具栏状态栏/搜索导航�
     await page.selectOption('#diagram-quick-switch', firstLocator);
     await page.waitForFunction((name) => document.getElementById('canvas-hint').textContent.includes(name), 'T4 Main View');
     assert.ok(await page.locator('#recent-views li').count() >= 2, 'recent views list tracks opened diagrams');
+    await page.click('#view-project');
     assert.match(await page.locator('#views').innerText(), /T4 Second View/);
 
     await page.fill('#model-search', 'T4 Second View');
@@ -522,6 +526,7 @@ test('AT-modeler-t4-02：窄屏下三栏可折叠/可用，面板与画布保持
 
     await page.click('#btn-toggle-left');
     assert.equal(await page.locator('#left').isVisible(), true, 'left drawer opens on narrow screen');
+    await page.click('#view-management');
     await page.fill('#new-diagram-name', 'Narrow View');
     await page.click('#btn-create-diagram');
     await waitFeedback(page, '新建视图', 'ok');
@@ -706,12 +711,24 @@ test('AT-modeler-t4-05：浏览器新建包、包内元素及包图和元素图'
     const create = async (parent, kind, name) => {
       await parent.click({ button: 'right' });
       await page.click('#context-menu [data-create="' + kind + '"]');
+      if (kind === 'package') assert.ok(await page.locator('#browser-type').isHidden());
+      if (kind === 'diagram') assert.equal(await page.locator('#browser-type option').count(), 1);
       await page.fill('#browser-name', name);
       await page.click('#browser-save');
       await row(name).waitFor();
       await page.locator('#browser-dialog').waitFor({ state: 'hidden' });
     };
-    await create(page.locator('#views .browser-node').first(), 'package', 'Sandbox');
+    const root = page.locator('#views .browser-node').first();
+    await root.click({ button: 'right' });
+    await page.click('#context-menu [data-create="package"]');
+    await page.fill('#browser-name', 'With Diagram');
+    await page.check('#package-diagram');
+    assert.equal(await page.locator('#browser-type option').count(), 1);
+    await page.click('#browser-save');
+    await page.locator('#views [data-kind="diagram"]').filter({ hasText: 'With Diagram' }).waitFor();
+    await page.click('#btn-undo');
+    await row('With Diagram').waitFor({ state: 'detached' });
+    await create(root, 'package', 'Sandbox');
     await page.click('#btn-undo');
     await row('Sandbox').waitFor({ state: 'detached' });
     await page.click('#btn-redo');
@@ -720,14 +737,29 @@ test('AT-modeler-t4-05：浏览器新建包、包内元素及包图和元素图'
     await create(row('Subpackage'), 'element', 'Owner');
     await create(row('Subpackage'), 'diagram', 'Package View');
     await create(row('Owner'), 'diagram', 'Owned View');
+    for (const parent of ['Owner', 'Subpackage']) {
+      const toggle = row(parent).locator('..').locator('.browser-expander');
+      await toggle.click();
+      assert.ok(await row('Owned View').isHidden());
+      await toggle.click();
+      assert.ok(await row('Owned View').isVisible());
+    }
+    // WHEN the generated technology is replaced, a browser refresh picks up its labels.
+    const { technologyPath } = require('../argo/scripts/ea-mdg').writeMdgTechnology(dir, { writeTechnology: false });
+    fs.writeFileSync(technologyPath, fs.readFileSync(technologyPath, 'utf8')
+      .replace(/name="alias" value="[^"]+"/, 'name="alias" value="Review View"')
+      .replace(/default="[^"]+"/, 'default="Review Tool"'));
     // THEN real EA ownership survives reload and an element created in a package is not placed on a diagram.
     await page.reload();
     await waitLoaded(page);
     const model = await fetchModel(base);
+    assert.equal(await page.locator('#new-diagram-type option').first().textContent(), 'Review View');
+    assert.equal(await page.locator('#toolbox-list button[data-type] span').first().textContent(), 'Review Tool');
     const pkg = model.packages.find(e => e.name === 'Subpackage');
     const owner = model.elements.find(e => e.name === 'Owner');
     assert.equal(owner.packageGuid, pkg.ea_guid);
     const owned = model.diagrams.find(d => d.name === 'Owned View');
+    assert.match(owned.stereotype, /SchemaView$/);
     assert.equal(owned.parentElementGuid, owner.ea_guid);
     assert.equal(owned.packageGuid, pkg.ea_guid);
     assert.equal(model.diagrams.find(d => d.name === 'Package View').parentElementGuid, null);
@@ -736,6 +768,8 @@ test('AT-modeler-t4-05：浏览器新建包、包内元素及包图和元素图'
       const response = await page.request.post(base + '/api/modeler/mutations', { data: { mutations: [mutation] } });
       assert.equal(response.status(), 400);
     };
+    await reject({ type: 'addDiagram', packageGuid: pkg.ea_guid, diagram: { name: 'Invalid', type: 'Component' } });
+    await reject({ type: 'updateDiagram', guid: owned.ea_guid, patch: { stereotype: 'Foreign' } });
     await reject({ type: 'removeEmptyPackage', guid: pkg.ea_guid });
     await reject({ type: 'removeElement', guid: owner.ea_guid });
     await reject({ type: 'addDiagram', packageGuid: pkg.parentGuid, diagram: { name: 'Mismatch', parentElementGuid: owner.ea_guid } });

@@ -265,9 +265,18 @@
     #browser-actions button { border:1px solid transparent; background:transparent; }
     #browser-actions button:hover { background:#d7e9fa; border-color:#92b8dd; }
     #browser-fold { margin-left:auto; }
-    #views { overflow:auto; max-height:52vh; padding:3px; background:white; border:1px solid #ccc; scrollbar-width:thin; }
+    #views { overflow:auto; height:calc(100% - 32px); box-sizing:border-box; padding:3px; background:white; border:1px solid #ccc; scrollbar-width:thin; }
     #views summary { cursor:pointer; white-space:nowrap; color:#666; list-style-position:inside; }
-    #views summary::marker { font-size:10px; }
+    #views summary { list-style:none; }
+    #left [hidden], #browser-dialog [hidden] { display:none!important; }
+    #browser-tabs { display:flex; border-bottom:1px solid #a0b7cd; }
+    #browser-tabs button { border:none; background:transparent; padding:4px 10px; }
+    #browser-tabs button[aria-pressed=true] { background:#fff; box-shadow:inset 0 -2px #3979ba; }
+    #project-panel { height:calc(100% - 54px); min-height:155px; }
+    #views .browser-expander { font:16px/20px "Segoe UI Symbol",sans-serif; width:18px; height:22px; padding:0; background:transparent; border:none; color:#455965; vertical-align:middle; }
+    #views .browser-expander:hover { color:#087cd1; background:#dfefff; }
+    #package-content input { width:auto; vertical-align:middle; }
+    #package-content label { display:inline-block; margin-right:15px; }
     #views details > .branch { padding-left:14px; margin-left:5px; border-left:1px dotted #c1c7ce; }
     .browser-node { display:inline-flex; align-items:center; gap:5px; height:22px; padding:1px 4px; white-space:nowrap; background:transparent; border:1px solid transparent; vertical-align:middle; }
     .browser-node svg { width:15px; height:15px; }
@@ -390,20 +399,27 @@
   <main id="workspace">
     <aside id="left" aria-label="模型浏览器">
       <h2 class="dock">浏览器</h2>
+      <div id="browser-tabs">
+        <button id="view-project" aria-pressed="true">项目</button>
+        <button id="view-management" aria-pressed="false">视图管理</button>
+      </div>
+      <div id="project-panel">
       <div id="browser-actions" role="toolbar" aria-label="浏览器新建">
         <button data-create="package" title="新建包 Package">＋包</button>
         <button data-create="element" title="新建元素 Element">＋元素</button>
         <button data-create="diagram" title="新建图 Diagram">＋图</button>
-        <button id="browser-fold" title="折叠子树">«</button>
+        <button id="browser-fold" title="全部折叠">⊟</button>
       </div>
       <div id="views" aria-label="项目浏览器"></div>
+      </div>
+      <div id="management-panel" hidden>
       <div class="meta" id="packages"></div>
       <h2>最近打开</h2>
       <ul id="recent-views"></ul>
       <h2>新建视图</h2>
       <label>所属包</label><select id="new-diagram-package"></select>
       <label>名称</label><input id="new-diagram-name" placeholder="视图名称">
-      <label>类型（EA diagram type）</label><select id="new-diagram-type"></select>
+      <label>图类型</label><select id="new-diagram-type"></select>
       <label>说明</label><textarea id="new-diagram-desc" rows="2"></textarea>
       <div class="row" style="margin-top:8px"><button class="primary" id="btn-create-diagram">新建视图</button></div>
       <h2>当前视图</h2>
@@ -416,6 +432,7 @@
       </div>
       <h2>模型树</h2>
       <ul id="tree"></ul>
+      </div>
     </aside>
 
     <div class="splitter" id="split-left" title="拖动调整左栏宽度"></div>
@@ -552,6 +569,11 @@
       <h2 id="browser-title"></h2>
       <div id="browser-parent"></div>
       <label for="browser-name">名称</label><input id="browser-name" required autocomplete="off">
+      <fieldset id="package-content" hidden>
+        <legend>初始内容</legend>
+        <label><input type="radio" name="content" checked> 仅包</label>
+        <label><input type="radio" name="content" id="package-diagram"> 创建新图</label>
+      </fieldset>
       <label id="browser-type-label">类型<select id="browser-type"></select></label>
       <label for="browser-notes">注释</label><textarea id="browser-notes" rows="3"></textarea>
       <div id="browser-error" role="alert"></div>

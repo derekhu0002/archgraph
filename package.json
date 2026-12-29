@@ -13,6 +13,7 @@
     "scripts/ea-layout-store.js",
     "scripts/modeler-cli.js",
     "scripts/modeler-qea.js",
+    "scripts/modeler-mdg.js",
     "scripts/modeler-service.js",
     "web",
     "argo/scripts",
@@ -53,6 +54,7 @@
     }
   },
   "dependencies": {
+    "sax": "1.8.1",
     "neo4j-driver": "^6.2.0"
   },
   "devDependencies": {

@@ -105,6 +105,7 @@ const DELIVERABLE_GUARDS = [
   ['FEATURE: QEA draft semantic index (Neo4j draft namespace + per-record contentHash incremental + draft-level state revision)', 'tests/qea-draft-semantic-index.test.js'],
   ['FEATURE: QEA draft semantic retrieval (canonical pure-piece reuse, hybrid search, scope, coverage, degradation, production auto-index, draft-level freshness)', 'tests/qea-draft-semantic-retrieval.test.js'],
   ['FEATURE: QEA draft performance evaluation harness (token/duration scenarios, recall guards, Paperclip process/session model)', 'tests/qea-draft-perf-eval.test.js'],
+  ['FEATURE: Modeler generated EA MDG profiles, toolbox and connector restrictions', 'tests/modeler-mdg.test.js'],
   ['FEATURE: archgraph-argo modeler (.qea single source, EA-compatible working-model read/write, canonical read-only, dual schema, packaging)', 'tests/modeler-qea.test.js'],
   ['FEATURE: archgraph-argo modeler HTTP service (.qea-backed API + local UI)', 'tests/modeler-service.test.js'],
   ['FEATURE: archgraph-argo modeler CLI + npm pack artifact self-check', 'tests/modeler-cli-package.test.js'],

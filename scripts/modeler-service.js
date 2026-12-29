@@ -116,7 +116,20 @@ function createModelerService(options = {}) {
   const qeaPath = target.qeaPath;
   assertQeaModel(qeaPath);
   const staticDir = path.resolve(options.staticDir || path.join(REPO_ROOT, 'web'));
-  const context = options.context || loadModelerSchema(workspaceRoot);
+  let context = options.context || loadModelerSchema(workspaceRoot);
+  function technologyStamp(schema) {
+    if (!schema.technologyPath) return null;
+    const stat = fs.statSync(schema.technologyPath, { throwIfNoEntry: false });
+    return stat ? [stat.mtimeMs, stat.ctimeMs, stat.size].join('/') : null;
+  }
+  let stamp = technologyStamp(context);
+  function refreshTechnology() {
+    if (technologyStamp(context) === stamp) return;
+    const next = loadModelerSchema(workspaceRoot);
+    if (context.mdg && !next.mdg) throw new Error('Missing workspace MDG technology');
+    context = next;
+    stamp = technologyStamp(next);
+  }
 
   function readModel() {
     return readModelerModel(qeaPath, { typeMapping: context.typeMapping });
@@ -130,6 +143,7 @@ function createModelerService(options = {}) {
       qeaFile: path.basename(qeaPath),
       source: target.source,
       schema: {
+        mdg: context.mdg,
         language: context.language,
         elementTypes: context.elementTypes,
         relationshipTypes: context.relationshipTypes,
@@ -192,6 +206,7 @@ function createModelerService(options = {}) {
         return res.end();
       }
 
+      if (pathname.startsWith('/api/modeler/')) refreshTechnology();
       if (req.method === 'GET' && pathname === '/api/modeler/info') {
         return sendJson(res, 200, info());
       }
@@ -206,6 +221,7 @@ function createModelerService(options = {}) {
       }
       if (req.method === 'GET' && pathname === '/api/modeler/schema') {
         return sendJson(res, 200, {
+          mdg: context.mdg,
           language: context.language,
           elementTypes: context.elementTypes,
           relationshipTypes: context.relationshipTypes,
@@ -252,11 +268,11 @@ function createModelerService(options = {}) {
         }
         return sendJson(res, 200, {
           packages: [...byPackage.values()],
-          diagramTypes: DIAGRAM_TYPES,
+          diagramTypes: context.diagramTypes || DIAGRAM_TYPES,
         });
       }
       if (req.method === 'GET' && pathname === '/api/modeler/diagram-types') {
-        return sendJson(res, 200, { diagramTypes: DIAGRAM_TYPES });
+        return sendJson(res, 200, { diagramTypes: context.diagramTypes || DIAGRAM_TYPES });
       }
 
       const diagramMatch = pathname.match(/^\/api\/modeler\/diagrams\/([^/]+)$/);
@@ -475,7 +491,7 @@ function createModelerService(options = {}) {
     mutate,
     qeaPath,
     workspaceRoot,
-    context,
+    get context() { return context; },
   };
 }
 

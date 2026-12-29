@@ -610,6 +610,11 @@ function selectOwner(owner) {
   if (owner) el('new-diagram-package').value = owner.packageGuid;
 }
 
+function diagramChoices() {
+  return state.schema.mdg?.diagrams.map(d => ({ value: d.stereotype, label: d.alias }))
+    || state.schema.diagramTypes || ['Logical'];
+}
+
 function createInBrowser(owner, kind) {
   if (!owner || owner.readonly || state.busy) return;
   hideContextMenu();
@@ -619,10 +624,15 @@ function createInBrowser(owner, kind) {
   el('browser-error').textContent = '';
   el('browser-title').textContent = '新建' + browserLabels[kind];
   el('browser-parent').textContent = '所属' + browserLabels[owner.kind] + '　' + owner.name;
-  el('browser-type-label').hidden = kind === 'package';
-  populateSelect(el('browser-type'), kind === 'diagram'
-    ? state.schema.diagramTypes || ['Logical'] : state.schema.elementTypes);
-  if (kind === 'diagram' && state.schema.diagramTypes?.includes('Logical')) el('browser-type').value = 'Logical';
+  el('package-content').hidden = kind !== 'package';
+  const updateType = () => {
+    const hide = kind === 'package' && !el('package-diagram').checked;
+    el('browser-type-label').hidden = hide;
+    populateSelect(el('browser-type'), hide ? [] : kind === 'element' ? state.schema.elementTypes : diagramChoices());
+    if (!hide && kind !== 'element' && state.schema.diagramTypes?.includes('Logical')) el('browser-type').value = 'Logical';
+  };
+  el('package-content').onchange = updateType;
+  updateType();
   form.onsubmit = async event => {
     event.preventDefault();
     const name = el('browser-name').value.trim();
@@ -632,6 +642,7 @@ function createInBrowser(owner, kind) {
     const packageGuid = owner.packageGuid;
     let forward, inverse;
     if (kind === 'package') {
+      delete entry.type;
       forward = { type: 'addPackage', parentGuid: packageGuid, package: entry };
       inverse = { type: 'removeEmptyPackage', guid };
     } else if (kind === 'element') {
@@ -647,10 +658,18 @@ function createInBrowser(owner, kind) {
     collapsedBranches.delete(owner.guid);
     const parentRow = Array.from(el('views').querySelectorAll('.browser-node')).find(row => row.dataset.id === owner.guid);
     for (let branch = parentRow?.closest('details'); branch; branch = branch.parentElement.closest('details')) {
-      collapsedBranches.delete(branch.querySelector('summary > button').dataset.id);
+      collapsedBranches.delete(branch.querySelector('summary > .browser-node').dataset.id);
+    }
+    const commands = [forward], undo = [inverse];
+    if (kind === 'package' && el('package-diagram').checked) {
+      const diagramGuid = newEaGuid();
+      commands.push({ type: 'addDiagram', packageGuid: guid,
+        diagram: { ea_guid: diagramGuid, name, type: el('browser-type').value } });
+      undo.unshift({ type: 'removeDiagram', diagramGuid });
+      state.pendingDiagramGuid = diagramGuid;
     }
     el('browser-save').disabled = true;
-    const result = await runCommand({ label: '新建' + browserLabels[kind] + ' ' + name, forward: [forward], inverse: [inverse] });
+    const result = await runCommand({ label: '新建' + browserLabels[kind] + ' ' + name, forward: commands, inverse: undo });
     el('browser-save').disabled = false;
     if (!result) {
       state.pendingDiagramGuid = null;
@@ -686,6 +705,12 @@ function browserMenu(event, owner) {
     menu.append(button);
   }
   showContextMenu(menu, event.clientX, event.clientY);
+}
+
+function syncFoldButton() {
+  const anyOpen = Boolean(el('views').querySelector('details[open]'));
+  el('browser-fold').textContent = anyOpen ? '⊟' : '⊞';
+  el('browser-fold').title = anyOpen ? '全部折叠' : '全部展开';
 }
 
 function renderViews() {
@@ -726,7 +751,7 @@ function renderViews() {
     row.dataset.kind = kind;
     row.dataset.id = guid;
     row.dataset.owner = parent || '';
-    row.title = name + (entry.readonly ? ' · 只读' : '');
+    row.title = (item.stereotype ? '«' + item.stereotype + '» ' : '') + name + (entry.readonly ? ' · 只读' : '');
     if (kind === 'element') row.append(toolboxIcon(item.type));
     row.append(document.createTextNode(name));
     if (kind === 'diagram') {
@@ -746,7 +771,7 @@ function renderViews() {
     const nested = children.get(guid);
     if (!nested?.length) {
       const leaf = document.createElement('div');
-      leaf.style.paddingLeft = '13px';
+      leaf.style.paddingLeft = '18px';
       leaf.append(row);
       container.append(leaf);
       return;
@@ -755,14 +780,38 @@ function renderViews() {
     const head = document.createElement('summary');
     const body = document.createElement('div');
     body.className = 'branch';
-    head.append(row);
+    const expand = document.createElement('button');
+    expand.className = 'browser-expander';
+    const syncBranch = () => {
+      expand.textContent = branch.open ? '▾' : '▸';
+      expand.setAttribute('aria-expanded', String(branch.open));
+      expand.setAttribute('aria-label', (branch.open ? '折叠 ' : '展开 ') + name);
+      if (branch.open) collapsedBranches.delete(guid);
+      else collapsedBranches.add(guid);
+    };
+    const toggle = event => {
+      event.preventDefault();
+      branch.open = !branch.open;
+      syncBranch();
+    };
+    expand.onclick = toggle;
+    row.ondblclick = toggle;
+    row.onkeydown = event => {
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault();
+        event.stopPropagation();
+        branch.open = event.key === 'ArrowRight';
+        syncBranch();
+      }
+    };
+    head.append(expand, row);
     branch.append(head, body);
     branch.open = !collapsedBranches.has(guid);
+    syncBranch();
     branch.ontoggle = () => {
-      if (branch.isConnected) {
-        if (branch.open) collapsedBranches.delete(guid);
-        else collapsedBranches.add(guid);
-      }
+      if (!branch.isConnected) return;
+      syncBranch();
+      syncFoldButton();
     };
     for (const child of nested) append(body, child, guid);
     container.append(branch);
@@ -772,6 +821,7 @@ function renderViews() {
   for (const item of nodes.values()) if (!visited.has(item.guid) && item.kind === 'package' && !item.item.parentGuid) append(list, item, null);
   for (const item of nodes.values()) if (!visited.has(item.guid)) append(list, item, null);
   list.scrollTop = scroll;
+  syncFoldButton();
   selectOwner(nodes.get(browserOwner?.guid) || nodes.get(rootPackageGuid()));
   renderRecentViews();
 }
@@ -790,8 +840,9 @@ function renderDiagramControls() {
     field.title = field.textContent = value ?? '—';
     summary.append(label, field);
   }
-  const diagramTypes = (state.tree && state.tree.diagramTypes) || state.schema.diagramTypes || ['Logical'];
+  const diagramTypes = diagramChoices();
   populateSelect(el('new-diagram-package'), state.model.packages.map((pkg) => ({ value: pkg.ea_guid, label: pkg.name || pkg.ea_guid })));
+  if (browserOwner) el('new-diagram-package').value = browserOwner.packageGuid;
   populateSelect(el('new-diagram-type'), diagramTypes);
   populateSelect(el('diagram-type'), diagramTypes);
   const quick = el('diagram-quick-switch');
@@ -814,7 +865,7 @@ function renderDiagramControls() {
   }
   el('diagram-name').value = diagram.name || diagram.view_name || '';
   el('diagram-desc').value = diagram.description || '';
-  const diagramType = diagram.type || 'Logical';
+  const diagramType = (state.schema.mdg && diagram.stereotype) || diagram.type || 'Logical';
   if (![...el('diagram-type').options].some((option) => option.value === diagramType)) {
     const option = document.createElement('option');
     option.value = diagramType;
@@ -928,68 +979,73 @@ function syncRelationTools() {
   updateQuickLink();
 }
 
+function defaultToolPages() {
+  const categories = [
+    ['应用', /^Application |^Data Object$/], ['业务', /^Business /],
+    ['技术', /^Technology |^(Device|Node|System Software|Communication Network|Path|Artifact)$/],
+    ['状态机', /State$|^(Choice|Entry Point|Exit Point)$/], ['其他元素', /.*/],
+  ];
+  const pages = categories.map(([name]) => ({ name, tools: [] }));
+  for (const type of [...state.schema.elementTypes].sort()) {
+    const index = categories.findIndex(([, pattern]) => pattern.test(type));
+    pages[index].tools.push({ kind: 'elements', type, label: toolboxLabels.get(type) || type });
+  }
+  pages.unshift({ name: '关系', tools: state.schema.relationshipTypes.map(type =>
+    ({ kind: 'relationships', type, label: relationLabels.get(type) || type })) });
+  return pages;
+}
+
 function renderToolbox() {
   const list = el('toolbox-list');
   const query = el('toolbox-search').value.trim().toLowerCase();
   const editable = state.currentDiagram && state.currentDiagram.provenance !== 'canonical-projection';
-  const types = state.schema.elementTypes.filter(type =>
-    (type + ' ' + (toolboxLabels.get(type) || '')).toLowerCase().includes(query));
   const oldScroll = list.scrollTop;
-  const folded = new Set(Array.from(list.querySelectorAll('details:not([open])'), group => group.firstChild.textContent));
-  const groups = new Map();
-  const categories = [
-    ['应用', /^Application |^Data Object$/], ['业务', /^Business /],
-    ['技术', /^Technology |^(Device|Node|System Software|Communication Network|Path|Artifact)$/],
-    ['状态机', /State$|^(Choice|Entry Point|Exit Point)$/],
-  ];
+  const folded = new Set(Array.from(list.querySelectorAll('details:not([open])'), group => group.dataset.page));
+  const mdg = state.schema.mdg;
+  const profile = mdg?.diagrams.find(d => d.stereotype === state.currentDiagram?.stereotype)
+    || (mdg?.diagrams.length === 1 ? mdg.diagrams[0] : null);
+  const pages = profile?.pages || (mdg ? [] : defaultToolPages());
   list.replaceChildren();
-  const relations = state.schema.relationshipTypes.filter(type =>
-    (type + ' ' + (relationLabels.get(type) || '')).toLowerCase().includes(query));
-  if (relations.length) {
-    const group = document.createElement('details');
-    group.className = 'relations';
-    group.open = Boolean(query) || list.dataset.relationsOpen === 'true';
-    const heading = document.createElement('summary');
-    heading.textContent = '关系 (' + relations.length + ')';
-    group.append(heading);
-    group.ontoggle = () => {
-      if (!query && group.isConnected) list.dataset.relationsOpen = String(group.open);
-    };
-    for (const type of relations) {
-      const button = relationshipButton(type);
-      button.disabled = !editable;
-      group.append(button);
-    }
-    list.append(group);
-  }
-  for (const type of types.sort()) {
-    const category = categories.find(([, pattern]) => pattern.test(type))?.[0] || '其他元素';
-    if (!groups.has(category)) {
+  for (const page of pages) {
+    // Generated pages combine both kinds. Keep connectors reachable above long element lists.
+    for (const kind of ['relationships', 'elements']) {
+      const relations = kind === 'relationships';
+      const tools = page.tools.filter(t => t.kind === kind &&
+        (t.type + ' ' + t.label + ' ' + ((relations ? relationLabels : toolboxLabels).get(t.type) || '')).toLowerCase().includes(query));
+      if (!tools.length) continue;
       const group = document.createElement('details');
+      group.dataset.page = page.name + '/' + kind;
+      group.open = Boolean(query) || (relations ? list.dataset.relationsOpen === 'true' : !folded.has(group.dataset.page));
       const heading = document.createElement('summary');
-      heading.textContent = category;
-      group.open = Boolean(query) || !folded.has(category);
+      heading.textContent = relations ? '关系 (' + tools.length + ')' : page.name;
+      heading.title = page.name;
       group.append(heading);
-      groups.set(category, group);
+      if (relations) {
+        group.className = 'relations';
+        group.ontoggle = () => {
+          if (!query && group.isConnected) list.dataset.relationsOpen = String(group.open);
+        };
+      }
+      for (const { type, label } of tools) {
+        const button = relations ? relationshipButton(type) : document.createElement('button');
+        button.type = 'button';
+        button.disabled = !editable;
+        if (!relations) {
+          button.dataset.type = type;
+          button.draggable = Boolean(editable);
+          button.append(toolboxIcon(type), document.createElement('span'));
+        }
+        button.querySelector('span').textContent = label;
+        button.title = label + ' · ' + type;
+        group.append(button);
+      }
+      list.append(group);
     }
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.dataset.type = type;
-    button.disabled = !editable;
-    button.draggable = Boolean(editable);
-    const label = document.createElement('span');
-    label.textContent = toolboxLabels.get(type) || type;
-    button.title = label.textContent + ' · ' + type;
-    button.append(toolboxIcon(type), label);
-    groups.get(category).append(button);
-  }
-  for (const name of [...categories.map(([name]) => name), '其他元素']) {
-    if (groups.has(name)) list.append(groups.get(name));
   }
   syncRelationTools();
   list.scrollTop = oldScroll;
   el('toolbox-note').textContent = !state.currentDiagram ? '请先打开视图' : !editable ? '当前视图只读'
-    : types.length || relations.length ? '拖放元素 · 选关系后拖线' : '未找到匹配的元素';
+    : list.childElementCount ? '拖放元素 · 选关系后拖线' : '未找到匹配的元素';
 }
 
 function setToolboxOpen(open) {
@@ -2708,6 +2764,8 @@ function handleAction(action, payload) {
   switch (action) {
     case 'focus-new-diagram':
     case 'new-diagram':
+      if (state.schema.mdg && browserOwner && !browserOwner.readonly) return createInBrowser(browserOwner, 'diagram');
+      el('view-management').click();
       focusField('new-diagram-name', 'left');
       break;
     case 'refresh':
@@ -2932,8 +2990,19 @@ function bindSplitter(splitterId, side) {
 function bindEvents() {
   bindToolbox();
   el('browser-cancel').onclick = () => el('browser-dialog').close();
+  function showProject(project) {
+    el('project-panel').hidden = !project;
+    el('management-panel').hidden = project;
+    el('view-project').setAttribute('aria-pressed', String(project));
+    el('view-management').setAttribute('aria-pressed', String(!project));
+  }
+  el('view-project').onclick = () => showProject(true);
+  el('view-management').onclick = () => showProject(false);
   el('browser-fold').onclick = () => {
-    for (const branch of el('views').querySelectorAll('.branch details')) branch.open = false;
+    const branches = [...el('views').querySelectorAll('details')];
+    const open = !branches.some(b => b.open);
+    for (const branch of branches) branch.open = open;
+    syncFoldButton();
   };
   for (const button of el('browser-actions').querySelectorAll('[data-create]')) {
     button.onclick = () => createInBrowser(browserOwner, button.dataset.create);
@@ -3065,7 +3134,8 @@ function bindEvents() {
     const inverse = {};
     if (name !== (diagram.name || diagram.view_name || '')) { patch.name = name; inverse.name = diagram.name || diagram.view_name || ''; }
     const type = el('diagram-type').value;
-    if (type && type !== (diagram.type || 'Logical')) { patch.type = type; inverse.type = diagram.type || 'Logical'; }
+    const previous = (state.schema.mdg && diagram.stereotype) || diagram.type || 'Logical';
+    if (type && type !== previous) { patch.type = type; inverse.type = previous; }
     const description = el('diagram-desc').value;
     if (description !== (diagram.description || '')) { patch.description = description; inverse.description = diagram.description || ''; }
     if (!Object.keys(patch).length) return feedback('没有需要保存的修改');
