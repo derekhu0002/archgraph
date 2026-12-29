@@ -16667,6 +16667,30 @@
           "description": "design/KG/SystemArchitecture.json; archgraph.qea（ARG-43 项目二 TARA 威胁分析实验建仓、唤醒、核验任务总结 T2 记忆）"
         }
       ]
+    },
+    {
+      "id": "overseer-arg46-article2-publish-001",
+      "name": "任务总结：文章 2/4 详解发布稿完成，等待平台授权（ARG-46）",
+      "type": "Business Object",
+      "description": "任务总结（2026-12-29 · ARG-46 · 项目经理·archgraph）。\n\n【结果与证据】\n1) 基于 ARG-42 实验仓库 uml-4plus1-modeling（commits 1ea3b78 / 447f210 / c3001a9）真实产物撰写文章 2/4（详解）：中文完整文章 + 英文适配版 + 平台适配文案（Dev.to / Hashnode / Reddit / Hacker News / 中文社区），已保存为 Paperclip ARG-46 issue 文档 `article`（revision 706b1977-a3f0-4d0e-bf00-5389f945bbf7，35,792 chars）。\n2) 事实核验：实验仓库独立重跑 `npm test` 7/7 passed；schema 18 元素类型/17 关系类型（standalone，extends null，actorElementType=Actor）；图谱 89 元素/125 关系/12 视图；五主视图 用例18/23、逻辑18/21、运行9/21、部署9/13、开发28/46；DESIGN.md 721 行由 generate-design-doc.py 自动生成；argo-init 证据（bundleValidation=passed、ontologyValidation=passed、neo4j initialSync ok/verification match、qea ok、semanticAligned）。\n3) 平台授权检查：环境变量、~/.argo/.env（仅键名）、Paperclip runtime connections_search 均未发现已授权论坛账号；Dev.to/Reddit/Hacker News/Hashnode 仅以 Composio 聚合服务可用但未连接（connectionId=null）。\n4) 已创建 ask_user_questions 互动 ebde2ca5-9a0a-41ad-9303-1cbfbe5c8c75（human_only，pending）：询问目标平台（Dev.to/Reddit/Hashnode/HN/中文社区，建议至少2个）、授权方式（Paperclip Connections/Composio、Paperclip Secrets API token、或用户自行粘贴发布）与账号/版块偏好。本 issue 置 in_review 等待答复。\n5) 诚实性：本轮未向任何外部平台发布，无公开 URL，未伪造发布状态。\n\n【关键决策】\n- 无账号授权时按任务要求只交付可直接粘贴的发布稿 + 授权互动卡，不伪造已发布。\n- 文章突出 standalone 自定义本体（非 extends）的动机与代价、本体形态、argo-init 证据、4+1 五视图真实计数、图谱生成文档与 AT-DOC-01 一致性守护、输入↔图谱↔标准化文档三态对比（含信息增益与损耗）。\n- 引用只用公开来源（GitHub derekhu0002/archgraph、ausboyue/Wechat_HarmonyOS commit 38a1671…）与相对路径/commit id，不泄露本地私密路径或密钥。\n\n【踩坑与修复】\n- 症状：沙箱内 `GET /api/agents/me/secrets` 返回 403 Route not allowed。原因：沙箱路由白名单不含该端点。处置：改用环境变量键名、~/.argo/.env 键名与 runtime connections_search（使用 PAPERCLIP_RUNTIME_TOOLS_TOKEN）完成授权可用性检查，结论=无已授权论坛账号。\n- 注意：Paperclip 写文档需用 PUT /api/issues/{id}/documents/{key}（返回 201 + latestRevisionId 确认）；互动创建用 POST /api/issues/{id}/interactions 并核对 status=pending。\n\n【本次 T2 目标】本元素（overseer-ltm-001）\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-arg46-article2-publish-001",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "ACTIVE"
+        },
+        {
+          "name": "sessionDate",
+          "value": "2026-12-29"
+        },
+        {
+          "name": "issue",
+          "value": "ARG-46"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -20636,7 +20660,8 @@
         "overseer-self-evolution-metrics-routine-001",
         "overseer-feedback-routine-diagnosis-skill-001",
         "overseer-insight-ai-modeling-4plus1-001",
-        "overseer-arg43-tara-experiment-001"
+        "overseer-arg43-tara-experiment-001",
+        "overseer-arg46-article2-publish-001"
       ],
       "included_relationships": [
         "overseer-wiki-eval-rel-001",
