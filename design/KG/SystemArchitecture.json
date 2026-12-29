@@ -16718,6 +16718,11 @@
         {
           "name": "issue",
           "value": "ARG-47"
+        },
+        {
+          "name": "commit",
+          "value": "69dda12",
+          "description": "design/KG/SystemArchitecture.json; archgraph.qea（ARG-47 项目二 TARA 详解文章撰写与平台适配任务总结 T2 记忆）"
         }
       ]
     }
