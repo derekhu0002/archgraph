@@ -16,7 +16,7 @@ const GRAPH = JSON.parse(fs.readFileSync(path.join(ROOT, 'design', 'KG', 'System
 
 const ACTOR = 'project-overseer-001';
 const CORE = 'overseer-ltm-001';
-const LAYERS = ['overseer-rules-001', 'overseer-retrieval-001', 'overseer-product-001', 'overseer-ontology-001'];
+const LAYERS = ['overseer-rules-001', 'overseer-retrieval-001', 'overseer-product-001', 'overseer-ontology-001', 'overseer-modeler-001'];
 const CORE_REQUIRED = ['overseer-memory-tiers-001', 'overseer-vision-001', 'overseer-wiki-eval-001'];
 const NON_OVERSEER_CORE = ['agent', 'argo-mcp', 'schema-ea-mdg-qea', 'archgraph-argo-0-30-20-qea-draft-wsl'];
 const MEMBERS_BY_VIEW = {
@@ -63,6 +63,9 @@ const MEMBERS_BY_VIEW = {
   'overseer-ontology-001': [
     'overseer-milestone-mathematics-ontology-001',
     'overseer-task-ontology-authoring-skills-001',
+  ],
+  'overseer-modeler-001': [
+    'overseer-arg59-modeler-t2-001',
   ],
 };
 

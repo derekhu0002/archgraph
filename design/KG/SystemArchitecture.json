@@ -3713,6 +3713,10 @@
         {
           "view_id": "overseer-validation-001",
           "view_name": "项目总管记忆·验证活动"
+        },
+        {
+          "view_id": "overseer-modeler-001",
+          "view_name": "项目总管记忆·建模工具（T1–T3）"
         }
       ],
       "attributes": [
@@ -16909,6 +16913,40 @@
           "description": "scripts/modeler-qea.js; scripts/modeler-service.js; web/modeler.html; web/modeler.js; tests/modeler-t2-api.test.js; tests/modeler-t2-e2e.test.js; tests/acceptance-guardian.test.js"
         }
       ]
+    },
+    {
+      "id": "overseer-arg59-modeler-t2-001",
+      "type": "Business Object",
+      "name": "任务总结：自研建模工具 T2 元素/关系建模与画布编辑（ARG-59）",
+      "description": "任务总结（2026-12-29 · ARG-59 · 项目经理·archgraph）。\n\n【结果与证据】\n1) UI（web/modeler.html + web/modeler.js 重写为 vendored MaxGraph）：渲染选中视图的元素/关系与 EA 几何坐标（x 向右、y 向上、top>bottom 映射屏幕）；节点拖动落盘 t_diagramobjects；属性面板↔画布↔模型树选中一致；元素/关系新建、编辑（name/type/alias/status/note/tagged values）、删除（确认+级联+可撤销）；关系拖拽连线；非法输入/端点矩阵错误可读提示且不改文件；canonical 投影对象 UI 只读禁用；保留 T3 包/视图树、视图 CRUD、成员/连线增删、layered/force/grid 自动布局与正交布线。\n2) 数据层 scripts/modeler-qea.js：addElement/addRelationship/addDiagram 支持客户端显式 EA GUID（冲突/非法格式拒绝，支持撤销重做精确还原）；EA tagged values 读写（t_objectproperties/t_connectortag，schema_id 保护）；removeElement 按 EA 语义级联删除草稿关系/视图成员/连线并返回 removedRelationships+memberships 快照供原子恢复；updateRelationship 支持端点变更并重验端点矩阵；readModelerModel 补齐 properties/parentGuid/diagram stereotype；modeler-service 扩展 400 错误映射（violates/cannot/already exists/EA GUID）与 favicon 204。\n3) 测试：tests/modeler-t2-api.test.js（3 测：显式 GUID+tagged values+矩阵校验、级联删除快照原子恢复+canonical 只读、自定义 schema）；tests/modeler-t2-e2e.test.js（2 测 Playwright 真实浏览器：默认 ArchiMate 3.2 全流程 + 自定义 State/Transition；覆盖渲染坐标映射、拖动、属性/tag 编辑、拖拽连线、非法 Composition 拒绝、撤销重做、级联删除恢复、成员增删、视图重命名、canonical 409）；tests/acceptance-guardian.test.js 登记 2 条。模型器全部套件 24 pass / 0 fail / 0 skip。\n4) 验证：npm test 990 tests / 990 pass / 0 fail / 0 skip（duration ~353.8s，日志 /tmp/npm-test-full.out）；validateSystemArchitecture passed。\n5) commits：de91fa6（feat modeler T2：scripts/modeler-qea.js; scripts/modeler-service.js; web/modeler.html; web/modeler.js; tests/modeler-t2-api.test.js; tests/modeler-t2-e2e.test.js; tests/acceptance-guardian.test.js）；a7cc462（图谱登记 WP modeler-t2-001 + AT-modeler-t2-01..03，design/KG/SystemArchitecture.json; archgraph.qea）。\n\n【关键决策】\n- T3 已在同仓先落地（245228e）：T2 在 T3 提交后落地并保留其视图/布局/布线 API 与 UI 功能，避免双写冲突；两套测试均通过。\n- 撤销/重做：前端 Command 栈 + 显式 EA GUID + 级联删除快照，每次 undo/redo 仍通过 applyModelerMutations（备份+跨进程锁+SQLite 事务）写回 .qea，无额外侧车/私有 undo 表，刷新后持久。\n- 关系连线一律省略 path 由 T3 routeDiagramLinks 按盒边生成正交路径（EA x:y;x:y），既符合 EA 又不穿过节点。\n- canonical 投影只读沿用既有 schema_id/schema_view_id/kg_sync_meta 检查；UI 禁用全部编辑并显示只读横幅，REST 写入返 409。\n- LTM 视图成员上限 30：T2 总结挂载到新主题分层视图 overseer-modeler-001（parent_element_id=project-overseer-001），不突破 core LTM 容量。\n\n【踩坑与修复】\n- 症状：MaxGraph 点击节点易选中边、拖拽连线目标命中失败；原因：中心点直连路由穿过节点且 MaxGraph shape.node 仅含 rect（文本为兄弟节点）；修复：省略 path 用正交布线，并用 shape.node.getBoundingClientRect + clientX/Y 命中判定。\n- 症状：属性保存反馈“完成：更新元素 ”缺名称；原因：savePropertyForm 中 name 在 try 块内 const，外层引用到 window.name；修复：let name 外层声明并在 try 内赋值。\n- 症状：端点矩阵/重复 GUID 错误返回 500 并产生浏览器 console error；原因：statusForError 未匹配 violates/cannot/already exists；修复：扩展 400 映射。\n- 症状：全量 npm test 期间另一并行全量测试同时运行 install-argo.ps1 触发一次文件锁偶发失败（argo-deploy.test.js）；随后全量 990/990 通过，非本功能回归。\n\n【本次 T2 目标】overseer-modeler-001 下元素 overseer-arg59-modeler-t2-001\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-arg59-modeler-t2-001",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "ACTIVE"
+        },
+        {
+          "name": "sessionDate",
+          "value": "2026-12-29"
+        },
+        {
+          "name": "issue",
+          "value": "ARG-59"
+        },
+        {
+          "name": "commit",
+          "value": "de91fa6",
+          "description": "scripts/modeler-qea.js; scripts/modeler-service.js; web/modeler.html; web/modeler.js; tests/modeler-t2-api.test.js; tests/modeler-t2-e2e.test.js; tests/acceptance-guardian.test.js"
+        },
+        {
+          "name": "commit",
+          "value": "a7cc462",
+          "description": "design/KG/SystemArchitecture.json; archgraph.qea"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -22077,6 +22115,15 @@
         "overseer-verify-0-30-23-release-001"
       ],
       "included_relationships": []
+    },
+    {
+      "view_id": "overseer-modeler-001",
+      "view_name": "项目总管记忆·建模工具（T1–T3）",
+      "parent_element_id": "project-overseer-001",
+      "description": "项目总管长期记忆的建模工具主题分层视图：承载自研建模工具（archgraph-argo modeler）T1/T2/T3 任务总结，避免 core LTM 视图超过 30 成员上限。",
+      "included_elements": [
+        "overseer-arg59-modeler-t2-001"
+      ]
     }
   ]
 }
