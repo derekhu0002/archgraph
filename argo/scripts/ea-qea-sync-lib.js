@@ -1393,7 +1393,8 @@ function parseEdgeToken(geometry) {
 // Read the EA diagram GEOMETRY for one KG view from a .qea model (read-only).
 // The view maps to the diagram anchored by the deterministic ea_guid (diag:<viewId>)
 // or the schema_view_id StyleEx token written by the sync. Returns:
-//   - element boxes  = t_diagramobjects rects joined to t_object.Alias (schema id)
+//   - element boxes  = t_diagramobjects rects joined to t_object.Alias (schema id),
+//                       returned verbatim in EA coordinates (left < right, top > bottom)
 //   - connector lines = t_diagramlinks rows joined to the connector's schema_id tag,
 //                       with the ROUTE (t_diagramlinks.Path) parsed into `points`
 // Returns null when the view has no matching EA diagram. Never writes EA geometry.

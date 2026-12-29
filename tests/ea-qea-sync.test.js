@@ -710,7 +710,7 @@ test('ea-qea-sync (view geometry read): readViewDiagramGeometry returns stored E
     const diag = db.prepare('SELECT Diagram_ID FROM t_diagram WHERE ea_guid=?').get(guid);
     assert.ok(diag, 'v1 diagram present');
     const e1 = db.prepare("SELECT Object_ID FROM t_object WHERE Alias='e1'").get();
-    db.prepare('UPDATE t_diagramobjects SET RectLeft=1111, RectTop=222, RectRight=3333, RectBottom=444 WHERE Diagram_ID=? AND Object_ID=?')
+    db.prepare('UPDATE t_diagramobjects SET RectLeft=1111, RectTop=444, RectRight=3333, RectBottom=222 WHERE Diagram_ID=? AND Object_ID=?')
       .run(Number(diag.Diagram_ID), Number(e1.Object_ID));
     const routed = db.prepare("SELECT dl.ConnectorID FROM t_diagramlinks dl JOIN t_connectortag t ON t.ElementID=dl.ConnectorID AND t.Property='schema_id' WHERE dl.DiagramID=? AND t.VALUE='r1'").get(Number(diag.Diagram_ID));
     assert.ok(routed, 'r1 connector placed');
@@ -721,7 +721,7 @@ test('ea-qea-sync (view geometry read): readViewDiagramGeometry returns stored E
     const geo = lib.readViewDiagramGeometry(qea, 'v1');
     assert.ok(geo, 'geometry returned for a synced view');
     assert.deepEqual(geo.elements.map((x) => x.id).sort(), ['e1', 'e2']);
-    assert.deepEqual(geo.elements.find((x) => x.id === 'e1'), { id: 'e1', left: 1111, top: 222, right: 3333, bottom: 444 }, 'stored element rect read back exactly');
+    assert.deepEqual(geo.elements.find((x) => x.id === 'e1'), { id: 'e1', left: 1111, top: 444, right: 3333, bottom: 222 }, 'stored EA element rect (left<right, top>bottom) read back exactly');
     const r1 = geo.relationships.find((r) => r.id === 'r1');
     assert.deepEqual(r1, {
       id: 'r1',

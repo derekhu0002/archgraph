@@ -130,7 +130,8 @@ test('architecture-view-context (optional EA geometry): opt-in includeEaGeometry
   for (const g of view176.geometry.elements) {
     assert.ok(elementIds.has(g.id), `geometry element ${g.id} must align to a returned member element`);
     assert.ok(Number.isFinite(g.left) && Number.isFinite(g.top) && Number.isFinite(g.right) && Number.isFinite(g.bottom), `element ${g.id} rect numbers`);
-    assert.ok(g.left < g.right && g.top < g.bottom, `element ${g.id} rect must be sane`);
+    // EA coordinate convention: x grows right (left < right), y grows up (top > bottom).
+    assert.ok(g.left < g.right && g.top > g.bottom, `element ${g.id} rect must follow EA coordinates (left<right, top>bottom)`);
   }
   assert.deepEqual(view176.geometry.relationships, [], 'view 176 has no relationship lines laid out');
 
