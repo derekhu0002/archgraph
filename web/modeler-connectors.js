@@ -38,6 +38,38 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
   let slide = null;
   let links = new Map();
   const legacy = new WeakMap();
+  const parallel = new WeakMap();
+
+  // Keep the same ordering across style changes, including opposite directions.
+  // These offsets are display-only until the user explicitly slides a stroke.
+  function groupParallelLinks() {
+    const groups = new Map();
+    for (const link of links.values()) {
+      parallel.delete(link);
+      const rel = findRelationship(link.ea_guid);
+      const from = rel?.source_id || rel?.source?.ea_guid;
+      const to = rel?.target_id || rel?.target?.ea_guid;
+      if (!from || !to || from === to) continue;
+      const key = JSON.stringify([from, to].sort());
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(link);
+    }
+    for (const group of groups.values()) {
+      if (group.length < 2) continue;
+      group.forEach((link, index) => parallel.set(link, { index, count: group.length }));
+    }
+  }
+
+  const hasDocks = link => /(?:^|;)(?:SX|SY|EX|EY)=-?[1-9]/i.test(link.geometry);
+
+  function lineOffset(link, a, b) {
+    const group = parallel.get(link);
+    if (!group || hasDocks(link)) return 0;
+    const vertical = Math.abs(a.y - b.y) > Math.abs(a.x - b.x);
+    const size = vertical ? Math.min(a.width, b.width) : Math.min(a.height, b.height);
+    const spacing = Math.min(vertical ? 56 : 24, (size - 4) / group.count);
+    return (group.index - (group.count - 1) / 2) * spacing;
+  }
 
   function viewport() {
     const view = state.graph.getView();
@@ -90,9 +122,12 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
         if (node && node !== source && node !== target && node.width) obstacles.push(rect(node));
       }
     }
-    if (mode === 'auto' || mode === 'direct') {
+    const offset = lineOffset(link, a, b);
+    const separate = (offset || hasDocks(link)) && mode !== 'bezier' && !controls(link).length;
+    if (mode === 'auto' || mode === 'direct' || separate) {
       const active = slide?.link === link ? slide : null;
-      const path = window.ModelerRoutes.docked(a, b, obstacles, mode, link.geometry, active?.delta);
+      const delta = { x: offset + (active?.delta?.x || 0), y: offset + (active?.delta?.y || 0) };
+      const path = window.ModelerRoutes.docked(a, b, obstacles, mode === 'custom' ? 'direct' : mode, link.geometry, delta);
       if (active) active.geometry = window.ModelerRoutes.withDocks(link.geometry, a, b, path);
       result[0] = toView(view, path[0]);
       edge.setAbsoluteTerminalPoint(toView(view, path.at(-1)), false);
@@ -112,6 +147,7 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
     drag = slide = null;
     layer.replaceChildren();
     links = new Map(diagram.geometry.links.map(link => [edgeCellId(link.ea_guid), link]));
+    groupParallelLinks();
     const boxes = new Map(diagram.geometry.elements.map(e => {
       const r = e.geometry;
       return [e.ea_guid, r && { x: r.left, y: -r.top, width: r.right - r.left, height: r.top - r.bottom }];
@@ -149,6 +185,11 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
           node.dataset.modelerKind = 'relationship';
           node.dataset.modelerGuid = link.ea_guid;
           path.dataset.connectorGuid = link.ea_guid;
+          const label = cellState.text?.node;
+          if (label) {
+            label.dataset.modelerKind = 'relationship';
+            label.dataset.connectorLabel = link.ea_guid;
+          }
           node.style.cursor = 'pointer';
         }
       }
@@ -327,7 +368,7 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
     canvas.addEventListener('pointerdown', event => {
       if (event.button !== 0 || state.connectMode || state.busy) return;
       const node = event.target.closest('[data-modeler-kind="relationship"]');
-      const link = node && current(node.dataset.modelerGuid);
+      const link = node && current(node.dataset.modelerGuid || node.dataset.connectorLabel);
       if (!link) return;
       event.preventDefault();
       event.stopImmediatePropagation();

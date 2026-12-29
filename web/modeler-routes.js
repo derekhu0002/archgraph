@@ -228,12 +228,12 @@
     };
     const start = slide(a, s, bends[0] || t, 'S');
     const end = slide(b, t, bends.at(-1) || s, 'E');
-    if (mode === 'auto' && bends.length) {
+    if (mode !== 'direct' && bends.length) {
       const firstAxis = bends[0].x === s.x ? 'x' : 'y';
       const lastAxis = bends.at(-1).x === t.x ? 'x' : 'y';
       bends[0][firstAxis] = start[firstAxis];
       bends.at(-1)[lastAxis] = end[lastAxis];
-    } else if (mode === 'auto') {
+    } else if (mode !== 'direct') {
       if (s.x === t.x) start.x = end.x = s.x + Math.min(Math.abs(start.x - s.x), Math.abs(end.x - t.x)) * Math.sign(start.x - s.x);
       if (s.y === t.y) start.y = end.y = s.y + Math.min(Math.abs(start.y - s.y), Math.abs(end.y - t.y)) * Math.sign(start.y - s.y);
     }

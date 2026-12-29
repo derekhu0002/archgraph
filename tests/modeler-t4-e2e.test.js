@@ -1186,3 +1186,92 @@ test('AT-modeler-t4-07：拖动连线端点不脱离，移动元素自动布线�
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('AT-modeler-t4-08: parallel links stay individually selectable when changing style by context menu', async t => {
+  const probe = probeBrowser();
+  if (!probe.ok) return t.skip(probe.reason);
+  const { dir, file, service, base } = await startFixture('modeler-parallel-');
+  const browser = await probe.pw.chromium.launch({ headless: true, executablePath: probe.executablePath });
+  try {
+    // GIVEN aligned elements sharing an Association and a Flow.
+    const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+    const packageGuid = (await fetchModel(base)).packages.find(p => !p.parentGuid).ea_guid;
+    const [diagramGuid, sourceGuid, targetGuid, association, flow] = Array.from({ length: 5 },
+      () => '{' + require('node:crypto').randomUUID().toUpperCase() + '}');
+    const node = (name, guid, y) => ({ type: 'addElement', packageGuid, diagramGuid,
+      element: { ea_guid: guid, name, type: 'Application Component' },
+      geometry: { left: 120, top: -y, right: 300, bottom: -y - 90 } });
+    const edge = (type, guid) => ({ type: 'addRelationship', diagramGuid, mode: 1,
+      relationship: { ea_guid: guid, name: type, type, sourceGuid, targetGuid } });
+    const response = await page.request.post(base + '/api/modeler/mutations', { data: { mutations: [
+      { type: 'addDiagram', packageGuid, diagram: { ea_guid: diagramGuid, name: 'Parallel' } },
+      node('Source', sourceGuid, 420), node('Target', targetGuid, 200),
+      edge('Association', association), edge('Flow', flow),
+    ] } });
+    assert.equal(response.status(), 200, await response.text());
+    const stored = () => queryDb(file, db => db.prepare(
+      'SELECT c.ea_guid, c.Start_Object_ID,c.End_Object_ID,l.Style,l.Geometry,l.Path FROM t_connector c '
+      + 'JOIN t_diagramlinks l ON l.ConnectorID=c.Connector_ID ORDER BY c.Connector_ID').all());
+    const initial = stored();
+    const requests = [];
+    page.on('request', r => { if (r.url().endsWith('/mutations')) requests.push(...r.postDataJSON().mutations); });
+    await page.goto(base);
+    await waitLoaded(page);
+    page.setDefaultTimeout(6000);
+    const point = guid => page.locator('[data-connector-guid="' + guid + '"]').evaluate(path => {
+      const pt = path.getPointAtLength(path.getTotalLength() * 0.27).matrixTransform(path.getScreenCTM());
+      return [pt.x, pt.y];
+    });
+    const check = async () => {
+      assert.equal(await page.locator('[data-connector-guid]').count(), 2);
+      const [x] = await point(flow), [other] = await point(association);
+      assert.ok(Math.abs(x - other) > 8, 'the two existing lines must not collapse into one stroke');
+    };
+    await check();
+    // WHEN choosing rounded corners, then toggling back to Direct via the right-click menu.
+    for (const style of ['orthogonal-rounded', 'direct', 'orthogonal-rounded']) {
+      const location = await point(flow);
+      await page.mouse.click(...location);
+      await page.mouse.click(...location, { button: 'right' });
+      assert.match(await page.innerText('#context-menu .ctx-head'), /Flow/);
+      await Promise.all([
+        page.waitForResponse(r => r.url().endsWith('/mutations')),
+        page.selectOption('#context-menu select', style),
+      ]);
+      await page.waitForSelector('#btn-undo:enabled');
+      assert.equal(await page.inputValue('#connector-style'), style);
+      await check();
+      const rows = stored();
+      assert.equal(rows.length, initial.length);
+      assert.deepEqual(rows.find(r => r.ea_guid === association), initial.find(r => r.ea_guid === association));
+    }
+    // THEN only the selected occurrence changed, without new relationships or phantom strokes.
+    assert.equal(requests.length, 3);
+    assert.ok(requests.every(m => m.type === 'setRelationshipGeometry' && m.guid === flow));
+    assert.equal((await fetchModel(base)).relationships.length, 2);
+    await page.click('#btn-undo');
+    await page.waitForSelector('#btn-redo:enabled');
+    await check();
+    await page.reload();
+    await waitLoaded(page);
+    await check();
+    // GIVEN a manually positioned parallel stroke THEN rounded routing must retain its docks.
+    await page.request.post(base + '/api/modeler/mutations', { data: { mutations: [{
+      type: 'setRelationshipGeometry', diagramGuid, guid: flow, mode: 2,
+      geometry: 'SX=42;SY=45;EX=42;EY=-45;EDGE=1;',
+    }] } });
+    await page.reload();
+    await waitLoaded(page);
+    const pinned = await point(flow);
+    await page.mouse.click(...pinned, { button: 'right' });
+    await page.selectOption('#context-menu select', 'orthogonal-rounded');
+    await page.waitForSelector('#btn-undo:enabled');
+    assert.ok(Math.abs((await point(flow))[0] - pinned[0]) < 1, 'docked stroke must not jump back to center');
+    await page.mouse.click(...await point(association), { button: 'right' });
+    assert.match(await page.innerText('#context-menu .ctx-head'), /Association/);
+  } finally {
+    await browser.close();
+    await service.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

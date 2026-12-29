@@ -3731,12 +3731,12 @@ function bindEvents() {
 
   container.addEventListener('contextmenu', (event) => {
     event.preventDefault();
-    const node = event.target && event.target.closest ? event.target.closest('[data-modeler-guid]') : null;
+    const node = event.target && event.target.closest ? event.target.closest('[data-modeler-guid], [data-connector-label]') : null;
     let kind = null;
     let guid = null;
     if (node) {
       kind = node.getAttribute('data-modeler-kind') || 'element';
-      guid = node.getAttribute('data-modeler-guid');
+      guid = node.dataset.modelerGuid || node.dataset.connectorLabel;
     } else {
       const hitGuid = vertexGuidAtPoint(event.clientX, event.clientY);
       if (hitGuid) {
@@ -3745,7 +3745,7 @@ function bindEvents() {
       }
     }
     if (kind && guid) {
-      selectObject(kind, guid, { focus: false });
+      selectObject(kind, guid, { selectCell: kind === 'relationship' });
       openContextMenu(event.clientX, event.clientY, { kind, guid });
     } else {
       openContextMenu(event.clientX, event.clientY, null);
