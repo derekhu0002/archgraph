@@ -16689,6 +16689,11 @@
         {
           "name": "issue",
           "value": "ARG-46"
+        },
+        {
+          "name": "commit",
+          "value": "de7b801",
+          "description": "design/KG/SystemArchitecture.json; archgraph.qea（ARG-46 文章 2/4 发布稿与授权互动准备 T2 记忆）"
         }
       ]
     }
