@@ -1,0 +1,534 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { DatabaseSync } = require('node:sqlite');
+
+const ROOT = path.resolve(__dirname, '..');
+const TEMPLATE = path.join(ROOT, 'argo', 'defaults', 'EA-model-template.qea');
+const modeler = require(path.join(ROOT, 'scripts', 'modeler-qea.js'));
+const { createModelerService } = require(path.join(ROOT, 'scripts', 'modeler-service.js'));
+
+function probeBrowser() {
+  let pw;
+  try {
+    // eslint-disable-next-line global-require
+    pw = require('playwright');
+  } catch {
+    return { ok: false, reason: 'playwright 模块不可用（未安装或加载失败）' };
+  }
+  let registryPath = null;
+  try { registryPath = pw.chromium.executablePath(); } catch { registryPath = null; }
+  if (registryPath && fs.existsSync(registryPath)) return { ok: true, pw, executablePath: registryPath };
+  const bases = [
+    path.join(os.homedir(), 'AppData', 'Local', 'ms-playwright'),
+    path.join(os.homedir(), '.cache', 'ms-playwright'),
+  ];
+  for (const base of bases) {
+    if (!fs.existsSync(base)) continue;
+    const dirs = fs.readdirSync(base).filter((name) => /^chromium-\d+$/.test(name)).sort().reverse();
+    for (const dir of dirs) {
+      for (const relative of [path.join('chrome-win64', 'chrome.exe'), path.join('chrome-linux', 'chrome'), path.join('chrome-linux64', 'chrome')]) {
+        const candidate = path.join(base, dir, relative);
+        if (fs.existsSync(candidate)) return { ok: true, pw, executablePath: candidate };
+      }
+    }
+  }
+  return { ok: false, reason: `未找到 chromium 可执行文件（registry 期望 ${registryPath || '未知'}）` };
+}
+
+async function startFixture(prefix) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  const file = path.join(dir, 'isolated.qea');
+  fs.copyFileSync(TEMPLATE, file);
+  const context = modeler.loadModelerSchema(dir);
+  const service = createModelerService({ workspaceRoot: dir, qeaPath: file, source: 'root-*.qea', host: '127.0.0.1', port: 0, context });
+  const { port } = await service.start();
+  const base = `http://127.0.0.1:${port}`;
+  return { dir, file, context, service, base, port };
+}
+
+async function waitLoaded(page) {
+  await page.waitForFunction(() => {
+    const info = document.getElementById('qea-info');
+    return info && info.textContent.includes('数据源:');
+  }, null, { timeout: 10000 });
+  await page.waitForFunction(() => {
+    const loading = document.getElementById('loading-overlay');
+    return loading && loading.hidden;
+  }, null, { timeout: 10000 });
+}
+
+async function fetchModel(base) {
+  const response = await fetch(`${base}/api/modeler/model`);
+  assert.equal(response.status, 200);
+  return response.json();
+}
+
+async function waitForModel(base, predicate, label, timeout = 10000) {
+  const started = Date.now();
+  let last = null;
+  while (Date.now() - started < timeout) {
+    last = await fetchModel(base);
+    if (predicate(last)) return last;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`timed out waiting for model condition: ${label}`);
+}
+
+async function waitFeedback(page, contains, kind) {
+  await page.waitForFunction(({ text, cls }) => {
+    const node = document.getElementById('feedback');
+    return node && node.textContent.includes(text) && (!cls || node.classList.contains(cls));
+  }, { text: contains, cls: kind || null }, { timeout: 12000 });
+}
+
+function queryDb(file, fn) {
+  const db = new DatabaseSync(file, { readOnly: true });
+  try { return fn(db); } finally { db.close(); }
+}
+
+async function createViewViaUi(page, name, type = 'Logical') {
+  await page.fill('#new-diagram-name', name);
+  await page.selectOption('#new-diagram-type', type);
+  await page.click('#btn-create-diagram');
+  await waitFeedback(page, '新建视图', 'ok');
+  await page.waitForFunction((viewName) => document.getElementById('canvas-hint').textContent.includes(viewName), name, { timeout: 10000 });
+}
+
+async function createElementViaUi(page, name, type, description = '') {
+  await page.fill('#new-el-name', name);
+  await page.selectOption('#new-el-type', type);
+  await page.fill('#new-el-desc', description);
+  await page.click('#btn-create-element');
+  await waitFeedback(page, `创建元素 ${name}`, 'ok');
+}
+
+async function selectTree(page, kind, guid) {
+  const item = page.locator(`#tree .tree-item[data-guid="${guid}"][data-kind="${kind}"]`);
+  await item.waitFor({ state: 'visible', timeout: 10000 });
+  await item.click();
+  await page.waitForFunction((targetGuid) => {
+    return Boolean(document.querySelector(`#tree .tree-item.selected[data-guid="${targetGuid}"]`));
+  }, guid, { timeout: 5000 });
+}
+
+test('AT-modeler-t4-01：EA 风格外壳/菜单工具栏状态栏/搜索导航与主流程（建图建模、拖拽、布局、保存刷新、快捷键、撤销重做、无控制台错误）', async (t) => {
+  const probe = probeBrowser();
+  if (!probe.ok) {
+    t.skip(`浏览器环境不可用，跳过真实浏览器验收：${probe.reason}`);
+    return;
+  }
+  const fixture = await startFixture('modeler-t4-e2e-main-');
+  const { dir, file, service, base } = fixture;
+  const browser = await probe.pw.chromium.launch({ headless: true, executablePath: probe.executablePath });
+  let page;
+  try {
+    page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+    const consoleErrors = [];
+    const pageErrors = [];
+    page.on('console', (msg) => {
+      if (msg.type() !== 'error') return;
+      const text = msg.text();
+      if (/Failed to load resource: the server responded with a status of (400|409)/.test(text)) return;
+      consoleErrors.push(text);
+    });
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+    page.on('dialog', (dialog) => { dialog.accept(); });
+
+    await page.goto(`${base}/`);
+    await waitLoaded(page);
+
+    // shell: menu bar, toolbar, three-column workspace, status bar
+    for (const menu of ['file', 'edit', 'view', 'create', 'help']) {
+      assert.equal(await page.locator(`.menu-trigger[data-menu-trigger="${menu}"]`).isVisible(), true, `menu ${menu} visible`);
+    }
+    for (const id of ['#toolbar', '#left', '#right', '#graph-container', '#statusbar', '#btn-undo', '#btn-redo', '#btn-layout', '#btn-fit', '#btn-connect-mode', '#btn-toggle-left', '#btn-toggle-right', '#btn-grid', '#btn-snap', '#btn-guides', '#btn-zoom-in', '#btn-zoom-out', '#btn-zoom-reset']) {
+      assert.equal(await page.locator(id).isVisible(), true, `${id} visible in EA-style shell`);
+    }
+    assert.match(await page.locator('#status-file').innerText(), /isolated\.qea/, 'status bar shows current .qea path');
+    assert.match(await page.locator('#save-status').innerText(), /已保存/);
+    assert.equal(await page.locator('#status-schema').innerText(), 'schema: ArchiMate 3.2');
+    assert.equal(await page.locator('#loading-overlay').isHidden(), true, 'loading overlay hidden after load');
+
+    // menu behavior: open/close, path hint, shortcuts dialog, discoverable entries
+    await page.click('.menu-trigger[data-menu-trigger="file"]');
+    assert.equal(await page.locator('#menu-file-path').isVisible(), true);
+    assert.match(await page.locator('#menu-file-path').innerText(), /isolated\.qea/);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('.menu.open'));
+    await page.click('.menu-trigger[data-menu-trigger="help"]');
+    await page.locator('#menu-help button[data-action="shortcuts"]').click();
+    assert.equal(await page.locator('#dialog-backdrop').isVisible(), true, 'shortcuts dialog opens');
+    assert.match(await page.locator('#dialog-body').innerText(), /Ctrl\+Z/);
+    await page.click('#dialog-close');
+    assert.equal(await page.locator('#dialog-backdrop').isHidden(), true);
+
+    // panel collapse/restore + splitter resize
+    const canvasBefore = await page.locator('#canvas-wrap').boundingBox();
+    const leftBefore = await page.locator('#left').boundingBox();
+    await page.click('#btn-toggle-left');
+    assert.equal(await page.locator('#left').isHidden(), true, 'left panel collapses');
+    const canvasAfter = await page.locator('#canvas-wrap').boundingBox();
+    assert.ok(canvasAfter.width > canvasBefore.width, 'canvas expands when left panel collapses');
+    await page.click('#btn-toggle-left');
+    assert.equal(await page.locator('#left').isVisible(), true, 'left panel restores');
+    await page.click('#btn-toggle-right');
+    assert.equal(await page.locator('#right').isHidden(), true, 'right panel collapses');
+    await page.click('#btn-toggle-right');
+    assert.equal(await page.locator('#right').isVisible(), true, 'right panel restores');
+    const splitterBox = await page.locator('#split-left').boundingBox();
+    await page.mouse.move(splitterBox.x + splitterBox.width / 2, splitterBox.y + 200);
+    await page.mouse.down();
+    await page.mouse.move(splitterBox.x + splitterBox.width / 2 + 70, splitterBox.y + 200, { steps: 6 });
+    await page.mouse.up();
+    const leftResized = await page.locator('#left').boundingBox();
+    assert.ok(leftResized.width > leftBefore.width + 40, 'left splitter resizes panel width');
+
+    // main modeling flow: create view, elements, relationship via EA-style entries
+    await page.click('#btn-new-view');
+    assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'new-diagram-name', 'new view menu focuses name field');
+    await createViewViaUi(page, 'T4 Main View', 'Logical');
+    let model = await fetchModel(base);
+    const diagram = model.diagrams.find((entry) => entry.name === 'T4 Main View');
+    assert.ok(diagram, 'view created via UI persisted in .qea');
+
+    await page.click('.menu-trigger[data-menu-trigger="create"]');
+    await page.locator('#menu-create button[data-action="focus-new-element"]').click();
+    assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'new-el-name', 'create menu focuses new element form');
+    await createElementViaUi(page, 'Client', 'Business Actor', 'client actor');
+    await createElementViaUi(page, 'Service', 'Business Object', 'service object');
+    model = await fetchModel(base);
+    const client = model.elements.find((entry) => entry.name === 'Client');
+    const serviceEl = model.elements.find((entry) => entry.name === 'Service');
+    assert.ok(client && serviceEl);
+
+    await page.selectOption('#new-rel-source', client.ea_guid);
+    await page.selectOption('#new-rel-target', serviceEl.ea_guid);
+    await page.selectOption('#new-rel-type', 'Association');
+    await page.fill('#new-rel-name', 'uses');
+    await page.click('#btn-create-relationship');
+    await waitFeedback(page, '创建关系 uses', 'ok');
+    model = await fetchModel(base);
+    const uses = model.relationships.find((rel) => rel.name === 'uses');
+    assert.ok(uses, 'relationship created through UI persisted');
+    await page.locator(`#graph-container [data-modeler-guid="${client.ea_guid}"]`).waitFor({ state: 'visible', timeout: 10000 });
+    await page.locator(`#graph-container [data-modeler-guid="${serviceEl.ea_guid}"]`).waitFor({ state: 'visible', timeout: 10000 });
+
+    // toolbar zoom / grid / snap / guides / export
+    const zoomBefore = await page.locator('#zoom-display').innerText();
+    await page.click('#btn-zoom-in');
+    await page.waitForFunction((prev) => document.getElementById('zoom-display').textContent !== prev, zoomBefore);
+    await page.click('#btn-zoom-reset');
+    await page.waitForFunction(() => document.getElementById('zoom-display').textContent === '100%');
+    await page.click('#btn-fit');
+    const panCanvasBox = await page.locator('#canvas-wrap').boundingBox();
+    const panNodeBefore = await page.locator(`[data-modeler-guid="${client.ea_guid}"]`).boundingBox();
+    const panHintBox = await page.locator('#canvas-hint').boundingBox();
+    const panNodeBoxes = [];
+    for (const loc of await page.locator('#graph-container [data-modeler-kind="element"]').all()) {
+      const box = await loc.boundingBox();
+      if (box) panNodeBoxes.push(box);
+    }
+    const overlaps = (x, y, box) => box && x >= box.x - 8 && x <= box.x + box.width + 8 && y >= box.y - 8 && y <= box.y + box.height + 8;
+    const panCandidates = [
+      [panCanvasBox.x + panCanvasBox.width - 50, panCanvasBox.y + 70],
+      [panCanvasBox.x + panCanvasBox.width - 50, panCanvasBox.y + panCanvasBox.height - 70],
+      [panCanvasBox.x + panCanvasBox.width / 2, panCanvasBox.y + panCanvasBox.height - 60],
+      [panCanvasBox.x + 60, panCanvasBox.y + 60],
+    ];
+    const panPoint = panCandidates.find(([x, y]) => !overlaps(x, y, panHintBox) && !panNodeBoxes.some((box) => overlaps(x, y, box))) || panCandidates[0];
+    const panStartX = panPoint[0];
+    const panStartY = panPoint[1];
+    await page.mouse.move(panStartX, panStartY);
+    await page.mouse.down();
+    await page.mouse.move(panStartX + 55, panStartY - 35, { steps: 8 });
+    await page.mouse.up();
+    const panNodeAfter = await page.locator(`[data-modeler-guid="${client.ea_guid}"]`).boundingBox();
+    assert.ok(Math.abs(panNodeAfter.x - panNodeBefore.x) > 5 || Math.abs(panNodeAfter.y - panNodeBefore.y) > 5, 'dragging blank canvas pans the view');
+    await page.click('#btn-fit');
+    await page.click('#btn-grid');
+    assert.equal(await page.locator('#graph-container').evaluate((node) => node.classList.contains('grid-on')), true, 'grid overlay enabled');
+    assert.equal(await page.locator('#btn-grid').evaluate((node) => node.classList.contains('active')), true);
+    await page.click('#btn-grid');
+    assert.equal(await page.locator('#graph-container').evaluate((node) => node.classList.contains('grid-on')), false);
+    await page.click('#btn-snap');
+    assert.equal(await page.locator('#btn-snap').evaluate((node) => node.classList.contains('active')), false, 'snap toggle off');
+    await page.click('#btn-snap');
+    assert.equal(await page.locator('#btn-snap').evaluate((node) => node.classList.contains('active')), true, 'snap toggle on');
+    await page.click('#btn-guides');
+    assert.equal(await page.locator('#btn-guides').evaluate((node) => node.classList.contains('active')), false, 'guides toggle off');
+    await page.click('#btn-guides');
+    await page.click('#btn-export');
+    await waitFeedback(page, '模型已导出 JSON', 'ok');
+
+    // relationship editing via property panel
+    await selectTree(page, 'relationship', uses.ea_guid);
+    await page.fill('#prop-desc', 'relationship note from T4');
+    await page.click('#btn-save-prop');
+    await waitFeedback(page, '更新关系 uses', 'ok');
+    assert.equal(queryDb(file, (db) => db.prepare('SELECT Notes FROM t_connector WHERE ea_guid=?').get(uses.ea_guid).Notes), 'relationship note from T4');
+
+    // selection linkage: canvas -> properties + tree + member list; tree -> canvas marker
+    const clientBox = await page.locator(`[data-modeler-guid="${client.ea_guid}"]`).boundingBox();
+    assert.ok(clientBox && clientBox.width > 0);
+    await page.mouse.click(clientBox.x + clientBox.width / 2, clientBox.y + clientBox.height / 2);
+    await page.waitForFunction(() => document.getElementById('prop-name').value === 'Client');
+    assert.equal(await page.locator(`#tree .tree-item.selected[data-guid="${client.ea_guid}"]`).count(), 1, 'canvas selection highlights tree');
+    assert.equal(await page.locator(`#member-list li.selected`).count(), 1, 'canvas selection highlights member list');
+    assert.match(await page.locator('#status-selection').innerText(), /Client/);
+    await selectTree(page, 'element', serviceEl.ea_guid);
+    await page.waitForFunction((guid) => {
+      const node = document.querySelector(`#graph-container [data-modeler-guid="${guid}"]`);
+      return node && node.getAttribute('data-modeler-selected') === 'true';
+    }, serviceEl.ea_guid, { timeout: 5000 });
+    assert.equal(await page.locator('#prop-name').inputValue(), 'Service');
+
+    // drag element persists EA geometry and snaps to 20px grid
+    const rectBefore = queryDb(file, (db) => db.prepare(
+      'SELECT RectLeft AS left, RectTop AS top FROM t_diagramobjects WHERE Diagram_ID=(SELECT Diagram_ID FROM t_diagram WHERE ea_guid=?) AND Object_ID=(SELECT Object_ID FROM t_object WHERE ea_guid=?)',
+    ).get(diagram.ea_guid, client.ea_guid));
+    const dragBox = await page.locator(`[data-modeler-guid="${client.ea_guid}"]`).boundingBox();
+    await page.mouse.move(dragBox.x + dragBox.width / 2, dragBox.y + dragBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(dragBox.x + dragBox.width / 2 + 97, dragBox.y + dragBox.height / 2 + 63, { steps: 10 });
+    await page.mouse.up();
+    await waitForModel(base, (m) => {
+      const d = m.diagrams.find((entry) => entry.ea_guid === diagram.ea_guid);
+      const placed = d && d.geometry.elements.find((entry) => entry.ea_guid === client.ea_guid);
+      return placed && placed.geometry && placed.geometry.left !== rectBefore.left;
+    }, 'dragged element geometry persisted');
+    const moved = queryDb(file, (db) => db.prepare(
+      'SELECT RectLeft AS left, RectTop AS top, RectRight AS right, RectBottom AS bottom FROM t_diagramobjects WHERE Diagram_ID=(SELECT Diagram_ID FROM t_diagram WHERE ea_guid=?) AND Object_ID=(SELECT Object_ID FROM t_object WHERE ea_guid=?)',
+    ).get(diagram.ea_guid, client.ea_guid));
+    assert.ok(moved.left > rectBefore.left, 'drag moved element');
+    assert.equal(Math.abs(moved.left % 20), 0, 'snapped left coordinate is a 20px multiple');
+    assert.equal(Math.abs(moved.top % 20), 0, 'snapped top coordinate is a 20px multiple');
+    assert.ok(moved.right > moved.left && moved.top > moved.bottom);
+
+    // auto layout through toolbar/menu
+    await page.click('#btn-layout');
+    await waitFeedback(page, '自动布局 (layered)', 'ok');
+    model = await fetchModel(base);
+    assert.equal(model.diagrams.find((entry) => entry.ea_guid === diagram.ea_guid).geometry.elements.length, 2);
+
+    // save status + field-level validation + toasts
+    await selectTree(page, 'element', client.ea_guid);
+    await page.fill('#prop-name', '');
+    await page.click('#btn-save-prop');
+    await waitFeedback(page, '名称不能为空', 'error');
+    assert.equal(await page.locator('#prop-name').getAttribute('aria-invalid'), 'true', 'validation marks invalid field');
+    assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'prop-name', 'validation focuses offending field');
+    assert.ok(await page.locator('#toast-container .toast.error').count() >= 1, 'error toast shown');
+    await page.fill('#prop-name', 'Client Edited');
+    assert.match(await page.locator('#save-status').innerText(), /未保存修改/, 'dirty indicator shows unsaved form edit');
+    await page.fill('#prop-tags', 'not-a-pair');
+    await page.click('#btn-save-prop');
+    await waitFeedback(page, '标签属性格式应为 key=value', 'error');
+    assert.equal(await page.locator('#prop-tags').getAttribute('aria-invalid'), 'true');
+    assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'prop-tags');
+    await page.fill('#prop-tags', 'owner=team-a');
+    await page.click('#btn-save-prop');
+    await waitFeedback(page, '更新元素 Client Edited', 'ok');
+    assert.match(await page.locator('#save-status').innerText(), /已保存/, 'saved indicator after save');
+    assert.ok(await page.locator('#toast-container .toast.ok').count() >= 1, 'success toast shown');
+    assert.equal(queryDb(file, (db) => db.prepare('SELECT Name FROM t_object WHERE ea_guid=?').get(client.ea_guid).Name), 'Client Edited');
+
+    // reload persistence
+    await page.reload();
+    await waitLoaded(page);
+    await page.waitForFunction(() => document.getElementById('canvas-hint').textContent.length > 0);
+    await page.waitForFunction((guid) => Boolean(document.querySelector(`#tree .tree-item[data-guid="${guid}"]`)), client.ea_guid, { timeout: 10000 });
+    await selectTree(page, 'element', client.ea_guid);
+    assert.equal(await page.locator('#prop-name').inputValue(), 'Client Edited', 'edited element name persists after reload');
+    assert.match(await page.locator('#prop-tags').inputValue(), /owner=team-a/);
+
+    // keyboard undo/redo, delete, Esc
+    await createElementViaUi(page, 'Temp Undo', 'Business Role', 'temporary');
+    model = await fetchModel(base);
+    const temp = model.elements.find((entry) => entry.name === 'Temp Undo');
+    assert.ok(temp);
+    await page.keyboard.press('Control+z');
+    await waitFeedback(page, '已撤销：创建元素 Temp Undo', 'ok');
+    assert.equal(queryDb(file, (db) => db.prepare('SELECT COUNT(*) AS count FROM t_object WHERE ea_guid=?').get(temp.ea_guid).count), 0, 'Ctrl+Z undoes creation in .qea');
+    await page.keyboard.press('Control+y');
+    await waitFeedback(page, '已重做：创建元素 Temp Undo', 'ok');
+    assert.equal(queryDb(file, (db) => db.prepare('SELECT COUNT(*) AS count FROM t_object WHERE ea_guid=?').get(temp.ea_guid).count), 1, 'Ctrl+Y redoes creation in .qea');
+    await page.keyboard.press('Control+z');
+    await waitFeedback(page, '已撤销：创建元素 Temp Undo', 'ok');
+    await page.keyboard.press('Control+Shift+z');
+    await waitFeedback(page, '已重做：创建元素 Temp Undo', 'ok');
+    await selectTree(page, 'element', temp.ea_guid);
+    await page.keyboard.press('Delete');
+    await waitFeedback(page, '删除元素 Temp Undo', 'ok');
+    assert.equal(queryDb(file, (db) => db.prepare('SELECT COUNT(*) AS count FROM t_object WHERE ea_guid=?').get(temp.ea_guid).count), 0, 'Delete key deletes selected element');
+    await selectTree(page, 'element', client.ea_guid);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => document.getElementById('props-form').hidden);
+    assert.match(await page.locator('#status-selection').innerText(), /视图|未选中/);
+
+    // context menu on canvas node and empty canvas
+    const ctxBox = await page.locator(`[data-modeler-guid="${client.ea_guid}"]`).boundingBox();
+    await page.mouse.click(ctxBox.x + ctxBox.width / 2, ctxBox.y + ctxBox.height / 2, { button: 'right' });
+    assert.equal(await page.locator('#context-menu').isVisible(), true, 'canvas context menu opens');
+    assert.match(await page.locator('#context-menu').innerText(), /元素/);
+    await page.locator('#context-menu button[data-context-action="focus-property"]').click();
+    assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'prop-name', 'context menu edit focuses property field');
+    const canvasWrapBox = await page.locator('#canvas-wrap').boundingBox();
+    await page.mouse.click(canvasWrapBox.x + 30, canvasWrapBox.y + canvasWrapBox.height - 40, { button: 'right' });
+    assert.equal(await page.locator('#context-menu').isVisible(), true, 'empty canvas context menu opens');
+    assert.match(await page.locator('#context-menu').innerText(), /自动布局与布线/);
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#context-menu').isHidden(), true);
+
+    // marquee multi-select (Shift+drag on blank canvas)
+    await page.keyboard.press('Escape');
+    const boxes = [];
+    for (const guid of [client.ea_guid, serviceEl.ea_guid]) {
+      const box = await page.locator(`[data-modeler-guid="${guid}"]`).boundingBox();
+      assert.ok(box && box.width > 0 && box.height > 0);
+      boxes.push(box);
+    }
+    const minX = Math.min(...boxes.map((box) => box.x));
+    const minY = Math.min(...boxes.map((box) => box.y));
+    const maxRight = Math.max(...boxes.map((box) => box.x + box.width));
+    const maxBottom = Math.max(...boxes.map((box) => box.y + box.height));
+    const startX = Math.max(canvasWrapBox.x + 6, minX - 18);
+    const startY = Math.max(canvasWrapBox.y + 6, minY - 18);
+    const endX = Math.min(canvasWrapBox.x + canvasWrapBox.width - 6, maxRight + 18);
+    const endY = Math.min(canvasWrapBox.y + canvasWrapBox.height - 6, maxBottom + 18);
+    await page.keyboard.down('Shift');
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    await page.mouse.move((startX + endX) / 2, (startY + endY) / 2, { steps: 4 });
+    assert.equal(await page.locator('#marquee-overlay').isVisible(), true, 'marquee overlay visible while dragging');
+    await page.mouse.move(endX, endY, { steps: 6 });
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+    await page.waitForFunction(() => document.getElementById('status-selection').textContent.includes('已选 2 个对象'), null, { timeout: 5000 });
+    assert.equal(await page.locator('#graph-container [data-modeler-selected="true"]').count(), 2, 'marquee selects two nodes');
+
+    // drag-connect mode with clear overlay / source / target feedback
+    await page.keyboard.press('Escape');
+    await page.click('#btn-connect-mode');
+    assert.equal(await page.locator('#btn-connect-mode').evaluate((node) => node.classList.contains('active')), true);
+    assert.equal(await page.locator('#canvas-wrap').evaluate((node) => node.classList.contains('connect-mode')), true);
+    assert.match(await page.locator('#status-mode').innerText(), /连线模式/);
+    await page.selectOption('#connect-type', 'Association');
+    const nodeA = await page.locator(`[data-modeler-guid="${client.ea_guid}"]`).boundingBox();
+    const nodeB = await page.locator(`[data-modeler-guid="${serviceEl.ea_guid}"]`).boundingBox();
+    const connectorCountBefore = queryDb(file, (db) => db.prepare('SELECT COUNT(*) AS count FROM t_connector').get().count);
+    await page.mouse.move(nodeA.x + nodeA.width / 2, nodeA.y + nodeA.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(nodeA.x + nodeA.width / 2 + 10, nodeA.y + nodeA.height / 2 + 8, { steps: 3 });
+    assert.equal(await page.locator('#connect-overlay').isVisible(), true, 'connect line overlay visible during drag');
+    assert.equal(await page.locator(`[data-modeler-guid="${client.ea_guid}"]`).getAttribute('data-modeler-connect-source'), 'true', 'source node marked during connect');
+    await page.mouse.move(nodeB.x + nodeB.width / 2, nodeB.y + nodeB.height / 2, { steps: 8 });
+    assert.equal(await page.locator('#connect-target-ring').isVisible(), true, 'target ring highlights drop target');
+    await page.mouse.up();
+    await waitFeedback(page, '创建关系 Association', 'ok');
+    assert.equal(queryDb(file, (db) => db.prepare('SELECT COUNT(*) AS count FROM t_connector').get().count), connectorCountBefore + 1, 'drag-connect creates connector in .qea');
+    await page.click('#btn-connect-mode');
+    assert.equal(await page.locator('#btn-connect-mode').evaluate((node) => node.classList.contains('active')), false);
+
+    // search and navigation across elements / relationships / diagrams + quick switch + recent
+    await page.keyboard.press('Control+f');
+    assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'model-search', 'Ctrl+F focuses search');
+    await page.fill('#model-search', 'Client Edited');
+    await page.waitForFunction(() => document.querySelectorAll('#search-results button[data-search-kind]').length >= 1);
+    assert.equal(await page.locator('#search-results button[data-search-kind="element"]').count(), 1);
+    await page.locator('#search-results button[data-search-kind="element"]').first().click();
+    await page.waitForFunction(() => document.getElementById('prop-name').value === 'Client Edited');
+    assert.equal(await page.locator('#search-results').isHidden(), true, 'search results close after navigation');
+
+    await page.fill('#model-search', 'uses');
+    await page.waitForFunction(() => document.querySelectorAll('#search-results button[data-search-kind="relationship"]').length >= 1);
+    await page.locator('#search-results button[data-search-kind="relationship"]').first().click();
+    await page.waitForFunction(() => document.getElementById('prop-kind').value === 'relationship');
+    assert.equal(await page.locator('#prop-name').inputValue(), 'uses');
+
+    // quick diagram switch + recent list
+    await page.click('#btn-new-view');
+    await createViewViaUi(page, 'T4 Second View', 'Logical');
+    await page.waitForFunction(() => document.getElementById('diagram-quick-switch').options.length >= 2);
+    const firstLocator = diagram.ea_guid;
+    await page.selectOption('#diagram-quick-switch', firstLocator);
+    await page.waitForFunction((name) => document.getElementById('canvas-hint').textContent.includes(name), 'T4 Main View');
+    assert.ok(await page.locator('#recent-views li').count() >= 2, 'recent views list tracks opened diagrams');
+    assert.match(await page.locator('#views').innerText(), /T4 Second View/);
+
+    await page.fill('#model-search', 'T4 Second View');
+    await page.waitForFunction(() => document.querySelectorAll('#search-results button[data-search-kind="diagram"]').length >= 1);
+    await page.locator('#search-results button[data-search-kind="diagram"]').first().click();
+    await page.waitForFunction(() => document.getElementById('canvas-hint').textContent.includes('T4 Second View'));
+
+    assert.deepEqual(consoleErrors, [], 'no browser console errors');
+    assert.deepEqual(pageErrors, [], 'no uncaught page errors');
+  } finally {
+    if (page) await page.close().catch(() => {});
+    await browser.close();
+    await service.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('AT-modeler-t4-02：窄屏下三栏可折叠/可用，面板与画布保持操作能力且无控制台错误', async (t) => {
+  const probe = probeBrowser();
+  if (!probe.ok) {
+    t.skip(`浏览器环境不可用，跳过真实浏览器验收：${probe.reason}`);
+    return;
+  }
+  const fixture = await startFixture('modeler-t4-e2e-narrow-');
+  const { dir, service, base } = fixture;
+  const browser = await probe.pw.chromium.launch({ headless: true, executablePath: probe.executablePath });
+  let page;
+  try {
+    page = await browser.newPage({ viewport: { width: 840, height: 760 } });
+    const consoleErrors = [];
+    const pageErrors = [];
+    page.on('console', (msg) => { if (msg.type() === 'error') consoleErrors.push(msg.text()); });
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+    page.on('dialog', (dialog) => { dialog.accept(); });
+
+    await page.goto(`${base}/`);
+    await waitLoaded(page);
+    assert.equal(await page.locator('body').evaluate((node) => node.classList.contains('left-collapsed')), true, 'narrow screen starts with left panel collapsed');
+    assert.equal(await page.locator('body').evaluate((node) => node.classList.contains('right-collapsed')), true, 'narrow screen starts with right panel collapsed');
+    const narrowCanvas = await page.locator('#canvas-wrap').boundingBox();
+    assert.ok(narrowCanvas && narrowCanvas.width > 500, 'canvas fills narrow workspace');
+    assert.equal(await page.locator('#toolbar').isVisible(), true);
+    assert.equal(await page.locator('#statusbar').isVisible(), true);
+
+    await page.click('#btn-toggle-left');
+    assert.equal(await page.locator('#left').isVisible(), true, 'left drawer opens on narrow screen');
+    await page.fill('#new-diagram-name', 'Narrow View');
+    await page.click('#btn-create-diagram');
+    await waitFeedback(page, '新建视图', 'ok');
+    await page.waitForFunction(() => document.getElementById('canvas-hint').textContent.includes('Narrow View'));
+    await page.click('#btn-toggle-left');
+    assert.equal(await page.locator('#left').isHidden(), true);
+
+    await page.click('#btn-toggle-right');
+    assert.equal(await page.locator('#right').isVisible(), true, 'right drawer opens on narrow screen');
+    await page.fill('#new-el-name', 'Narrow Element');
+    await page.selectOption('#new-el-type', 'Business Actor');
+    await page.click('#btn-create-element');
+    await waitFeedback(page, '创建元素 Narrow Element', 'ok');
+    await page.click('#btn-toggle-right');
+    assert.equal(await page.locator('#right').isHidden(), true);
+    await page.locator('#graph-container [data-modeler-guid]').first().waitFor({ state: 'visible', timeout: 10000 });
+    await page.click('#btn-fit');
+    assert.equal(await page.locator('#loading-overlay').isHidden(), true);
+
+    assert.deepEqual(consoleErrors, [], 'no browser console errors on narrow screen');
+    assert.deepEqual(pageErrors, [], 'no uncaught page errors on narrow screen');
+  } finally {
+    if (page) await page.close().catch(() => {});
+    await browser.close();
+    await service.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -10,6 +10,7 @@ const state = {
   currentDiagram: null,
   pendingDiagramGuid: null,
   selection: null,
+  multiSelection: [],
   selectedTagMap: {},
   graph: null,
   lastPositions: new Map(),
@@ -20,16 +21,367 @@ const state = {
   busy: false,
   connectMode: false,
   dragConnect: null,
+  targetHighlightGuid: null,
   needFit: true,
   resizeHandler: null,
+  saveState: 'saved',
+  dirty: false,
+  gridVisible: false,
+  snapToGrid: true,
+  guidesEnabled: true,
+  marquee: null,
+  recentDiagrams: [],
+  pan: { x: 0, y: 0 },
+  zoom: 1,
+  contextTarget: null,
+  lastSavedAt: null,
+};
+
+const STORAGE_KEYS = {
+  recent: 'archgraph.modeler.recentDiagrams',
+  panels: 'archgraph.modeler.panels',
+  grid: 'archgraph.modeler.grid',
 };
 
 const el = (id) => document.getElementById(id);
 
+function safeStorageGet(key) {
+  try { return window.localStorage.getItem(key); } catch { return null; }
+}
+
+function safeStorageSet(key, value) {
+  try { window.localStorage.setItem(key, value); } catch { /* storage is best-effort */ }
+}
+
+function toast(message, kind = 'info') {
+  if (!message) return;
+  const container = el('toast-container');
+  if (!container) return;
+  const node = document.createElement('div');
+  node.className = `toast ${kind}`;
+  node.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+  const text = document.createElement('span');
+  text.style.flex = '1';
+  text.textContent = message;
+  node.appendChild(text);
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'toast-close';
+  close.setAttribute('aria-label', '关闭提示');
+  close.textContent = '×';
+  close.addEventListener('click', () => node.remove());
+  node.appendChild(close);
+  container.appendChild(node);
+  while (container.children.length > 5) container.firstChild.remove();
+  window.setTimeout(() => node.remove(), kind === 'error' ? 6500 : 4200);
+}
+
 function feedback(message, kind) {
   const node = el('feedback');
-  node.textContent = message || '';
-  node.className = kind || '';
+  if (node) {
+    node.textContent = message || '';
+    node.className = kind || '';
+  }
+  if (message) toast(message, kind === 'error' ? 'error' : kind === 'ok' ? 'ok' : 'info');
+}
+
+function setSaveState(kind, message) {
+  state.saveState = kind;
+  const node = el('save-status');
+  if (!node) return;
+  const labels = { saved: '已保存', saving: '保存中…', dirty: '未保存修改', error: '保存失败' };
+  node.className = `save-status ${kind}`;
+  const time = state.lastSavedAt ? ` ${state.lastSavedAt}` : '';
+  node.textContent = message || (kind === 'saved' ? `${labels.saved}${time}` : labels[kind] || kind);
+  node.title = kind === 'dirty' ? '当前表单有未保存的修改，点击“保存修改/保存”提交到 .qea' : '所有修改自动写入工作区 .qea';
+}
+
+function markDirty() {
+  if (state.busy) return;
+  state.dirty = true;
+  setSaveState('dirty');
+}
+
+function clearFieldErrors() {
+  for (const node of document.querySelectorAll('.invalid[aria-invalid="true"], [aria-invalid="true"]')) {
+    node.classList.remove('invalid');
+    node.removeAttribute('aria-invalid');
+  }
+}
+
+function fieldError(message, fieldId) {
+  const node = fieldId ? el(fieldId) : null;
+  if (node) {
+    clearFieldErrors();
+    node.classList.add('invalid');
+    node.setAttribute('aria-invalid', 'true');
+    if (typeof node.focus === 'function') node.focus();
+    if (typeof node.scrollIntoView === 'function') node.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    const section = node.closest('aside');
+    if (section && section.id === 'right' && document.body.classList.contains('right-collapsed')) applyPanelState({ leftCollapsed: document.body.classList.contains('left-collapsed'), rightCollapsed: false });
+    if (section && section.id === 'left' && document.body.classList.contains('left-collapsed')) applyPanelState({ leftCollapsed: false, rightCollapsed: document.body.classList.contains('right-collapsed') });
+  }
+  feedback(message, 'error');
+}
+
+function showLoading(visible, text) {
+  const node = el('loading-overlay');
+  if (!node) return;
+  node.hidden = !visible;
+  if (text) {
+    const label = node.querySelector('span');
+    if (label) label.textContent = text;
+  }
+  const wrap = el('canvas-wrap');
+  if (wrap) wrap.setAttribute('aria-busy', visible ? 'true' : 'false');
+}
+
+function openDialog(title, bodyHtml) {
+  el('dialog-title').textContent = title;
+  el('dialog-body').innerHTML = bodyHtml;
+  el('dialog-backdrop').hidden = false;
+  el('dialog-close').focus();
+}
+
+function closeDialog() {
+  el('dialog-backdrop').hidden = true;
+}
+
+function updateZoomStatus() {
+  const graph = state.graph;
+  const scale = graph && graph.getView ? graph.getView().scale : state.zoom;
+  state.zoom = Number.isFinite(scale) ? scale : 1;
+  const pct = `${Math.round(state.zoom * 100)}%`;
+  if (el('zoom-display')) el('zoom-display').textContent = pct;
+  if (el('status-zoom')) el('status-zoom').textContent = `缩放 ${pct}`;
+  updateCanvasChrome();
+}
+
+function updateCanvasChrome() {
+  const graph = state.graph;
+  const container = el('graph-container');
+  if (!container) return;
+  const scale = graph && graph.getView ? graph.getView().scale : state.zoom;
+  const translate = graph && graph.getView ? graph.getView().translate : { x: 0, y: 0 };
+  const size = 20 * (Number.isFinite(scale) ? scale : 1);
+  container.style.setProperty('--grid-size', `${size}px`);
+  container.style.setProperty('--grid-x', `${Number.isFinite(translate.x) ? translate.x % size : 0}px`);
+  container.style.setProperty('--grid-y', `${Number.isFinite(translate.y) ? translate.y % size : 0}px`);
+}
+
+function updateStatusBar() {
+  const diagram = state.currentDiagram;
+  const modeText = state.connectMode ? '连线模式' : '';
+  if (el('status-mode')) el('status-mode').textContent = modeText;
+  if (el('status-counts')) {
+    el('status-counts').textContent = state.model
+      ? `元素 ${state.model.elements.length} · 关系 ${state.model.relationships.length} · 视图 ${state.model.diagrams.length}`
+      : '';
+  }
+  if (el('status-draft')) {
+    el('status-draft').textContent = state.info && state.info.draftRevision ? `draft ${state.info.draftRevision}` : '';
+  }
+  if (el('status-selection')) {
+    if (state.multiSelection.length > 1) {
+      el('status-selection').textContent = `已选 ${state.multiSelection.length} 个对象`;
+    } else if (state.selection) {
+      const item = state.selection.kind === 'element' ? findElement(state.selection.eaGuid) : findRelationship(state.selection.eaGuid);
+      const name = item ? (item.name || item.ea_guid) : state.selection.eaGuid;
+      el('status-selection').textContent = `${state.selection.kind === 'element' ? '元素' : '关系'}: ${name}`;
+    } else if (diagram) {
+      el('status-selection').textContent = `视图: ${diagram.name || diagram.view_name || ''}`;
+    } else {
+      el('status-selection').textContent = '未选中对象';
+    }
+  }
+  if (el('canvas-hint') && diagram) {
+    if (state.connectMode) {
+      el('canvas-hint').textContent = '拖拽连线模式：从一个元素拖到另一个元素创建关系（使用工具栏所选关系类型，Esc 退出）';
+    } else {
+      el('canvas-hint').textContent = `${diagram.name || diagram.view_name} · ${diagram.geometry.elements.length} 元素 / ${diagram.geometry.links.length} 关系 · ${diagram.provenance}${state.gridVisible ? ' · 网格' : ''}${state.snapToGrid ? ' · 吸附' : ''}`;
+    }
+  }
+}
+
+function readPanelPrefs() {
+  try { return JSON.parse(safeStorageGet(STORAGE_KEYS.panels) || '{}') || {}; } catch { return {}; }
+}
+
+function applyPanelState(next, persist = true) {
+  const leftCollapsed = Boolean(next.leftCollapsed);
+  const rightCollapsed = Boolean(next.rightCollapsed);
+  document.body.classList.toggle('left-collapsed', leftCollapsed);
+  document.body.classList.toggle('right-collapsed', rightCollapsed);
+  const left = el('left');
+  if (left) left.classList.toggle('collapsed', leftCollapsed);
+  const right = el('right');
+  if (right) right.classList.toggle('collapsed', rightCollapsed);
+  const btnLeft = el('btn-toggle-left');
+  if (btnLeft) {
+    btnLeft.classList.toggle('active', !leftCollapsed);
+    btnLeft.setAttribute('aria-pressed', String(!leftCollapsed));
+    btnLeft.title = leftCollapsed ? '显示左栏' : '隐藏左栏';
+  }
+  const btnRight = el('btn-toggle-right');
+  if (btnRight) {
+    btnRight.classList.toggle('active', !rightCollapsed);
+    btnRight.setAttribute('aria-pressed', String(!rightCollapsed));
+    btnRight.title = rightCollapsed ? '显示属性栏' : '隐藏属性栏';
+  }
+  if (persist) safeStorageSet(STORAGE_KEYS.panels, JSON.stringify({ leftCollapsed, rightCollapsed }));
+  if (state.graph) {
+    try { state.graph.sizeDidChange(); } catch { /* ignore */ }
+  }
+  updateCanvasChrome();
+}
+
+function toggleLeftPanel() {
+  applyPanelState({
+    leftCollapsed: !document.body.classList.contains('left-collapsed'),
+    rightCollapsed: document.body.classList.contains('right-collapsed'),
+  });
+}
+
+function toggleRightPanel() {
+  applyPanelState({
+    leftCollapsed: document.body.classList.contains('left-collapsed'),
+    rightCollapsed: !document.body.classList.contains('right-collapsed'),
+  });
+}
+
+function closeMenus() {
+  for (const menu of document.querySelectorAll('.menu.open')) {
+    menu.classList.remove('open');
+    const trigger = menu.querySelector('[data-menu-trigger]');
+    if (trigger) trigger.setAttribute('aria-expanded', 'false');
+  }
+}
+
+function toggleMenu(name) {
+  const menu = document.querySelector(`.menu[data-menu="${name}"]`);
+  if (!menu) return;
+  const wasOpen = menu.classList.contains('open');
+  closeMenus();
+  if (!wasOpen) {
+    menu.classList.add('open');
+    const trigger = menu.querySelector('[data-menu-trigger]');
+    if (trigger) trigger.setAttribute('aria-expanded', 'true');
+  }
+}
+
+function hideContextMenu() {
+  const menu = el('context-menu');
+  if (menu) menu.hidden = true;
+  state.contextTarget = null;
+}
+
+function closeSearchResults() {
+  const node = el('search-results');
+  if (node) node.hidden = true;
+}
+
+function resetGridState() {
+  state.gridVisible = Boolean(state.gridVisible);
+  const container = el('graph-container');
+  if (container) container.classList.toggle('grid-on', state.gridVisible);
+  const btn = el('btn-grid');
+  if (btn) btn.classList.toggle('active', state.gridVisible);
+  safeStorageSet(STORAGE_KEYS.grid, JSON.stringify({ gridVisible: state.gridVisible, snapToGrid: state.snapToGrid, guidesEnabled: state.guidesEnabled }));
+  applyGraphInteractionOptions();
+  updateStatusBar();
+}
+
+function getPanningHandler() {
+  if (!state.graph) return null;
+  try {
+    if (typeof state.graph.getPlugin === 'function') {
+      const plugin = state.graph.getPlugin('PanningHandler');
+      if (plugin) return plugin;
+    }
+  } catch { /* fall through */ }
+  return state.graph.panningHandler || null;
+}
+
+function applyGraphInteractionOptions() {
+  const graph = state.graph;
+  if (!graph) return;
+  try { if (typeof graph.setGridSize === 'function') graph.setGridSize(20); } catch { /* ignore */ }
+  try { if (typeof graph.setGridEnabled === 'function') graph.setGridEnabled(state.snapToGrid); } catch { /* ignore */ }
+  try {
+    const handler = typeof graph.getPlugin === 'function' ? graph.getPlugin('SelectionHandler') : null;
+    if (handler) handler.guidesEnabled = Boolean(state.guidesEnabled);
+  } catch { /* ignore */ }
+  const snapBtn = el('btn-snap');
+  if (snapBtn) snapBtn.classList.toggle('active', state.snapToGrid);
+  const guideBtn = el('btn-guides');
+  if (guideBtn) guideBtn.classList.toggle('active', state.guidesEnabled);
+}
+
+function searchCatalog(query) {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return [];
+  const results = [];
+  for (const element of (state.model ? state.model.elements : [])) {
+    const hay = `${element.name || ''} ${element.type || ''} ${element.alias || ''}`.toLowerCase();
+    if (hay.includes(q)) {
+      results.push({ kind: 'element', guid: element.ea_guid, name: element.name || element.ea_guid, meta: `元素 · ${element.type || ''}${element.provenance === 'canonical-projection' ? ' · canonical' : ''}` });
+    }
+  }
+  for (const rel of (state.model ? state.model.relationships : [])) {
+    const hay = `${rel.name || ''} ${rel.type || ''} ${elementLabel(rel.source_id || (rel.source && rel.source.ea_guid))} ${elementLabel(rel.target_id || (rel.target && rel.target.ea_guid))}`.toLowerCase();
+    if (hay.includes(q)) {
+      results.push({ kind: 'relationship', guid: rel.ea_guid, name: rel.name || rel.type || rel.ea_guid, meta: `关系 · ${rel.type || ''}` });
+    }
+  }
+  for (const diagram of (state.model ? state.model.diagrams : [])) {
+    const hay = `${diagram.name || diagram.view_name || ''} ${diagram.type || ''} ${diagram.description || ''}`.toLowerCase();
+    if (hay.includes(q)) {
+      results.push({ kind: 'diagram', guid: diagramLocator(diagram), name: diagram.name || diagram.view_name || diagramLocator(diagram), meta: `视图 · ${diagram.type || ''}${diagram.provenance === 'canonical-projection' ? ' · canonical' : ''}` });
+    }
+  }
+  const rank = { element: 0, relationship: 1, diagram: 2 };
+  return results.sort((a, b) => (rank[a.kind] - rank[b.kind]) || a.name.localeCompare(b.name)).slice(0, 40);
+}
+
+function renderSearchResults(query) {
+  const box = el('search-results');
+  if (!box) return;
+  const results = searchCatalog(query);
+  box.innerHTML = '';
+  if (!String(query || '').trim()) {
+    box.hidden = true;
+    return;
+  }
+  if (!results.length) {
+    const empty = document.createElement('div');
+    empty.className = 'search-empty';
+    empty.textContent = `未找到匹配“${query}”的元素、关系或视图`;
+    box.appendChild(empty);
+    box.hidden = false;
+    return;
+  }
+  for (const result of results) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.setAttribute('role', 'option');
+    button.dataset.searchKind = result.kind;
+    button.dataset.searchGuid = result.guid;
+    const kind = document.createElement('span');
+    kind.className = 'search-kind';
+    kind.textContent = result.kind;
+    const name = document.createElement('span');
+    name.textContent = result.name;
+    const meta = document.createElement('span');
+    meta.className = 'search-meta';
+    meta.textContent = result.meta;
+    button.append(kind, name, meta);
+    button.addEventListener('click', () => {
+      closeSearchResults();
+      navigateToObject(result.kind, result.guid);
+    });
+    box.appendChild(button);
+  }
+  box.hidden = false;
 }
 
 function newEaGuid() {
@@ -106,6 +458,90 @@ function renderMeta() {
   el('qea-info').textContent = `数据源: ${state.info.qeaFile} · ${state.info.workspaceRoot}`;
   el('schema-info').textContent = `schema: ${state.info.schema.language} · draft ${state.info.draftRevision || '-'}`;
   el('packages').textContent = `packages: ${state.model.packages.map((pkg) => pkg.name).join(', ')}`;
+  if (el('menu-file-path')) el('menu-file-path').textContent = `当前文件: ${state.info.qeaPath || state.info.qeaFile}`;
+  if (el('status-file')) el('status-file').textContent = `文件: ${state.info.qeaPath || state.info.qeaFile}`;
+  if (el('status-schema')) el('status-schema').textContent = `schema: ${state.info.schema.language}`;
+}
+
+function findDiagram(locator) {
+  if (!state.model || !locator) return null;
+  return state.model.diagrams.find((entry) => diagramLocator(entry) === locator) || null;
+}
+
+function loadRecentDiagrams() {
+  try {
+    const parsed = JSON.parse(safeStorageGet(STORAGE_KEYS.recent) || '[]');
+    state.recentDiagrams = Array.isArray(parsed) ? parsed.filter((entry) => typeof entry === 'string') : [];
+  } catch {
+    state.recentDiagrams = [];
+  }
+}
+
+function recordRecentDiagram(diagram) {
+  const locator = diagramLocator(diagram);
+  if (!locator) return;
+  state.recentDiagrams = [locator, ...state.recentDiagrams.filter((entry) => entry !== locator)].slice(0, 6);
+  safeStorageSet(STORAGE_KEYS.recent, JSON.stringify(state.recentDiagrams));
+  renderRecentViews();
+}
+
+function renderRecentViews() {
+  const list = el('recent-views');
+  if (!list) return;
+  list.innerHTML = '';
+  const diagrams = state.recentDiagrams.map((locator) => findDiagram(locator)).filter(Boolean);
+  if (!diagrams.length) {
+    const item = document.createElement('li');
+    item.className = 'muted';
+    item.textContent = '暂无最近打开的视图';
+    list.appendChild(item);
+    return;
+  }
+  for (const diagram of diagrams) {
+    const item = document.createElement('li');
+    item.dataset.recentDiagramGuid = diagramLocator(diagram);
+    item.textContent = diagram.name || diagram.view_name || diagramLocator(diagram);
+    item.addEventListener('click', () => chooseDiagram(diagramLocator(diagram), { record: true }));
+    list.appendChild(item);
+  }
+}
+
+function chooseDiagram(locator, options = {}) {
+  const diagram = findDiagram(locator);
+  if (!diagram) return false;
+  state.currentDiagram = diagram;
+  state.selection = null;
+  state.multiSelection = [];
+  state.needFit = options.fit !== false;
+  state.dirty = false;
+  clearFieldErrors();
+  closeSearchResults();
+  if (options.record !== false) recordRecentDiagram(diagram);
+  renderViews();
+  renderDiagramControls();
+  renderSelectors();
+  renderMembers();
+  renderTree();
+  renderProperties();
+  renderCanvas();
+  updateStatusBar();
+  return true;
+}
+
+function navigateToObject(kind, guid) {
+  if (kind === 'diagram') {
+    chooseDiagram(guid, { record: true });
+    return;
+  }
+  const currentContains = state.currentDiagram && diagramContains(kind, guid);
+  if (!currentContains) {
+    const target = (state.model.diagrams || []).find((diagram) => {
+      const bucket = kind === 'element' ? (diagram.geometry && diagram.geometry.elements) : (diagram.geometry && diagram.geometry.links);
+      return (bucket || []).some((entry) => entry.ea_guid === guid);
+    });
+    if (target) chooseDiagram(diagramLocator(target), { record: true, fit: false });
+  }
+  selectObject(kind, guid, { focus: true });
 }
 
 function renderViews() {
@@ -130,16 +566,7 @@ function renderViews() {
       item.appendChild(badge);
       if (state.currentDiagram && diagramLocator(state.currentDiagram) === diagramLocator(diagram)) item.classList.add('active');
       item.addEventListener('click', () => {
-        state.currentDiagram = state.model.diagrams.find((entry) => diagramLocator(entry) === diagramLocator(diagram)) || null;
-        state.selection = null;
-        state.needFit = true;
-        renderViews();
-        renderDiagramControls();
-        renderSelectors();
-        renderMembers();
-        renderTree();
-        renderProperties();
-        renderCanvas();
+        chooseDiagram(diagram.ea_guid, { record: true });
       });
       list.appendChild(item);
     }
@@ -150,6 +577,7 @@ function renderViews() {
     item.textContent = '当前 .qea 没有视图';
     list.appendChild(item);
   }
+  renderRecentViews();
 }
 
 function renderDiagramControls() {
@@ -157,11 +585,19 @@ function renderDiagramControls() {
   populateSelect(el('new-diagram-package'), state.model.packages.map((pkg) => ({ value: pkg.ea_guid, label: pkg.name || pkg.ea_guid })));
   populateSelect(el('new-diagram-type'), diagramTypes);
   populateSelect(el('diagram-type'), diagramTypes);
+  const quick = el('diagram-quick-switch');
+  if (quick) {
+    populateSelect(quick, state.model.diagrams.map((entry) => ({
+      value: diagramLocator(entry),
+      label: `${entry.name || entry.view_name || diagramLocator(entry)} · ${entry.type || ''}`,
+    })), '快速切换视图…');
+  }
   const diagram = state.currentDiagram;
   const editable = Boolean(diagram && diagram.provenance !== 'canonical-projection');
   for (const id of ['diagram-name', 'diagram-type', 'diagram-desc', 'btn-save-diagram', 'btn-delete-diagram']) {
     el(id).disabled = !editable;
   }
+  if (quick) quick.value = diagram ? diagramLocator(diagram) : '';
   if (!diagram) {
     el('diagram-name').value = '';
     el('diagram-desc').value = '';
@@ -232,6 +668,7 @@ function renderMembers() {
 
   for (const placedEntry of diagram.geometry.elements) {
     const item = document.createElement('li');
+    if (state.selection && state.selection.kind === 'element' && state.selection.eaGuid === placedEntry.ea_guid) item.classList.add('selected');
     const label = document.createElement('span');
     label.textContent = `${placedEntry.name || placedEntry.ea_guid}`;
     label.style.cursor = 'pointer';
@@ -246,6 +683,7 @@ function renderMembers() {
   }
   for (const link of diagram.geometry.links) {
     const item = document.createElement('li');
+    if (state.selection && state.selection.kind === 'relationship' && state.selection.eaGuid === link.ea_guid) item.classList.add('selected');
     const label = document.createElement('span');
     const rel = findRelationship(link.ea_guid);
     label.textContent = (rel && rel.name) || link.name || link.ea_guid;
@@ -423,21 +861,56 @@ function renderProperties() {
   }
 }
 
+function parseCellId(id) {
+  const text = String(id || '');
+  if (text.startsWith('n-')) return { kind: 'element', eaGuid: text.slice(2) };
+  if (text.startsWith('e-')) return { kind: 'relationship', eaGuid: text.slice(2) };
+  return null;
+}
+
+function applySelectionMarkers() {
+  if (!state.graph) return;
+  const container = el('graph-container');
+  if (!container) return;
+  for (const node of container.querySelectorAll('[data-modeler-selected="true"]')) node.removeAttribute('data-modeler-selected');
+  let cells = [];
+  try { cells = state.graph.getSelectionCells() || []; } catch { cells = []; }
+  for (const cell of cells) {
+    const parsed = parseCellId(cell && cell.getId && cell.getId());
+    if (!parsed) continue;
+    try {
+      const cellState = state.graph.getView().getState(cell);
+      const node = cellState && cellState.shape && cellState.shape.node;
+      if (node) node.setAttribute('data-modeler-selected', 'true');
+    } catch { /* marker is cosmetic */ }
+  }
+}
+
 function selectObject(kind, eaGuid, options = {}) {
   state.selection = { kind, eaGuid };
+  state.multiSelection = options.keepMulti ? state.multiSelection : [{ kind, eaGuid }];
+  clearFieldErrors();
   renderProperties();
   updateTreeSelection();
+  renderMembers();
+  applySelectionMarkers();
+  updateStatusBar();
   if (options.focus) focusCanvasCell(kind, eaGuid);
 }
 
 function clearSelection() {
   state.selection = null;
+  state.multiSelection = [];
+  clearFieldErrors();
   renderProperties();
   updateTreeSelection();
+  renderMembers();
   if (state.graph) {
     state.syncingSelection = true;
     try { state.graph.clearSelection(); } finally { state.syncingSelection = false; }
   }
+  applySelectionMarkers();
+  updateStatusBar();
 }
 
 function focusCanvasCell(kind, eaGuid) {
@@ -448,27 +921,31 @@ function focusCanvasCell(kind, eaGuid) {
   try { state.graph.scrollCellToVisible(cell, true); } catch { /* focus best-effort */ }
   state.syncingSelection = true;
   try { state.graph.setSelectionCell(cell); } finally { state.syncingSelection = false; }
+  applySelectionMarkers();
 }
 
 function onGraphSelectionChange() {
   if (state.syncingSelection || !state.graph) return;
-  const cell = state.graph.getSelectionCell();
-  if (!cell) {
+  const cells = state.graph.getSelectionCells() || [];
+  const parsed = cells.map((cell) => parseCellId(cell && cell.getId && cell.getId())).filter(Boolean);
+  if (!parsed.length) {
     state.selection = null;
+    state.multiSelection = [];
     renderProperties();
     updateTreeSelection();
+    renderMembers();
+    applySelectionMarkers();
+    updateStatusBar();
     return;
   }
-  const id = String(cell.getId() || '');
-  if (id.startsWith('n-')) {
-    selectObject('element', id.slice(2));
-  } else if (id.startsWith('e-')) {
-    selectObject('relationship', id.slice(2));
-  } else {
-    state.selection = null;
-    renderProperties();
-    updateTreeSelection();
-  }
+  state.multiSelection = parsed;
+  state.selection = parsed[0];
+  clearFieldErrors();
+  renderProperties();
+  updateTreeSelection();
+  renderMembers();
+  applySelectionMarkers();
+  updateStatusBar();
 }
 
 function normalizeRect(geometry) {
@@ -547,14 +1024,18 @@ function renderCanvas() {
   state.graph = graph;
   graph.setCellsEditable(false);
   graph.setPanning(true);
-  if (graph.panningHandler) graph.panningHandler.useLeftButtonForPanning = true;
+  const panningHandler = getPanningHandler();
+  if (panningHandler) panningHandler.useLeftButtonForPanning = true;
+  applyGraphInteractionOptions();
   try {
     lib.InternalEvent.addMouseWheelListener((evt, up) => {
       if (up) graph.zoomIn();
       else graph.zoomOut();
+      updateZoomStatus();
       lib.InternalEvent.consume(evt);
     }, container);
   } catch { /* zoom is optional */ }
+  try { graph.addListener(lib.InternalEvent.PAN, () => updateCanvasChrome()); } catch { /* pan listener optional */ }
   graph.getSelectionModel().addListener(lib.InternalEvent.CHANGE, onGraphSelectionChange);
   graph.addListener(lib.InternalEvent.MOVE_CELLS, () => { handleCellsMoved().catch(() => {}); });
   if (typeof graph.setCellsMovable === 'function') graph.setCellsMovable(!state.connectMode);
@@ -611,29 +1092,46 @@ function renderCanvas() {
       const cell = dataModel.getCell(vertexCellId(placed.ea_guid));
       const cellState = cell && view.getState(cell);
       const node = cellState && cellState.shape && cellState.shape.node;
-      if (node) node.setAttribute('data-modeler-guid', placed.ea_guid);
+      if (node) {
+        node.setAttribute('data-modeler-guid', placed.ea_guid);
+        node.setAttribute('data-modeler-kind', 'element');
+      }
     }
     for (const link of diagram.geometry.links) {
       const cell = dataModel.getCell(edgeCellId(link.ea_guid));
       const cellState = cell && view.getState(cell);
       const node = cellState && cellState.shape && cellState.shape.node;
-      if (node) node.setAttribute('data-modeler-guid', link.ea_guid);
+      if (node) {
+        node.setAttribute('data-modeler-guid', link.ea_guid);
+        node.setAttribute('data-modeler-kind', 'relationship');
+      }
     }
   } catch { /* markers are for diagnostics/tests */ }
 
   state.resizeHandler = () => {
     try { graph.sizeDidChange(); } catch { /* ignore */ }
+    updateCanvasChrome();
   };
   window.addEventListener('resize', state.resizeHandler);
 
-  if (state.selection && diagramContains(state.selection.kind, state.selection.eaGuid)) {
-    focusCanvasCell(state.selection.kind, state.selection.eaGuid);
-  }
   if (state.needFit) {
     state.needFit = false;
     fitCanvas();
   }
-  el('canvas-hint').textContent = `${diagram.name || diagram.view_name} · ${diagram.geometry.elements.length} 元素 / ${diagram.geometry.links.length} 关系 · ${diagram.provenance}${state.connectMode ? ' · 拖拽连线模式' : ''}`;
+  if (state.multiSelection.length > 1) {
+    const cells = state.multiSelection
+      .map((entry) => dataModel.getCell(`${entry.kind === 'element' ? 'n' : 'e'}-${entry.eaGuid}`))
+      .filter(Boolean);
+    if (cells.length) {
+      state.syncingSelection = true;
+      try { graph.setSelectionCells(cells); } finally { state.syncingSelection = false; }
+    }
+  } else if (state.selection && diagramContains(state.selection.kind, state.selection.eaGuid)) {
+    focusCanvasCell(state.selection.kind, state.selection.eaGuid);
+  }
+  applySelectionMarkers();
+  updateZoomStatus();
+  updateStatusBar();
 }
 
 function fitCanvas() {
@@ -642,12 +1140,14 @@ function fitCanvas() {
     const plugin = typeof state.graph.getPlugin === 'function' ? state.graph.getPlugin('fit') : null;
     if (plugin && typeof plugin.fitCenter === 'function') {
       plugin.fitCenter({ margin: 40 });
+      updateZoomStatus();
       return;
     }
     if (plugin && typeof plugin.fit === 'function') {
       plugin.fit({ border: 30 });
     }
   } catch { /* fit is optional */ }
+  updateZoomStatus();
 }
 
 async function handleCellsMoved() {
@@ -664,11 +1164,19 @@ async function handleCellsMoved() {
     if (!geometry) continue;
     const previous = state.lastPositions.get(placed.ea_guid);
     if (!previous) continue;
+    const width = Math.max(20, Math.round(geometry.width));
+    const height = Math.max(20, Math.round(geometry.height));
+    let left = Math.round(geometry.x);
+    let top = Math.round(-geometry.y);
+    if (state.snapToGrid) {
+      left = Math.round(left / 20) * 20;
+      top = Math.round(top / 20) * 20;
+    }
     const next = {
-      left: Math.round(geometry.x),
-      top: Math.round(-geometry.y),
-      right: Math.round(geometry.x + geometry.width),
-      bottom: Math.round(-geometry.y - geometry.height),
+      left,
+      top,
+      right: left + width,
+      bottom: top - height,
     };
     if (next.left === previous.left && next.top === previous.top && next.right === previous.right && next.bottom === previous.bottom) continue;
     const element = findElement(placed.ea_guid);
@@ -682,6 +1190,14 @@ async function handleCellsMoved() {
       } finally { state.suppressMove = false; }
       feedback('canonical 投影对象只读，位置未保存', 'error');
       continue;
+    }
+    if (left !== Math.round(geometry.x) || top !== Math.round(-geometry.y)) {
+      state.suppressMove = true;
+      try {
+        geometry.x = left;
+        geometry.y = -top;
+        if (state.graph && state.graph.getView) state.graph.getView().validate();
+      } catch { /* snap display is best-effort */ } finally { state.suppressMove = false; }
     }
     state.lastPositions.set(placed.ea_guid, next);
     state.diagramRects.set(placed.ea_guid, next);
@@ -817,27 +1333,40 @@ function buildDeleteDiagramCommand(diagram) {
   return { label: `删除视图 ${diagram.name || locator}`, forward: [{ type: 'removeDiagram', guid: locator }], inverse };
 }
 
+function markSaved() {
+  state.dirty = false;
+  state.lastSavedAt = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+  setSaveState('saved');
+}
+
 async function runCommand(command) {
   if (state.busy) {
     feedback('上一个操作仍在处理中，请稍候', 'error');
     return null;
   }
   state.busy = true;
+  setSaveState('saving');
+  updateHistoryButtons();
   try {
     feedback('');
+    clearFieldErrors();
     const result = await postMutations(command.forward);
     state.history.undo.push(command);
     state.history.redo.length = 0;
-    await refresh();
+    await refresh({ showLoading: false });
+    markSaved();
     feedback(`完成：${command.label}`, 'ok');
     return result;
   } catch (error) {
-    feedback(`操作失败：${error.message}`, 'error');
-    try { await refresh(); } catch { /* ignore refresh failure */ }
+    setSaveState('error');
+    if (command.fieldId) fieldError(`操作失败：${error.message}`, command.fieldId);
+    else feedback(`操作失败：${error.message}`, 'error');
+    try { await refresh({ showLoading: false }); } catch { /* ignore refresh failure */ }
     return null;
   } finally {
     state.busy = false;
     updateHistoryButtons();
+    updateStatusBar();
   }
 }
 
@@ -846,19 +1375,25 @@ async function undo() {
   const command = state.history.undo.pop();
   if (!command) return;
   state.busy = true;
+  setSaveState('saving');
+  updateHistoryButtons();
   try {
     feedback('');
+    clearFieldErrors();
     await postMutations(command.inverse);
     state.history.redo.push(command);
-    await refresh();
+    await refresh({ showLoading: false });
+    markSaved();
     feedback(`已撤销：${command.label}`, 'ok');
   } catch (error) {
     state.history.undo.push(command);
+    setSaveState('error');
     feedback(`撤销失败：${error.message}`, 'error');
-    try { await refresh(); } catch { /* ignore */ }
+    try { await refresh({ showLoading: false }); } catch { /* ignore */ }
   } finally {
     state.busy = false;
     updateHistoryButtons();
+    updateStatusBar();
   }
 }
 
@@ -867,19 +1402,25 @@ async function redo() {
   const command = state.history.redo.pop();
   if (!command) return;
   state.busy = true;
+  setSaveState('saving');
+  updateHistoryButtons();
   try {
     feedback('');
+    clearFieldErrors();
     await postMutations(command.forward);
     state.history.undo.push(command);
-    await refresh();
+    await refresh({ showLoading: false });
+    markSaved();
     feedback(`已重做：${command.label}`, 'ok');
   } catch (error) {
     state.history.redo.push(command);
+    setSaveState('error');
     feedback(`重做失败：${error.message}`, 'error');
-    try { await refresh(); } catch { /* ignore */ }
+    try { await refresh({ showLoading: false }); } catch { /* ignore */ }
   } finally {
     state.busy = false;
     updateHistoryButtons();
+    updateStatusBar();
   }
 }
 
@@ -916,6 +1457,7 @@ async function createElement(name, type, description) {
   state.needFit = true;
   const result = await runCommand({
     label: `创建元素 ${name}`,
+    fieldId: 'new-el-name',
     forward: [{ type: 'addElement', packageGuid: state.currentDiagram.packageGuid || rootPackageGuid(), diagramGuid: diagramLocator(state.currentDiagram), geometry, element }],
     inverse: [{ type: 'removeElement', guid }],
   });
@@ -950,6 +1492,7 @@ async function createRelationship(sourceGuid, targetGuid, type, name) {
   state.pendingSelection = { kind: 'relationship', eaGuid: guid };
   const result = await runCommand({
     label: `创建关系 ${relationship.name}`,
+    fieldId: 'new-rel-name',
     forward: [mutation],
     inverse: [{ type: 'removeRelationship', guid }],
   });
@@ -1014,7 +1557,11 @@ function savePropertyForm(event) {
     patch = {};
     inversePatch = {};
     name = el('prop-name').value.trim();
-    if (!name) throw new Error('名称不能为空');
+    if (!name) {
+      const error = new Error('名称不能为空');
+      error.fieldId = 'prop-name';
+      throw error;
+    }
     if (name !== (item.name || '')) {
       patch.name = name;
       inversePatch.name = item.name || '';
@@ -1042,7 +1589,13 @@ function savePropertyForm(event) {
         inversePatch.status = item.status || '';
       }
     }
-    const nextTags = parseTags(el('prop-tags').value);
+    let nextTags;
+    try {
+      nextTags = parseTags(el('prop-tags').value);
+    } catch (error) {
+      error.fieldId = 'prop-tags';
+      throw error;
+    }
     const tagPatch = {};
     const inverseTags = {};
     for (const [key, value] of Object.entries(nextTags)) {
@@ -1062,7 +1615,7 @@ function savePropertyForm(event) {
       inversePatch.properties = inverseTags;
     }
   } catch (error) {
-    feedback(error.message, 'error');
+    fieldError(error.message, error.fieldId || 'prop-name');
     return;
   }
   if (!Object.keys(patch).length) {
@@ -1072,6 +1625,7 @@ function savePropertyForm(event) {
   const mutationType = sel.kind === 'element' ? 'updateElement' : 'updateRelationship';
   runCommand({
     label: `${sel.kind === 'element' ? '更新元素' : '更新关系'} ${name}`,
+    fieldId: 'prop-name',
     forward: [{ type: mutationType, guid: sel.eaGuid, patch }],
     inverse: [{ type: mutationType, guid: sel.eaGuid, patch: inversePatch }],
   });
@@ -1143,11 +1697,44 @@ function overlayPoint(clientX, clientY) {
   return { x: clientX - wrap.left, y: clientY - wrap.top };
 }
 
+function setConnectSourceMarker(guid) {
+  const container = el('graph-container');
+  if (!container) return;
+  for (const node of container.querySelectorAll('[data-modeler-connect-source="true"]')) node.removeAttribute('data-modeler-connect-source');
+  if (!guid) return;
+  const node = container.querySelector(`[data-modeler-guid="${guid}"]`);
+  if (node) node.setAttribute('data-modeler-connect-source', 'true');
+}
+
+function updateConnectTargetHighlight(targetGuid) {
+  const ring = el('connect-target-ring');
+  if (!ring) return;
+  state.targetHighlightGuid = targetGuid || null;
+  if (!targetGuid || !state.graph || !state.currentDiagram) {
+    ring.style.display = 'none';
+    return;
+  }
+  const node = el('graph-container').querySelector(`[data-modeler-guid="${targetGuid}"]`);
+  if (!node) {
+    ring.style.display = 'none';
+    return;
+  }
+  const nodeBox = node.getBoundingClientRect();
+  const wrapBox = el('canvas-wrap').getBoundingClientRect();
+  ring.style.display = 'block';
+  ring.style.left = `${nodeBox.left - wrapBox.left - 4}px`;
+  ring.style.top = `${nodeBox.top - wrapBox.top - 4}px`;
+  ring.style.width = `${nodeBox.width + 8}px`;
+  ring.style.height = `${nodeBox.height + 8}px`;
+}
+
 function updateConnectOverlay(clientX, clientY) {
   const overlay = el('connect-overlay');
   const line = overlay.querySelector('line');
+  const circle = overlay.querySelector('circle');
   if (!state.dragConnect) {
     overlay.style.display = 'none';
+    updateConnectTargetHighlight(null);
     return;
   }
   const start = overlayPoint(state.dragConnect.startX, state.dragConnect.startY);
@@ -1157,6 +1744,12 @@ function updateConnectOverlay(clientX, clientY) {
   line.setAttribute('y1', String(start.y));
   line.setAttribute('x2', String(end.x));
   line.setAttribute('y2', String(end.y));
+  if (circle) {
+    circle.setAttribute('cx', String(start.x));
+    circle.setAttribute('cy', String(start.y));
+  }
+  const targetGuid = vertexGuidAtPoint(clientX, clientY);
+  updateConnectTargetHighlight(targetGuid && targetGuid !== state.dragConnect.sourceGuid ? targetGuid : null);
 }
 
 function onConnectPointerDown(event) {
@@ -1171,18 +1764,27 @@ function onConnectPointerDown(event) {
   event.preventDefault();
   event.stopPropagation();
   state.dragConnect = { sourceGuid: guid, startX: event.clientX, startY: event.clientY };
+  setConnectSourceMarker(guid);
   updateConnectOverlay(event.clientX, event.clientY);
+  if (el('status-mode')) el('status-mode').textContent = `连线中: ${elementLabel(guid)} → …`;
 }
 
 function onConnectPointerMove(event) {
   if (!state.dragConnect) return;
   updateConnectOverlay(event.clientX, event.clientY);
+  const targetGuid = vertexGuidAtPoint(event.clientX, event.clientY);
+  if (el('status-mode')) {
+    el('status-mode').textContent = targetGuid && targetGuid !== state.dragConnect.sourceGuid
+      ? `连线中: ${elementLabel(state.dragConnect.sourceGuid)} → ${elementLabel(targetGuid)}`
+      : `连线中: ${elementLabel(state.dragConnect.sourceGuid)} → …`;
+  }
 }
 
 function onConnectPointerUp(event) {
   if (!state.dragConnect) return;
   const drag = state.dragConnect;
   state.dragConnect = null;
+  setConnectSourceMarker(null);
   updateConnectOverlay(event.clientX, event.clientY);
   const targetGuid = vertexGuidAtPoint(event.clientX, event.clientY);
   if (!targetGuid) {
@@ -1206,112 +1808,544 @@ function toggleConnectMode() {
   el('btn-connect-mode').classList.toggle('active', state.connectMode);
   el('canvas-wrap').classList.toggle('connect-mode', state.connectMode);
   if (state.graph && typeof state.graph.setCellsMovable === 'function') state.graph.setCellsMovable(!state.connectMode);
-  if (state.graph && state.graph.panningHandler) state.graph.panningHandler.useLeftButtonForPanning = !state.connectMode;
-  el('canvas-hint').textContent = state.connectMode
-    ? '拖拽连线模式：从一个元素拖到另一个元素创建关系（使用工具栏所选关系类型）'
-    : `${state.currentDiagram ? (state.currentDiagram.name || state.currentDiagram.view_name) : '未选择视图'} · 坐标直接写入 .qea 的 EA 几何表`;
+  const panningHandler = getPanningHandler();
+  if (panningHandler) panningHandler.useLeftButtonForPanning = !state.connectMode;
+  if (!state.connectMode) {
+    state.dragConnect = null;
+    setConnectSourceMarker(null);
+    updateConnectTargetHighlight(null);
+    updateConnectOverlay(0, 0);
+  }
+  updateStatusBar();
+  if (state.connectMode) feedback('已进入拖拽连线模式：从一个元素拖到另一个元素创建关系', 'info');
 }
 
-async function refresh() {
-  const [model, tree] = await Promise.all([
-    api('/api/modeler/model'),
-    api('/api/modeler/tree').catch(() => null),
-  ]);
-  state.info = model.info;
-  state.schema = model.info.schema;
-  if (!Array.isArray(state.schema.elementTypes)) state.schema.elementTypes = [];
-  if (!Array.isArray(state.schema.relationshipTypes)) state.schema.relationshipTypes = [];
-  state.model = model;
-  state.tree = tree;
-  if (tree && Array.isArray(tree.diagramTypes)) state.schema.diagramTypes = tree.diagramTypes;
+async function refresh(options = {}) {
+  const hadModel = Boolean(state.model);
+  const loader = options.showLoading !== false && (!hadModel || options.showLoading === true);
+  if (loader) showLoading(true, '加载模型中…');
+  try {
+    const [model, tree] = await Promise.all([
+      api('/api/modeler/model'),
+      api('/api/modeler/tree').catch(() => null),
+    ]);
+    state.info = model.info;
+    state.schema = model.info.schema;
+    if (!Array.isArray(state.schema.elementTypes)) state.schema.elementTypes = [];
+    if (!Array.isArray(state.schema.relationshipTypes)) state.schema.relationshipTypes = [];
+    state.model = model;
+    state.tree = tree;
+    if (tree && Array.isArray(tree.diagramTypes)) state.schema.diagramTypes = tree.diagramTypes;
 
-  if (state.pendingDiagramGuid) {
-    const found = model.diagrams.find((diagram) => diagramLocator(diagram) === state.pendingDiagramGuid);
-    if (found) {
-      state.currentDiagram = found;
-      state.pendingDiagramGuid = null;
-      state.needFit = true;
+    if (state.pendingDiagramGuid) {
+      const found = model.diagrams.find((diagram) => diagramLocator(diagram) === state.pendingDiagramGuid);
+      if (found) {
+        state.currentDiagram = found;
+        state.pendingDiagramGuid = null;
+        state.needFit = true;
+        recordRecentDiagram(found);
+      }
     }
-  }
-  if (state.currentDiagram) {
-    const locator = diagramLocator(state.currentDiagram);
-    const previousLocator = locator;
-    state.currentDiagram = model.diagrams.find((diagram) => diagramLocator(diagram) === locator) || model.diagrams[0] || null;
-    if (state.currentDiagram && diagramLocator(state.currentDiagram) !== previousLocator) state.needFit = true;
-  } else if (!state.currentDiagram && state.pendingDiagramGuid === null) {
-    state.currentDiagram = model.diagrams[0] || null;
-  }
-  if (state.pendingSelection) {
-    state.selection = state.pendingSelection;
-    state.pendingSelection = null;
-  }
-  if (state.selection) {
-    const item = state.selection.kind === 'element' ? findElement(state.selection.eaGuid) : findRelationship(state.selection.eaGuid);
-    if (!item) state.selection = null;
-  }
+    if (state.currentDiagram) {
+      const locator = diagramLocator(state.currentDiagram);
+      const previousLocator = locator;
+      state.currentDiagram = model.diagrams.find((diagram) => diagramLocator(diagram) === locator) || model.diagrams[0] || null;
+      if (state.currentDiagram && diagramLocator(state.currentDiagram) !== previousLocator) state.needFit = true;
+    } else if (!state.currentDiagram && state.pendingDiagramGuid === null) {
+      state.currentDiagram = model.diagrams[0] || null;
+    }
+    if (state.pendingSelection) {
+      state.selection = state.pendingSelection;
+      state.multiSelection = [state.selection];
+      state.pendingSelection = null;
+    }
+    if (state.selection) {
+      const item = state.selection.kind === 'element' ? findElement(state.selection.eaGuid) : findRelationship(state.selection.eaGuid);
+      if (!item) {
+        state.selection = null;
+        state.multiSelection = [];
+      }
+    }
 
-  renderMeta();
-  renderViews();
-  renderDiagramControls();
-  renderSelectors();
-  renderMembers();
-  renderTree();
-  renderProperties();
-  renderCanvas();
-  updateHistoryButtons();
+    renderMeta();
+    renderViews();
+    renderDiagramControls();
+    renderSelectors();
+    renderMembers();
+    renderTree();
+    renderProperties();
+    renderCanvas();
+    updateHistoryButtons();
+    updateStatusBar();
+    if (!hadModel) setSaveState('saved');
+  } catch (error) {
+    setSaveState('error');
+    throw error;
+  } finally {
+    if (loader) showLoading(false);
+  }
+}
+
+function runAutoLayout() {
+  if (!state.currentDiagram) return feedback('请先选择一个视图', 'error');
+  const locator = diagramLocator(state.currentDiagram);
+  const placed = (state.currentDiagram.geometry.elements || []).map((entry) => findElement(entry.ea_guid)).filter(Boolean);
+  const before = placed.map((element) => {
+    const rect = state.diagramRects.get(element.ea_guid);
+    return { type: 'setElementGeometry', diagramGuid: locator, guid: element.ea_guid, geometry: rect };
+  });
+  const forward = [{
+    type: 'layoutDiagram',
+    diagramGuid: locator,
+    mode: 'relayout',
+    layout: el('layout-algo').value,
+    route: true,
+  }];
+  state.needFit = true;
+  runCommand({ label: `自动布局 (${el('layout-algo').value})`, forward, inverse: before });
+}
+
+function runReroute() {
+  if (!state.currentDiagram) return feedback('请先选择一个视图', 'error');
+  const locator = diagramLocator(state.currentDiagram);
+  const inverse = [];
+  for (const link of state.currentDiagram.geometry.links || []) {
+    inverse.push({ type: 'setRelationshipGeometry', diagramGuid: locator, guid: link.ea_guid, path: link.path || '', geometry: link.geometry || '' });
+  }
+  runCommand({ label: '重新布线', forward: [{ type: 'routeDiagram', diagramGuid: locator, reroute: true }], inverse });
+}
+
+function zoomInCanvas() {
+  if (!state.graph) return;
+  try { state.graph.zoomIn(); updateZoomStatus(); } catch { /* ignore */ }
+}
+
+function zoomOutCanvas() {
+  if (!state.graph) return;
+  try { state.graph.zoomOut(); updateZoomStatus(); } catch { /* ignore */ }
+}
+
+function zoomResetCanvas() {
+  if (!state.graph) return;
+  try { state.graph.zoomTo(1); updateZoomStatus(); } catch { /* ignore */ }
+}
+
+function exportModelJson() {
+  api('/api/modeler/model').then((data) => {
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const base = state.info && state.info.qeaFile ? state.info.qeaFile.replace(/\.qea$/i, '') : 'model';
+    link.href = url;
+    link.download = `${base}-export.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    feedback('模型已导出 JSON（.qea 数据源只读导出）', 'ok');
+  }).catch((error) => feedback(`导出失败：${error.message}`, 'error'));
+}
+
+function focusField(fieldId, side) {
+  const node = el(fieldId);
+  if (!node) return;
+  if (side === 'left' && document.body.classList.contains('left-collapsed')) {
+    applyPanelState({ leftCollapsed: false, rightCollapsed: document.body.classList.contains('right-collapsed') });
+  }
+  if (side === 'right' && document.body.classList.contains('right-collapsed')) {
+    applyPanelState({ leftCollapsed: document.body.classList.contains('left-collapsed'), rightCollapsed: false });
+  }
+  if (typeof node.scrollIntoView === 'function') node.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  node.classList.remove('field-highlight');
+  void node.offsetWidth;
+  node.classList.add('field-highlight');
+  if (typeof node.focus === 'function') node.focus();
+}
+
+function openShortcutsDialog() {
+  openDialog('快捷键与操作指南', [
+    '<table>',
+    '<tr><td>Ctrl+Z</td><td>撤销上一步建模操作（写入 .qea 的原子反向变更）</td></tr>',
+    '<tr><td>Ctrl+Y / Ctrl+Shift+Z</td><td>重做</td></tr>',
+    '<tr><td>Delete / Backspace</td><td>删除选中元素或关系（可撤销）</td></tr>',
+    '<tr><td>Esc</td><td>关闭菜单/对话框、退出连线模式、取消选择</td></tr>',
+    '<tr><td>Ctrl+F</td><td>搜索元素 / 关系 / 视图并定位</td></tr>',
+    '<tr><td>F</td><td>适应画布</td></tr>',
+    '<tr><td>Shift + 拖动空白处</td><td>框选多个节点</td></tr>',
+    '<tr><td>右键</td><td>画布/模型树上下文菜单</td></tr>',
+    '<tr><td>滚轮</td><td>以画布为中心缩放</td></tr>',
+    '<tr><td>工具栏“拖拽连线”</td><td>从一个元素拖到另一个元素创建关系</td></tr>',
+    '</table>',
+  ].join(''));
+}
+
+function openAboutDialog() {
+  const info = state.info || {};
+  openDialog('关于 ArchGraph Modeler', [
+    `<p>数据源：<code>${info.qeaPath || info.qeaFile || '-'}</code></p>`,
+    `<p>工作区：<code>${info.workspaceRoot || '-'}</code></p>`,
+    `<p>工作区 schema：${info.schema ? info.schema.language : '-'}</p>`,
+    '<p>Modeler 直接读写工作区 .qea 草稿（EA 兼容 SQLite 模型）；canonical 投影只读。所有修改通过备份 + 锁 + 事务原子写入 .qea。</p>',
+  ].join(''));
+}
+
+function addContextItem(menu, label, action, payload, options = {}) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.setAttribute('role', 'menuitem');
+  button.dataset.contextAction = action;
+  button.textContent = label;
+  if (options.danger) button.classList.add('ctx-danger');
+  if (options.disabled) button.disabled = true;
+  button.addEventListener('click', (event) => {
+    event.stopPropagation();
+    hideContextMenu();
+    handleAction(action, payload);
+  });
+  menu.appendChild(button);
+}
+
+function openContextMenu(clientX, clientY, target) {
+  const menu = el('context-menu');
+  if (!menu) return;
+  menu.innerHTML = '';
+  state.contextTarget = target || null;
+  const head = document.createElement('div');
+  head.className = 'ctx-head';
+  if (target && target.kind && target.guid) {
+    const item = target.kind === 'element' ? findElement(target.guid) : findRelationship(target.guid);
+    head.textContent = `${target.kind === 'element' ? '元素' : '关系'}: ${(item && (item.name || item.ea_guid)) || target.guid}`;
+    menu.appendChild(head);
+    const canonical = Boolean(item && item.provenance === 'canonical-projection');
+    addContextItem(menu, '查看/编辑属性', 'focus-property', target, { disabled: canonical });
+    if (state.currentDiagram) {
+      const member = diagramContains(target.kind, target.guid);
+      const diagramEditable = state.currentDiagram.provenance !== 'canonical-projection';
+      if (diagramEditable && !canonical) {
+        if (!member) addContextItem(menu, '添加到当前视图', 'add-to-view', target);
+        else addContextItem(menu, target.kind === 'element' ? '从当前视图移除' : '移除当前视图连线', 'remove-from-view', target);
+      }
+    }
+    addContextItem(menu, '删除', 'delete-selected', target, { danger: true, disabled: canonical });
+  } else {
+    head.textContent = '画布';
+    menu.appendChild(head);
+    addContextItem(menu, '新建元素…', 'focus-new-element', null);
+    addContextItem(menu, '新建关系…', 'focus-new-relationship', null);
+    addContextItem(menu, '新建视图…', 'focus-new-diagram', null);
+    addContextItem(menu, '自动布局与布线', 'layout', null);
+    addContextItem(menu, '重新布线', 'route', null);
+    addContextItem(menu, '适应画布', 'fit', null);
+    addContextItem(menu, '显示/隐藏网格', 'toggle-grid', null);
+    addContextItem(menu, '显示/隐藏左栏', 'toggle-left', null);
+    addContextItem(menu, '显示/隐藏右栏', 'toggle-right', null);
+  }
+  menu.hidden = false;
+  const rect = menu.getBoundingClientRect();
+  const maxLeft = Math.max(4, window.innerWidth - rect.width - 8);
+  const maxTop = Math.max(4, window.innerHeight - rect.height - 8);
+  menu.style.left = `${Math.max(4, Math.min(clientX, maxLeft))}px`;
+  menu.style.top = `${Math.max(4, Math.min(clientY, maxTop))}px`;
+}
+
+function handleAction(action, payload) {
+  switch (action) {
+    case 'focus-new-diagram':
+    case 'new-diagram':
+      focusField('new-diagram-name', 'left');
+      break;
+    case 'refresh':
+      showLoading(true, '刷新模型中…');
+      refresh({ showLoading: true }).then(() => feedback('模型已刷新', 'ok')).catch((error) => feedback(`刷新失败：${error.message}`, 'error'));
+      break;
+    case 'export-json':
+      exportModelJson();
+      break;
+    case 'undo':
+      undo();
+      break;
+    case 'redo':
+      redo();
+      break;
+    case 'delete-selected':
+      if (payload) selectObject(payload.kind, payload.guid, { focus: false });
+      deleteSelected();
+      break;
+    case 'search':
+      if (document.body.classList.contains('left-collapsed')) { /* search lives in topbar */ }
+      focusField('model-search');
+      const input = el('model-search');
+      if (input) {
+        input.select();
+        renderSearchResults(input.value);
+      }
+      break;
+    case 'escape':
+      closeMenus();
+      hideContextMenu();
+      closeSearchResults();
+      closeDialog();
+      if (state.connectMode) toggleConnectMode();
+      clearSelection();
+      break;
+    case 'fit':
+      fitCanvas();
+      break;
+    case 'zoom-in':
+      zoomInCanvas();
+      break;
+    case 'zoom-out':
+      zoomOutCanvas();
+      break;
+    case 'zoom-reset':
+      zoomResetCanvas();
+      break;
+    case 'toggle-grid':
+      state.gridVisible = !state.gridVisible;
+      resetGridState();
+      toast(state.gridVisible ? '已显示网格' : '已隐藏网格', 'info');
+      break;
+    case 'toggle-snap':
+      state.snapToGrid = !state.snapToGrid;
+      resetGridState();
+      toast(state.snapToGrid ? `已开启对齐吸附（${20}px）` : '已关闭对齐吸附', 'info');
+      break;
+    case 'toggle-guides':
+      state.guidesEnabled = !state.guidesEnabled;
+      resetGridState();
+      toast(state.guidesEnabled ? '已开启对齐辅助线' : '已关闭对齐辅助线', 'info');
+      break;
+    case 'layout':
+      runAutoLayout();
+      break;
+    case 'route':
+      runReroute();
+      break;
+    case 'toggle-left':
+      toggleLeftPanel();
+      break;
+    case 'toggle-right':
+      toggleRightPanel();
+      break;
+    case 'focus-new-element':
+      focusField('new-el-name', 'right');
+      break;
+    case 'focus-new-relationship':
+      focusField('new-rel-source', 'right');
+      break;
+    case 'connect-mode':
+      toggleConnectMode();
+      break;
+    case 'shortcuts':
+      openShortcutsDialog();
+      break;
+    case 'about':
+      openAboutDialog();
+      break;
+    case 'focus-property':
+      clearFieldErrors();
+      if (state.selection) focusField('prop-name', 'right');
+      break;
+    case 'add-to-view':
+      if (payload) {
+        selectObject(payload.kind, payload.guid, { focus: false });
+        addSelectedToView();
+      }
+      break;
+    case 'remove-from-view':
+      if (payload) {
+        selectObject(payload.kind, payload.guid, { focus: false });
+        if (payload.kind === 'element') removeElementFromView(payload.guid);
+        else removeRelationshipFromView(payload.guid);
+      }
+      break;
+    default:
+      break;
+  }
+}
+
+function updateMarqueeOverlay() {
+  const overlay = el('marquee-overlay');
+  const marquee = state.marquee;
+  if (!overlay || !marquee) return;
+  const left = Math.min(marquee.startX, marquee.currentX);
+  const top = Math.min(marquee.startY, marquee.currentY);
+  const width = Math.abs(marquee.currentX - marquee.startX);
+  const height = Math.abs(marquee.currentY - marquee.startY);
+  overlay.style.display = 'block';
+  overlay.style.left = `${left}px`;
+  overlay.style.top = `${top}px`;
+  overlay.style.width = `${width}px`;
+  overlay.style.height = `${height}px`;
+}
+
+function onMarqueePointerDown(event) {
+  if (!event.shiftKey || event.button !== 0 || state.connectMode || !state.graph || !state.currentDiagram) return;
+  if (event.target && event.target.closest && event.target.closest('[data-modeler-guid]')) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const wrapBox = el('canvas-wrap').getBoundingClientRect();
+  const localX = event.clientX - wrapBox.left;
+  const localY = event.clientY - wrapBox.top;
+  state.marquee = {
+    startX: localX,
+    startY: localY,
+    currentX: localX,
+    currentY: localY,
+    clientStartX: event.clientX,
+    clientStartY: event.clientY,
+  };
+  updateMarqueeOverlay();
+}
+
+function onMarqueePointerMove(event) {
+  if (!state.marquee) return;
+  const wrapBox = el('canvas-wrap').getBoundingClientRect();
+  state.marquee.currentX = event.clientX - wrapBox.left;
+  state.marquee.currentY = event.clientY - wrapBox.top;
+  updateMarqueeOverlay();
+  event.preventDefault();
+}
+
+function onMarqueePointerUp(event) {
+  if (!state.marquee) return;
+  const marquee = state.marquee;
+  state.marquee = null;
+  const overlay = el('marquee-overlay');
+  if (overlay) overlay.style.display = 'none';
+  const left = Math.min(marquee.clientStartX, event.clientX);
+  const right = Math.max(marquee.clientStartX, event.clientX);
+  const top = Math.min(marquee.clientStartY, event.clientY);
+  const bottom = Math.max(marquee.clientStartY, event.clientY);
+  const selected = [];
+  for (const node of el('graph-container').querySelectorAll('[data-modeler-kind="element"]')) {
+    const box = node.getBoundingClientRect();
+    const intersects = box.left < right && box.right > left && box.top < bottom && box.bottom > top;
+    if (!intersects) continue;
+    const kind = node.getAttribute('data-modeler-kind');
+    const guid = node.getAttribute('data-modeler-guid');
+    if (kind && guid) selected.push({ kind, guid });
+  }
+  const cells = selected
+    .map((entry) => state.graph.getDataModel().getCell(`${entry.kind === 'element' ? 'n' : 'e'}-${entry.guid}`))
+    .filter(Boolean);
+  state.syncingSelection = true;
+  try {
+    if (cells.length) state.graph.setSelectionCells(cells);
+    else state.graph.clearSelection();
+  } finally {
+    state.syncingSelection = false;
+  }
+  onGraphSelectionChange();
+  event.preventDefault();
+}
+
+function bindSplitter(splitterId, side) {
+  const splitter = el(splitterId);
+  if (!splitter) return;
+  splitter.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = side === 'left'
+      ? el('left').getBoundingClientRect().width
+      : el('right').getBoundingClientRect().width;
+    splitter.setPointerCapture && splitter.setPointerCapture(event.pointerId);
+    const onMove = (moveEvent) => {
+      const delta = side === 'left' ? moveEvent.clientX - startX : startX - moveEvent.clientX;
+      const min = side === 'left' ? 180 : 240;
+      const max = side === 'left' ? 520 : 640;
+      const width = Math.max(min, Math.min(max, startWidth + delta));
+      document.documentElement.style.setProperty(side === 'left' ? '--left-width' : '--right-width', `${Math.round(width)}px`);
+      updateCanvasChrome();
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      safeStorageSet('archgraph.modeler.sizes', JSON.stringify({
+        leftWidth: el('left') ? Math.round(el('left').getBoundingClientRect().width) : 280,
+        rightWidth: el('right') ? Math.round(el('right').getBoundingClientRect().width) : 360,
+      }));
+      if (state.graph) { try { state.graph.sizeDidChange(); } catch { /* ignore */ } }
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  });
 }
 
 function bindEvents() {
   el('btn-refresh').addEventListener('click', () => {
-    refresh().catch((error) => feedback(error.message, 'error'));
+    showLoading(true, '刷新模型中…');
+    refresh({ showLoading: true }).then(() => feedback('模型已刷新', 'ok')).catch((error) => feedback(error.message, 'error'));
   });
   el('btn-undo').addEventListener('click', () => { undo(); });
   el('btn-redo').addEventListener('click', () => { redo(); });
-  el('btn-layout').addEventListener('click', () => {
-    if (!state.currentDiagram) return feedback('请先选择一个视图', 'error');
-    const locator = diagramLocator(state.currentDiagram);
-    const placed = (state.currentDiagram.geometry.elements || []).map((entry) => findElement(entry.ea_guid)).filter(Boolean);
-    const before = placed.map((element) => {
-      const rect = state.diagramRects.get(element.ea_guid);
-      return { type: 'setElementGeometry', diagramGuid: locator, guid: element.ea_guid, geometry: rect };
-    });
-    const forward = [{
-      type: 'layoutDiagram',
-      diagramGuid: locator,
-      mode: 'relayout',
-      layout: el('layout-algo').value,
-      route: true,
-    }];
-    state.needFit = true;
-    runCommand({ label: `自动布局 (${el('layout-algo').value})`, forward, inverse: before });
-  });
-  el('btn-route').addEventListener('click', () => {
-    if (!state.currentDiagram) return feedback('请先选择一个视图', 'error');
-    const locator = diagramLocator(state.currentDiagram);
-    const links = (state.currentDiagram.geometry.links || []).map((link) => ({
-      type: 'addExistingRelationshipToDiagram',
-      diagramGuid: locator,
-      guid: link.ea_guid,
-      path: link.path,
-      geometry: link.geometry,
-    }));
-    const inverse = [];
-    for (const link of state.currentDiagram.geometry.links || []) {
-      inverse.push({ type: 'setRelationshipGeometry', diagramGuid: locator, guid: link.ea_guid, path: link.path || '', geometry: link.geometry || '' });
-    }
-    runCommand({ label: '重新布线', forward: [{ type: 'routeDiagram', diagramGuid: locator, reroute: true }], inverse });
-  });
+  el('btn-layout').addEventListener('click', runAutoLayout);
+  el('btn-route').addEventListener('click', runReroute);
   el('btn-fit').addEventListener('click', () => { fitCanvas(); });
   el('btn-connect-mode').addEventListener('click', () => { toggleConnectMode(); });
+  el('btn-zoom-in').addEventListener('click', zoomInCanvas);
+  el('btn-zoom-out').addEventListener('click', zoomOutCanvas);
+  el('btn-zoom-reset').addEventListener('click', zoomResetCanvas);
+  el('btn-grid').addEventListener('click', () => handleAction('toggle-grid'));
+  el('btn-snap').addEventListener('click', () => handleAction('toggle-snap'));
+  el('btn-guides').addEventListener('click', () => handleAction('toggle-guides'));
+  el('btn-toggle-left').addEventListener('click', toggleLeftPanel);
+  el('btn-toggle-right').addEventListener('click', toggleRightPanel);
+  el('btn-new-element').addEventListener('click', () => handleAction('focus-new-element'));
+  el('btn-new-relationship').addEventListener('click', () => handleAction('focus-new-relationship'));
+  el('btn-new-view').addEventListener('click', () => handleAction('focus-new-diagram'));
+  el('btn-delete-selected').addEventListener('click', () => deleteSelected());
+  el('btn-export').addEventListener('click', exportModelJson);
+  el('diagram-quick-switch').addEventListener('change', (event) => {
+    if (event.target.value) chooseDiagram(event.target.value, { record: true });
+  });
+  el('save-status').addEventListener('click', () => {
+    if (state.dirty) {
+      if (!el('props-form').hidden && !el('btn-save-prop').disabled) el('props-form').requestSubmit();
+      else if (!el('btn-save-diagram').disabled) el('btn-save-diagram').click();
+      else toast('当前没有可保存的表单', 'info');
+    } else {
+      toast('所有修改已自动保存到 .qea', 'info');
+    }
+  });
+
+  for (const trigger of document.querySelectorAll('[data-menu-trigger]')) {
+    trigger.addEventListener('click', (event) => {
+      event.stopPropagation();
+      toggleMenu(trigger.dataset.menuTrigger);
+    });
+  }
+  for (const button of document.querySelectorAll('.menu-dropdown [data-action]')) {
+    button.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      closeMenus();
+      handleAction(button.dataset.action);
+    });
+  }
+
+  el('model-search').addEventListener('input', (event) => renderSearchResults(event.target.value));
+  el('model-search').addEventListener('focus', (event) => { if (event.target.value) renderSearchResults(event.target.value); });
+  el('model-search').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      const first = el('search-results').querySelector('button[data-search-kind]');
+      if (first) { event.preventDefault(); first.click(); }
+    } else if (event.key === 'Escape') {
+      closeSearchResults();
+      event.target.blur();
+    }
+  });
 
   el('btn-create-diagram').addEventListener('click', () => {
     const name = el('new-diagram-name').value.trim();
-    if (!name) return feedback('请输入视图名称', 'error');
+    if (!name) return fieldError('请输入视图名称', 'new-diagram-name');
     const guid = newEaGuid();
     const packageGuid = el('new-diagram-package').value || rootPackageGuid();
     state.pendingDiagramGuid = guid;
     runCommand({
       label: `新建视图 ${name}`,
+      fieldId: 'new-diagram-name',
       forward: [{
         type: 'addDiagram',
         packageGuid,
@@ -1332,7 +2366,7 @@ function bindEvents() {
     const diagram = state.currentDiagram;
     if (!diagram) return feedback('请先选择一个视图', 'error');
     const name = el('diagram-name').value.trim();
-    if (!name) return feedback('视图名称不能为空', 'error');
+    if (!name) return fieldError('视图名称不能为空', 'diagram-name');
     const patch = {};
     const inverse = {};
     if (name !== (diagram.name || diagram.view_name || '')) { patch.name = name; inverse.name = diagram.name || diagram.view_name || ''; }
@@ -1344,6 +2378,7 @@ function bindEvents() {
     const locator = diagramLocator(diagram);
     runCommand({
       label: `更新视图 ${name}`,
+      fieldId: 'diagram-name',
       forward: [{ type: 'updateDiagram', guid: locator, patch }],
       inverse: [{ type: 'updateDiagram', guid: locator, patch: inverse }],
     });
@@ -1357,6 +2392,7 @@ function bindEvents() {
     const locator = diagramLocator(diagram);
     state.currentDiagram = state.model.diagrams.find((entry) => diagramLocator(entry) !== locator) || null;
     state.selection = null;
+    state.multiSelection = [];
     state.needFit = true;
     runCommand(command);
   });
@@ -1390,8 +2426,8 @@ function bindEvents() {
     event.preventDefault();
     const name = el('new-el-name').value.trim();
     const type = el('new-el-type').value;
-    if (!name) return feedback('元素名称不能为空', 'error');
-    if (!type) return feedback('请选择元素类型', 'error');
+    if (!name) return fieldError('元素名称不能为空', 'new-el-name');
+    if (!type) return fieldError('请选择元素类型', 'new-el-type');
     const ok = await createElement(name, type, el('new-el-desc').value);
     if (ok) {
       el('new-el-name').value = '';
@@ -1403,7 +2439,9 @@ function bindEvents() {
     const source = el('new-rel-source').value;
     const target = el('new-rel-target').value;
     const type = el('new-rel-type').value;
-    if (!type) return feedback('请选择关系类型', 'error');
+    if (!source) return fieldError('请选择关系的起点', 'new-rel-source');
+    if (!target) return fieldError('请选择关系的终点', 'new-rel-target');
+    if (!type) return fieldError('请选择关系类型', 'new-rel-type');
     const ok = await createRelationship(source, target, type, el('new-rel-name').value.trim() || type);
     if (ok) el('new-rel-name').value = '';
   });
@@ -1417,27 +2455,156 @@ function bindEvents() {
     else removeRelationshipFromView(sel.eaGuid);
   });
 
+  for (const node of document.querySelectorAll('#props-form input, #props-form select, #props-form textarea')) {
+    if (node.id === 'prop-kind') continue;
+    const onEdit = () => {
+      if (node.classList.contains('invalid')) {
+        node.classList.remove('invalid');
+        node.removeAttribute('aria-invalid');
+      }
+      markDirty();
+    };
+    node.addEventListener('input', onEdit);
+    node.addEventListener('change', onEdit);
+  }
+  for (const id of ['diagram-name', 'diagram-type', 'diagram-desc']) {
+    const node = el(id);
+    if (!node) continue;
+    const onEdit = () => {
+      if (node.classList.contains('invalid')) {
+        node.classList.remove('invalid');
+        node.removeAttribute('aria-invalid');
+      }
+      markDirty();
+    };
+    node.addEventListener('input', onEdit);
+    node.addEventListener('change', onEdit);
+  }
+  for (const id of ['new-el-name', 'new-el-type', 'new-rel-source', 'new-rel-target', 'new-rel-type', 'new-diagram-name', 'model-search']) {
+    const node = el(id);
+    if (!node) continue;
+    node.addEventListener('input', () => {
+      if (node.classList.contains('invalid')) {
+        node.classList.remove('invalid');
+        node.removeAttribute('aria-invalid');
+      }
+    });
+  }
+
   const container = el('graph-container');
   container.addEventListener('pointerdown', onConnectPointerDown, true);
+  container.addEventListener('pointerdown', onMarqueePointerDown, true);
   window.addEventListener('pointermove', onConnectPointerMove, true);
   window.addEventListener('pointerup', onConnectPointerUp, true);
+  window.addEventListener('pointermove', onMarqueePointerMove, true);
+  window.addEventListener('pointerup', onMarqueePointerUp, true);
+
+  container.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
+    const node = event.target && event.target.closest ? event.target.closest('[data-modeler-guid]') : null;
+    let kind = null;
+    let guid = null;
+    if (node) {
+      kind = node.getAttribute('data-modeler-kind') || 'element';
+      guid = node.getAttribute('data-modeler-guid');
+    } else {
+      const hitGuid = vertexGuidAtPoint(event.clientX, event.clientY);
+      if (hitGuid) {
+        kind = 'element';
+        guid = hitGuid;
+      }
+    }
+    if (kind && guid) {
+      selectObject(kind, guid, { focus: false });
+      openContextMenu(event.clientX, event.clientY, { kind, guid });
+    } else {
+      openContextMenu(event.clientX, event.clientY, null);
+    }
+  });
+  el('tree').addEventListener('contextmenu', (event) => {
+    const item = event.target && event.target.closest ? event.target.closest('.tree-item') : null;
+    if (!item) return;
+    event.preventDefault();
+    selectObject(item.dataset.kind, item.dataset.guid, { focus: false });
+    openContextMenu(event.clientX, event.clientY, { kind: item.dataset.kind, guid: item.dataset.guid });
+  });
+
+  document.addEventListener('click', (event) => {
+    if (!event.target.closest || !event.target.closest('.menu')) closeMenus();
+    if (!event.target.closest || !event.target.closest('#context-menu')) hideContextMenu();
+    if (!event.target.closest || !event.target.closest('#search-box')) closeSearchResults();
+  });
+  el('dialog-close').addEventListener('click', closeDialog);
+  el('dialog-backdrop').addEventListener('click', (event) => { if (event.target === el('dialog-backdrop')) closeDialog(); });
+
+  bindSplitter('split-left', 'left');
+  bindSplitter('split-right', 'right');
+
   window.addEventListener('keydown', (event) => {
     const tag = (event.target && event.target.tagName) || '';
-    if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag)) return;
-    if (!(event.ctrlKey || event.metaKey)) return;
-    if (event.key.toLowerCase() === 'z' && !event.shiftKey) { event.preventDefault(); undo(); }
-    else if (event.key.toLowerCase() === 'y' || (event.key.toLowerCase() === 'z' && event.shiftKey)) { event.preventDefault(); redo(); }
+    const editing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag);
+    if (event.key === 'Escape') {
+      if (!el('dialog-backdrop').hidden) { event.preventDefault(); closeDialog(); return; }
+      if (!el('context-menu').hidden) { event.preventDefault(); hideContextMenu(); return; }
+      if (!el('search-results').hidden) { closeSearchResults(); return; }
+      if (editing) { event.target.blur(); return; }
+      handleAction('escape');
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+      event.preventDefault();
+      handleAction('search');
+      return;
+    }
+    if (editing) return;
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      toast('修改已自动写入 .qea（表单修改请点击保存按钮）', 'info');
+      return;
+    }
+    if (event.ctrlKey || event.metaKey) {
+      if (event.key.toLowerCase() === 'z' && !event.shiftKey) { event.preventDefault(); undo(); }
+      else if (event.key.toLowerCase() === 'y' || (event.key.toLowerCase() === 'z' && event.shiftKey)) { event.preventDefault(); redo(); }
+      return;
+    }
+    if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); deleteSelected(); return; }
+    if (event.key === '?') { event.preventDefault(); handleAction('shortcuts'); return; }
+    if (event.key.toLowerCase() === 'f') { event.preventDefault(); fitCanvas(); return; }
+  });
+}
+
+function initModeler() {
+  loadRecentDiagrams();
+  const prefs = readPanelPrefs();
+  const narrow = window.innerWidth <= 900;
+  const leftCollapsed = typeof prefs.leftCollapsed === 'boolean' ? prefs.leftCollapsed : narrow;
+  const rightCollapsed = typeof prefs.rightCollapsed === 'boolean' ? prefs.rightCollapsed : narrow;
+  applyPanelState({ leftCollapsed, rightCollapsed }, false);
+  try {
+    const sizes = JSON.parse(safeStorageGet('archgraph.modeler.sizes') || '{}');
+    if (Number.isFinite(sizes.leftWidth)) document.documentElement.style.setProperty('--left-width', `${Math.max(180, Math.min(520, sizes.leftWidth))}px`);
+    if (Number.isFinite(sizes.rightWidth)) document.documentElement.style.setProperty('--right-width', `${Math.max(240, Math.min(640, sizes.rightWidth))}px`);
+  } catch { /* ignore */ }
+  try {
+    const gridPrefs = JSON.parse(safeStorageGet(STORAGE_KEYS.grid) || '{}');
+    if (typeof gridPrefs.gridVisible === 'boolean') state.gridVisible = gridPrefs.gridVisible;
+    if (typeof gridPrefs.snapToGrid === 'boolean') state.snapToGrid = gridPrefs.snapToGrid;
+    if (typeof gridPrefs.guidesEnabled === 'boolean') state.guidesEnabled = gridPrefs.guidesEnabled;
+  } catch { /* ignore */ }
+  resetGridState();
+  bindEvents();
+  setSaveState('saved');
+  showLoading(true, '加载模型中…');
+  refresh({ showLoading: true }).catch((error) => {
+    setSaveState('error');
+    feedback(`加载失败：${error.message}`, 'error');
   });
 }
 
 if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', () => {
-    bindEvents();
-    refresh().catch((error) => feedback(error.message, 'error'));
-  });
+  document.addEventListener('DOMContentLoaded', initModeler);
 } else {
-  bindEvents();
-  refresh().catch((error) => feedback(error.message, 'error'));
+  initModeler();
 }
 
 // Reference markers for acceptance tests: /api/modeler/mutations + /api/modeler/model
