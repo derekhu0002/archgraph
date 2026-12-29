@@ -240,6 +240,39 @@
     return [start, ...bends, end];
   }
 
+  // Prefer the existing orthogonal runs. When a dock turns a corner, join
+  // short outward leads instead, so the line cannot cut through its terminal.
+  function adjustDocks(a, b, obstacles, ends, original, delta) {
+    const [s, t] = ends;
+    const axis = (r, p) => Math.min(Math.abs(p.x - r.x), Math.abs(p.x - r.x - r.width)) < .001 ? 'x' : 'y';
+    const first = axis(a, s), last = axis(b, t);
+    const lead = (r, p, dir) => ({ ...p, [dir]: p[dir] + (p[dir] < center(r)[dir] ? -12 : 12) });
+    const from = lead(a, s, first), to = lead(b, t, last);
+    const blocks = obstacles.filter(r => !inside(s, r) && !inside(t, r));
+    const valid = path => path.every((p,i) => {
+      if (!i) return true;
+      const q = path[i-1];
+      return aligned(p,q) && !crosses(p,q,a) && !crosses(p,q,b) && !blocks.some(r => crosses(p,q,r));
+    });
+    const pins = original.slice(1,-1).map(p => ({ x: Math.round(p.x + delta.x), y: Math.round(p.y + delta.y) }));
+    if (pins.length) {
+      const start = first === 'x' ? 'y' : 'x', end = last === 'x' ? 'y' : 'x';
+      pins[0][start] = s[start];
+      pins.at(-1)[end] = t[end];
+      const path = [s, ...pins, t];
+      if ((pins[0][first]-s[first])*(from[first]-s[first]) > 0 &&
+          (pins.at(-1)[last]-t[last])*(to[last]-t[last]) > 0 && valid(path)) return compact(path);
+    }
+    if (aligned(s,t) && valid([s,t])) return [];
+    const middle = first === last ? Math.round((from[first] + to[first]) / 2) : null;
+    const joins = middle === null ? [elbow(from,to,first === 'y')] :
+      [{ ...from, [first]: middle }, { ...to, [last]: middle }];
+    const path = [s, from, ...joins, to, t];
+    if (valid(path)) return compact(path);
+    const bends = detour(from, to, a, b, [...blocks, a, b]);
+    return compact([s, from, ...(bends || joins), to, t]);
+  }
+
   function withDocks(geometry, a, b, path) {
     const s = center(a), t = center(b);
     const tokens = { SX: path[0].x - s.x, SY: s.y - path[0].y, EX: path.at(-1).x - t.x, EY: t.y - path.at(-1).y };
@@ -392,7 +425,7 @@
     });
   }
 
-  const api = { routes, insertBend, docked, withDocks, manualBends, batchRoute };
+  const api = { routes, insertBend, docked, withDocks, manualBends, batchRoute, adjustDocks };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else globalThis.ModelerRoutes = api;
 })();

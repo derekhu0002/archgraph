@@ -987,7 +987,7 @@ test('AT-modeler-t4-06：共享 Notes 跟随选择，编辑已有属性并保留
   }
 });
 
-async function connectorScenario(t, run, targetY = 340) {
+async function connectorScenario(t, run, targetY = 340, type = 'Association') {
   const probe = probeBrowser();
   if (!probe.ok) return t.skip(probe.reason);
   const { dir, file, service, base } = await startFixture('modeler-connector-');
@@ -1009,7 +1009,7 @@ async function connectorScenario(t, run, targetY = 340) {
       { type: 'addDiagram', packageGuid, diagram: { ea_guid: diagramGuid, name: 'Routing' } },
       node('Source', sourceGuid, 60, 100), node('Target', targetGuid, 500, targetY),
       { type: 'addRelationship', diagramGuid, relationship: { ea_guid: relationshipGuid,
-        name: 'uses', type: 'Association', sourceGuid, targetGuid } },
+        name: 'uses', type, sourceGuid, targetGuid } },
     ] } });
     assert.equal(response.status(), 200, await response.text());
     await page.goto(base);
@@ -1541,3 +1541,48 @@ test('AT-modeler-t4-12: snap a Custom elbow in both axes, release it and undo', 
     await save(() => drag(displaced, -15, 0, aligned));
     await aligned();
   }));
+
+test('AT-modeler-t4-13: select and drag the stroke and both terminals across connector styles', t =>
+  connectorScenario(t, async ({ page, style, point, center, drag, save, selectLine, attached, route, shape, sourceGuid, targetGuid }) => {
+    // GIVEN a writable link, clear selection and select on the canvas after each style change.
+    await selectLine();
+    const handles = page.locator('.connector-endpoint:visible');
+    for (const mode of ['direct','auto','orthogonal-square','orthogonal-rounded','tree-horizontal',
+      'tree-vertical','lateral-horizontal','lateral-vertical','bezier','custom']) {
+      if (await style.inputValue() !== mode) await save(() => style.selectOption(mode));
+      await page.mouse.click(...await center(shape(sourceGuid)));
+      assert.equal(await handles.count(), 0);
+      assert.equal(await selectLine(), mode);
+      assert.equal(await handles.count(), 2, mode);
+      // WHEN pulling either terminal THEN keep the opposite end and style.
+      for (const r of [0,1]) {
+        const b = await center(handles.nth(r));
+        const fixed = await point(1-r);
+        const rect = await shape(r ? targetGuid : sourceGuid).boundingBox();
+        const dx = rect.x + rect.width/2 - b[0], dy = rect.y + rect.height/2 - b[1];
+        const delta = Math.abs(dx)/rect.width > Math.abs(dy)/rect.height
+          ? [0, dy < 0 ? -12 : 12] : [dx < 0 ? -12 : 12, 0];
+        await save(() => drag(b, ...delta, () => attached(mode + ' live')))
+          .catch(err => { throw new Error(mode + ' terminal ' + r + ': ' + err.message); });
+        const p = await point(1-r);
+        assert.ok(Math.hypot(p[0]-fixed[0],p[1]-fixed[1]) < 3, mode + ' opposite dock');
+        await attached(mode);
+        assert.equal(await style.inputValue(), mode);
+      }
+      // THEN a stroke drag is persistent and undoable as a single edit.
+      const before = route();
+      const grip = await point(.32);
+      await save(() => drag(grip, 13, 14, () => attached(mode + ' stroke')));
+      assert.notDeepEqual(route(), before, mode);
+      await page.click('#btn-undo');
+      await page.waitForSelector('#btn-redo:enabled');
+      assert.deepEqual(route(), before);
+      if (mode === 'auto') {
+        await page.reload();
+        await waitLoaded(page);
+        assert.equal(await selectLine(), mode);
+        assert.equal(await handles.count(), 2);
+        await attached('Auto reopened');
+      }
+    }
+  }, 340, 'Flow'));

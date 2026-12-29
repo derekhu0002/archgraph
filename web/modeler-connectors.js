@@ -159,7 +159,12 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
   // align. Moving a terminal or editing a bend falls back to live routing.
   function savedRoute(link, a, b) {
     const [start, end] = savedDocks(link, a, b);
-    const path = [start, ...controls(link), end];
+    const pins = controls(link);
+    // Auto paths in QEA include both terminal coordinates. Discard a stale
+    // stored route after moving a box and let the normal router take over.
+    if (modeOf(link) === 'auto' && (!pins.length || pins[0].x !== start.x || pins[0].y !== start.y ||
+        pins.at(-1).x !== end.x || pins.at(-1).y !== end.y)) return null;
+    const path = [start, ...(modeOf(link) === 'auto' ? pins.slice(1, -1) : pins), end];
     const outward = (r, p, q) => {
       const x = Math.round(r.x), y = Math.round(r.y);
       const right = Math.round(r.x + r.width), bottom = Math.round(r.y + r.height);
@@ -182,7 +187,15 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
     const rect = node => ({ ...toModel(view, node), width: node.width / view.scale, height: node.height / view.scale });
     const a = rect(source), b = rect(target);
     const active = slide?.link === link ? slide : null;
-    if (manualDocks(mode) && (active?.delta || hasDocks(link))) {
+    const obstacles = [];
+    if (mode === 'auto') {
+      for (const placed of state.currentDiagram.geometry.elements) {
+        const cell = view.graph.getDataModel().getCell(vertexCellId(placed.ea_guid));
+        const node = cell && view.getState(cell);
+        if (node && node !== source && node !== target && node.width) obstacles.push(rect(node));
+      }
+    }
+    if (active?.delta || mode === 'bezier' || (manualDocks(mode) && hasDocks(link))) {
       const docks = active?.delta ? active.docks : savedDocks(link, a, b);
       const ends = [a, b].map((box, index) => {
         const original = docks[index];
@@ -194,7 +207,7 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
         const point = { x: original.x + active.delta.x, y: original.y + active.delta.y };
         return onBorder(box, point, active.end == null ? original : point);
       });
-      if (active?.delta && state.snapToGrid) {
+      if (active?.delta && manualDocks(mode) && state.snapToGrid) {
         const bends = mode === 'custom' ? controls(link) : [];
         // Only mutate the preview. A single-end edit leaves every bend fixed.
         if (active.end !== 1) snapAxes(ends[0], [bends[0] || ends[1]], view.scale, a);
@@ -210,26 +223,30 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
       if (active?.delta) active.geometry = window.ModelerRoutes.withDocks(link.geometry, a, b, ends);
       if (ends[0]) result[0] = toView(view, ends[0]);
       if (ends[1]) edge.setAbsoluteTerminalPoint(toView(view, ends[1]), false);
-      if (mode === 'custom') {
-        for (const p of window.ModelerRoutes.routes(a, b, [], mode, controls(link))) result.push(toView(view, p));
+      if (mode === 'custom' || mode === 'bezier') {
+        const pins = window.ModelerRoutes.routes(a, b, [], 'custom', controls(link));
+        if (mode === 'bezier' && !pins.length) {
+          const delta = active?.end == null && active?.delta ? active.delta : { x: 0, y: 0 };
+          pins.push({ x: (a.x + b.x) / 2 + (a.width + b.width) / 4 + (b.y - a.y) / 5 + delta.x,
+            y: (a.y + b.y) / 2 + (a.height + b.height) / 4 - (b.x - a.x) / 5 + delta.y });
+          if (active?.delta) active.points = pins;
+        }
+        for (const p of pins) result.push(toView(view, p));
+      } else if (mode !== 'direct') {
+        const delta = active.end == null ? active.delta : { x: 0, y: 0 };
+        const bends = window.ModelerRoutes.adjustDocks(a, b, obstacles, ends, active.path, delta);
+        active.points = mode === 'auto' ? [ends[0], ...bends, ends[1]] : bends;
+        for (const p of bends) result.push(toView(view, p));
       }
       return;
     }
-    if ((mode === 'orthogonal-square' || mode === 'orthogonal-rounded') && hasDocks(link)) {
+    if (!manualDocks(mode) && drag?.link !== link && hasDocks(link)) {
       const saved = savedRoute(link, a, b);
       if (saved) {
         result[0] = toView(view, saved[0]);
         edge.setAbsoluteTerminalPoint(toView(view, saved.at(-1)), false);
         for (const point of saved.slice(1, -1)) result.push(toView(view, point));
         return;
-      }
-    }
-    const obstacles = [];
-    if (mode === 'auto') {
-      for (const placed of state.currentDiagram.geometry.elements) {
-        const cell = view.graph.getDataModel().getCell(vertexCellId(placed.ea_guid));
-        const node = cell && view.getState(cell);
-        if (node && node !== source && node !== target && node.width) obstacles.push(rect(node));
       }
     }
     const offset = lineOffset(link, a, b);
@@ -243,12 +260,7 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
       for (const point of path.slice(1, -1)) result.push(toView(view, point));
       return;
     }
-    let points;
-    if (mode === 'bezier') {
-      points = controls(link).filter(p => !contains(a, p) && !contains(b, p));
-      if (!points.length) points = [{ x: (a.x + b.x) / 2 + (a.width + b.width) / 4 + (b.y - a.y) / 5,
-        y: (a.y + b.y) / 2 + (a.height + b.height) / 4 - (b.x - a.x) / 5 }];
-    } else points = window.ModelerRoutes.routes(a, b, obstacles, mode, editableBends(mode) ? controls(link) : []);
+    const points = window.ModelerRoutes.routes(a, b, obstacles, mode, editableBends(mode) ? controls(link) : []);
     for (const p of points) result.push(toView(view, p));
   }
 
@@ -299,7 +311,8 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
             label.dataset.modelerKind = 'relationship';
             label.dataset.connectorLabel = link.ea_guid;
           }
-          node.style.cursor = writable(link) && manualDocks(modeOf(link)) ? 'move' : 'pointer';
+          if (path.getAttribute('visibility') === 'hidden') path.setAttribute('stroke-width', '14');
+          node.style.cursor = writable(link) ? 'move' : 'pointer';
         }
       }
       return result;
@@ -340,7 +353,7 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
     if (!writable(link)) return;
     const edge = edgeState(link);
     if (!edge) return;
-    if (manualDocks(modeOf(link)) && edge.visibleSourceState !== edge.visibleTargetState) {
+    if (edge.visibleSourceState !== edge.visibleTargetState) {
       [edge.absolutePoints[0], edge.absolutePoints.at(-1)].forEach((pt, index) => {
         if (!pt) return;
         const handle = document.createElement('button');
@@ -476,7 +489,7 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
       : modeOf(link) === 'direct' ? '拖动线身整体平移，拖动端点沿元素边界调整。'
       : editableBends(modeOf(link))
       ? 'Ctrl + 单击线条添加拐点，拖动调整，再按 Ctrl 单击移除。'
-      : 'Ctrl+Shift+A 自动　C 自定义　D 直连';
+      : '拖动线身移动连线，拖动圆形端点调整附着位置。';
   }
 
   function startSlide(link, event, end = null) {
@@ -485,8 +498,9 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
     const docks = [edge.absolutePoints[0], edge.absolutePoints.at(-1)];
     if (!docks.every(Boolean)) return;
     slide = { link, end, start: graphPoint(event), pointerId: event.pointerId,
+      path: edge.absolutePoints.filter(Boolean).map(p => toModel(edge.view, p)),
       docks: docks.map(p => toModel(edge.view, p)),
-      bends: modeOf(link) === 'custom' && end == null ? controls(link) : null };
+      bends: ['custom', 'bezier'].includes(modeOf(link)) && end == null ? controls(link) : null };
     // Capture on the stable canvas so the overlay can be redrawn during drag.
     canvas.setPointerCapture(event.pointerId);
   }
@@ -502,7 +516,6 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
     }
     const mutation = { type: 'setRelationshipGeometry', diagramGuid: diagramLocator(state.currentDiagram),
       guid: link.ea_guid, geometry };
-    if (modeOf(link) === 'auto') mutation.mode = link.mode;
     if (points) mutation.points = points.map(p => ({ x: Math.round(p.x), y: -Math.round(p.y) }));
     runCommand({ label: end == null ? '调整连线位置' : '调整连线端点', viewport: viewport(),
       inverse: [snapshot(link)], forward: [mutation] });
@@ -537,7 +550,7 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
       if ((event.ctrlKey || event.shiftKey) && writable(link)) {
         if (editableBends(modeOf(link))) addBend(link, graphPoint(event));
         else toast('切换到自定义线型后可添加拐点 (Ctrl+Shift+C)', 'info');
-      } else if (writable(link) && (manualDocks(modeOf(link)) || modeOf(link) === 'auto')) {
+      } else if (writable(link)) {
         startSlide(link, event);
       }
     }, true);
