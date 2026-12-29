@@ -255,7 +255,144 @@
     return points.length >= 2 && border(points[0], a) && border(points.at(-1), b) ? points.slice(1, -1) : points;
   }
 
-  const api = { routes, insertBend, docked, withDocks, manualBends };
+  // Plan a diagram in model units. Each accepted stroke reserves a lane for
+  // later links. Preserve input order in the result, including unroutable links.
+  function batchRoute(edges, obstacles, spacing = 12) {
+    const step = Math.max(1, Math.round(Number(spacing) || 12));
+    const used = [];
+    function penalty(p, q) {
+      let extra = 0;
+      const axis = p.x === q.x ? 'x' : 'y';
+      const along = axis === 'x' ? 'y' : 'x';
+      const lo = Math.min(p[along], q[along]), hi = Math.max(p[along], q[along]);
+      for (const lane of used) {
+        if (lane.axis === axis) {
+          const gap = Math.abs(lane.pos - p[axis]);
+          if (gap >= step) continue;
+          const overlap = Math.min(hi, lane.hi) - Math.max(lo, lane.lo);
+          if (overlap > 0) extra += (step - gap) * 60 + overlap * (gap ? 1 : 8);
+        } else if (lane.pos >= lo && lane.pos <= hi && p[axis] >= lane.lo && p[axis] <= lane.hi) {
+          extra += 32 * step;
+        }
+      }
+      return extra;
+    }
+
+    function plan({ a, b }) {
+      if (!a || !b || a === b || intersects(a, b)) return null;
+      // A shared frame encloses the route, unlike a blocker around just one terminal.
+      const contains = (frame, r) => frame.x <= r.x && frame.y <= r.y &&
+        frame.x + frame.width >= r.x + r.width && frame.y + frame.height >= r.y + r.height;
+      const frames = [], blocks = [];
+      for (const r of obstacles) {
+        if (r === a || r === b) continue;
+        if (contains(r, a) && contains(r, b)) frames.push(r);
+        else blocks.push(r);
+      }
+      const start = center(a), end = center(b);
+      const hit = new Set();
+      let best = null, cost = Infinity;
+      // Work from interior seeds, then clip the first and last legs to their
+      // respective borders. Only perpendicular approaches are admissible.
+      function clip(r, p, q) {
+        if (p.x === q.x) return { x: p.x, y: q.y > p.y ? r.y + r.height : r.y };
+        return { x: q.x > p.x ? r.x + r.width : r.x, y: p.y };
+      }
+      function offer(s, t, bends, offset) {
+        if (bends.some(p => inside(p, a) || inside(p, b) || frames.some(r => !inside(p, r)))) return;
+        const path = [s, ...bends, t];
+        path[0] = clip(a, s, path[1]);
+        path[path.length - 1] = clip(b, t, bends.at(-1) || s);
+        let score = bends.length * step * 2 + Math.abs(offset);
+        for (let i = 1; i < path.length; i++) {
+          const p = path[i - 1], q = path[i];
+          if (same(p, q) || !aligned(p, q) || crosses(p, q, a) || crosses(p, q, b)) return;
+          score += distance(p, q);
+        }
+        if (score >= cost) return;
+        let blocked = false;
+        for (const r of blocks) {
+          for (let i = 1; i < path.length; i++) {
+            if (crosses(path[i - 1], path[i], r)) {
+              hit.add(r);
+              blocked = true;
+              break;
+            }
+          }
+        }
+        if (blocked) return;
+        for (let i = 1; i < path.length; i++) {
+          score += penalty(path[i - 1], path[i]);
+          if (score >= cost) return;
+        }
+        best = path;
+        cost = score;
+      }
+
+      // Aligned links, elbows and two-turn detours cover most diagrams. Try
+      // alternative ports when a previously routed edge occupies the center.
+      const seeds = [];
+      for (const offset of [0, step, -step, 2 * step, -2 * step, 3 * step, -3 * step]) {
+        const seed = (r, c) => {
+          const shift = (v, size) => Math.max(v - size / 2 + 1, Math.min(v + size / 2 - 1, Math.round(v + offset)));
+          return { x: shift(c.x, r.width), y: shift(c.y, r.height) };
+        };
+        const s = seed(a, start), t = seed(b, end);
+        seeds.push({ s, t, offset });
+        if (aligned(s, t)) offer(s, t, [], offset);
+        else {
+          offer(s, t, [elbow(s, t, false)], offset);
+          offer(s, t, [elbow(s, t, true)], offset);
+        }
+        if (best?.length === 2 && cost === distance(...best) + Math.abs(offset)) return best;
+      }
+      for (const axis of ['x', 'y']) {
+        const size = axis === 'x' ? 'width' : 'height';
+        const positions = new Set([Math.round((start[axis] + end[axis]) / 2)]);
+        for (const r of [a, b, ...hit]) {
+          for (const gap of [step, 2 * step, 3 * step]) {
+            positions.add(Math.floor(r[axis] - gap));
+            positions.add(Math.ceil(r[axis] + r[size] + gap));
+          }
+        }
+        for (const { s, t, offset } of seeds) {
+          for (const pos of positions) {
+            if (pos === s[axis] || pos === t[axis]) continue;
+            offer(s, t, [{ ...s, [axis]: pos }, { ...t, [axis]: pos }], offset);
+          }
+        }
+      }
+      // In a maze, reuse the existing A* search, adding only blockers that
+      // actually invalidate a candidate to avoid a diagram-wide Cartesian grid.
+      if (!best || cost > distance(start, end) + 10 * step) {
+        for (const gap of [step, 1, 0]) {
+          const { s, t } = seeds[0];
+          let count;
+          do {
+            count = hit.size;
+            const bends = detour(s, t, a, b, [...hit].map(r => padded(r, gap)));
+            if (!bends) break;
+            offer(s, t, bends, 0);
+          } while (hit.size > count);
+          if (best) break;
+        }
+      }
+      return best;
+    }
+
+    return edges.map(edge => {
+      const path = plan(edge);
+      if (path) for (let i = 1; i < path.length; i++) {
+        const p = path[i - 1], q = path[i];
+        const axis = p.x === q.x ? 'x' : 'y';
+        const along = axis === 'x' ? 'y' : 'x';
+        used.push({ axis, pos: p[axis], lo: Math.min(p[along], q[along]), hi: Math.max(p[along], q[along]) });
+      }
+      return path;
+    });
+  }
+
+  const api = { routes, insertBend, docked, withDocks, manualBends, batchRoute };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else globalThis.ModelerRoutes = api;
 })();

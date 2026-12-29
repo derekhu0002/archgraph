@@ -3044,6 +3044,30 @@ function runAutoLayout() {
 }
 
 function runReroute() {
+  const diagram = state.currentDiagram;
+  if (!diagram || state.busy) return feedback('请先打开图并等待加载完成', 'error');
+  const count = diagram.geometry.links.length;
+  if (!count) return feedback('当前图没有连线', 'info');
+  const dialog = el('route-dialog');
+  el('route-count').textContent = '范围：当前整张图（共 ' + count + ' 条连线），不受选区限制。';
+  el('route-cancel').onclick = () => dialog.close();
+  el('route-form').onsubmit = async event => {
+    event.preventDefault();
+    dialog.close();
+    if (diagram !== state.currentDiagram || state.busy) return feedback('图已变化，请重新执行布线', 'error');
+    try {
+      const { forward, inverse, skipped } = connectors.batchRoute(el('route-spacing').valueAsNumber);
+      if (!forward.length) return feedback('没有可重新布线的关系，原路径已保留', 'info');
+      const label = '全图自动布线 ' + forward.length + ' 条' + (skipped ? '，保留原路径 ' + skipped + ' 条' : '');
+      await runCommand({ label, forward, inverse, viewport: connectors.viewport() });
+    } catch (error) {
+      feedback('自动布线失败：' + error.message, 'error');
+    }
+  };
+  dialog.showModal();
+}
+
+function refreshAutoRoutes() {
   if (!state.currentDiagram) return feedback('请先选择一个视图', 'error');
   const locator = diagramLocator(state.currentDiagram);
   const inverse = [];
@@ -3187,7 +3211,7 @@ function openContextMenu(clientX, clientY, target) {
     addContextItem(menu, '新建关系…', 'focus-new-relationship', null);
     addContextItem(menu, '新建视图…', 'focus-new-diagram', null);
     addContextItem(menu, '自动布局与布线', 'layout', null);
-    addContextItem(menu, '重新布线', 'route', null);
+    addContextItem(menu, '全图自动布线…', 'route', null);
     addContextItem(menu, '适应画布', 'fit', null);
     addContextItem(menu, '显示/隐藏网格', 'toggle-grid', null);
     addContextItem(menu, '显示/隐藏左栏', 'toggle-left', null);
@@ -3279,6 +3303,9 @@ function handleAction(action, payload) {
       break;
     case 'auto-all':
       connectors.autoAll();
+      break;
+    case 'refresh-auto':
+      refreshAutoRoutes();
       break;
     case 'route':
       runReroute();
@@ -3776,7 +3803,7 @@ function bindEvents() {
   window.addEventListener('keydown', (event) => {
     const tag = (event.target && event.target.tagName) || '';
     const editing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag);
-    if (el('attribute-dialog').open || el('browser-dialog').open || (!relationshipMenu.hidden && event.key !== 'Escape')) return;
+    if (el('route-dialog').open || el('attribute-dialog').open || el('browser-dialog').open || (!relationshipMenu.hidden && event.key !== 'Escape')) return;
     if ((!editing || event.target.id === 'connector-style') && connectors.keydown(event)) { event.preventDefault(); return; }
     if (event.key === 'Escape') {
       if (state.dragConnect || !relationshipMenu.hidden) { event.preventDefault(); cancelConnector(); return; }

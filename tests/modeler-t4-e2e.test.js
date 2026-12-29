@@ -1339,3 +1339,71 @@ test('AT-modeler-t4-09: workspace docking and auto hide', async t => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('AT-modeler-t4-10: automatic routing keeps diagram objects fixed and is undoable', async t => {
+  const probe = probeBrowser();
+  if (!probe.ok) return t.skip(probe.reason);
+  const { dir, file, service, base } = await startFixture('modeler-global-');
+  const browser = await probe.pw.chromium.launch({ headless: true, executablePath: probe.executablePath });
+  try {
+    // GIVEN two links blocked by a third element.
+    const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+    const packageGuid = (await fetchModel(base)).packages.find(p => !p.parentGuid).ea_guid;
+    const [diagramGuid, sourceGuid, targetGuid, association, flow, other, start, end] = Array.from({ length: 8 },
+      () => '{' + require('node:crypto').randomUUID().toUpperCase() + '}');
+    const node = (name, guid, y, x = 120) => ({ type: 'addElement', packageGuid, diagramGuid,
+      element: { ea_guid: guid, name, type: 'Application Component' },
+      geometry: { left: x, top: -y, right: x + 180, bottom: -y - 90 } });
+    const edge = (type, guid, from = sourceGuid, to = targetGuid) => ({ type: 'addRelationship', diagramGuid, mode: 1,
+      relationship: { ea_guid: guid, name: type, type, sourceGuid: from, targetGuid: to } });
+    const response = await page.request.post(base + '/api/modeler/mutations', { data: { mutations: [
+      { type: 'addDiagram', packageGuid, diagram: { ea_guid: diagramGuid, name: 'Parallel' } },
+      node('Block', '{320DE858-3316-47EC-806B-3944A8D683AE}', 420), node('Source', sourceGuid, 680), node('Target', targetGuid, 200),
+      node('Other A', start, 680, 530), node('Other B', end, 200, 530),
+      edge('Association', association), edge('Flow', flow), edge('Flow', other, start, end),
+    ] } });
+    assert.equal(response.status(), 200, await response.text());
+    const stored = () => queryDb(file, db => db.prepare(
+      'SELECT c.ea_guid, c.Start_Object_ID,c.End_Object_ID,l.Style,l.Geometry,l.Path FROM t_connector c '
+      + 'JOIN t_diagramlinks l ON l.ConnectorID=c.Connector_ID ORDER BY c.Connector_ID').all());
+    const initial = stored();
+    const objects = () => queryDb(file, db => db.prepare('SELECT * FROM t_diagramobjects ORDER BY Object_ID').all());
+    const positions = objects();
+    await page.goto(base);
+    await waitLoaded(page);
+    page.setDefaultTimeout(6000);
+    // WHEN just one unrelated line is selected, cancel then apply the diagram-wide command
+    const point = await page.locator('[data-connector-guid="' + other + '"]').evaluate(path => {
+      const p = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
+      return [p.x, p.y];
+    });
+    await page.mouse.click(...point);
+    await page.click('#btn-route');
+    await page.click('#route-cancel');
+    assert.deepEqual(stored(), initial);
+    await page.click('#btn-route');
+    await page.fill('#route-spacing', '16');
+    await page.click('#route-apply');
+    await page.waitForSelector('#btn-undo:enabled');
+    // THEN all three routes are persisted without changing element positions
+    const after = stored();
+    assert.equal(after.length, 3);
+    assert.ok(after.every((row, i) => row.Style !== initial[i].Style));
+    assert.ok(after.slice(0, 2).every(row => row.Path && row.Path.length > 5));
+    assert.notEqual(after[0].Path, after[1].Path);
+    assert.deepEqual(objects(), positions);
+    await page.click('#btn-undo');
+    await page.waitForSelector('#btn-redo:enabled');
+    assert.deepEqual(stored(), initial);
+    await page.click('#btn-redo');
+    await page.waitForSelector('#btn-undo:enabled');
+    await page.reload();
+    await waitLoaded(page);
+    assert.deepEqual(stored(), after);
+    assert.deepEqual(objects(), positions);
+  } finally {
+    await browser.close();
+    await service.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

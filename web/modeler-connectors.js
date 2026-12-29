@@ -105,6 +105,29 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
     return legacy.get(link) || (link.points || []).map(p => ({ x: p.x, y: -p.y }));
   }
 
+  // Restore an orthogonal EA route only while its saved docks and bends still
+  // align. Moving a terminal or editing a bend falls back to live routing.
+  function savedRoute(link, a, b) {
+    const tokens = Object.fromEntries((link.geometry || '').split(';').map(t => t.split('=')));
+    // withDocks rounds X relative to the center and stores Y inverted.
+    // Odd-sized boxes therefore need opposite rounding on the two axes.
+    const dock = (r, key) => ({
+      x: Math.round(r.x) + Math.floor(Math.round(r.width) / 2) + Number(tokens[key + 'X']),
+      y: Math.round(r.y) + Math.ceil(Math.round(r.height) / 2) - Number(tokens[key + 'Y']),
+    });
+    const path = [dock(a, 'S'), ...controls(link), dock(b, 'E')];
+    const outward = (r, p, q) => {
+      const x = Math.round(r.x), y = Math.round(r.y);
+      const right = Math.round(r.x + r.width), bottom = Math.round(r.y + r.height);
+      return (p.y >= y && p.y <= bottom && p.y === q.y &&
+          ((p.x === x && q.x < x) || (p.x === right && q.x > right))) ||
+        (p.x >= x && p.x <= right && p.x === q.x &&
+          ((p.y === y && q.y < y) || (p.y === bottom && q.y > bottom)));
+    };
+    if (!outward(a, path[0], path[1]) || !outward(b, path.at(-1), path.at(-2))) return null;
+    return path.every((p, i) => !i || p.x === path[i - 1].x || p.y === path[i - 1].y) ? path : null;
+  }
+
   // Compute docks on live bounds for sliding styles. For editable bends MaxGraph
   // computes both perimeter intersections after this callback, also during preview.
   function route(edge, source, target, hints, result) {
@@ -114,6 +137,15 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
     const mode = modeOf(link);
     const rect = node => ({ ...toModel(view, node), width: node.width / view.scale, height: node.height / view.scale });
     const a = rect(source), b = rect(target);
+    if ((mode === 'orthogonal-square' || mode === 'orthogonal-rounded') && hasDocks(link)) {
+      const saved = savedRoute(link, a, b);
+      if (saved) {
+        result[0] = toView(view, saved[0]);
+        edge.setAbsoluteTerminalPoint(toView(view, saved.at(-1)), false);
+        for (const point of saved.slice(1, -1)) result.push(toView(view, point));
+        return;
+      }
+    }
     const obstacles = [];
     if (mode === 'auto') {
       for (const placed of state.currentDiagram.geometry.elements) {
@@ -406,6 +438,44 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
       guid: link.ea_guid, points: legacy.get(link).map(p => ({ x: p.x, y: -p.y })) };
   }
 
+  function batchRoute(spacing) {
+    const plan = { forward: [], inverse: [], skipped: 0 };
+    const diagram = state.currentDiagram;
+    if (!diagram || state.busy) return plan;
+    const boxes = new Map();
+    for (const [guid, r] of state.diagramRects) {
+      boxes.set(guid, { x: r.left, y: -r.top, width: Math.max(20, r.right - r.left),
+        height: Math.max(20, r.top - r.bottom) });
+    }
+    const edges = [];
+    for (const link of diagram.geometry.links) {
+      const rel = findRelationship(link.ea_guid);
+      const from = rel?.source_id || rel?.source?.ea_guid;
+      const to = rel?.target_id || rel?.target?.ea_guid;
+      const a = boxes.get(from), b = boxes.get(to);
+      if (!a || !b || a === b || link.hidden || !writable(link)) {
+        plan.skipped++;
+        continue;
+      }
+      edges.push({ a, b, link });
+    }
+    if (!edges.length) return plan;
+    const paths = window.ModelerRoutes.batchRoute(edges, [...boxes.values()], spacing);
+    edges.forEach(({ a, b, link }, i) => {
+      const path = paths[i];
+      if (!path || path.length < 2) {
+        plan.skipped++;
+        return;
+      }
+      plan.inverse.push(snapshot(link));
+      plan.forward.push({ type: 'setRelationshipGeometry', diagramGuid: diagramLocator(diagram),
+        guid: link.ea_guid, mode: 3, tree: 'OS',
+        geometry: window.ModelerRoutes.withDocks(link.geometry, a, b, path),
+        points: path.slice(1, -1).map(p => ({ x: Math.round(p.x), y: -Math.round(p.y) })) });
+    });
+    return plan;
+  }
+
   function autoAll() {
     if (!state.currentDiagram || state.busy) return;
     const changed = state.currentDiagram.geometry.links.filter(link => writable(link) && modeOf(link) !== 'auto');
@@ -416,5 +486,5 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
       forward: changed.map(link => ({ type: 'setRelationshipGeometry', diagramGuid, guid: link.ea_guid, mode: 2 })) });
   }
 
-  return { install, bind, context, inspect, keydown, displayHandles, viewport, snapshot, modeOf, legacyMove, autoAll };
+  return { install, bind, context, inspect, keydown, displayHandles, viewport, snapshot, modeOf, legacyMove, autoAll, batchRoute };
 }

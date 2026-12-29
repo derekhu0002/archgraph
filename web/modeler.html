@@ -312,6 +312,15 @@
     #browser-dialog button { min-width:75px; }
     #browser-error { color:#a33; }
     #relationship-menu button.preferred { background:#d9ebfa; font-weight:600; }
+    #route-dialog { width:min(396px,95vw); color:#222; background:#f1f1f1; border:1px solid #7992aa; padding:0 14px 14px; box-shadow:0 8px 24px #0003; }
+    #route-dialog::backdrop { background:#2342; }
+    #route-dialog h2 { margin:0 -14px 12px; padding:7px 10px; background:#577ea5; color:white; }
+    #route-dialog label { display:flex; align-items:center; gap:8px; color:#222; }
+    #route-spacing { width:80px; }
+    #route-dialog p { line-height:1.6; }
+    #route-dialog .row { justify-content:flex-end; margin-top:14px; }
+    #route-dialog button { min-width:80px; }
+    #route-apply { border:1px solid #3275bd; background:#e3effc; }
     #attribute-dialog { width:min(570px,95vw); max-height:94vh; color:#222; background:#f1f1f1; border:1px solid #7992aa; padding:0 12px 12px; box-shadow:0 8px 24px #0003; }
     #attribute-dialog::backdrop { background:#2342; }
     #attribute-dialog h2 { margin:0 -12px 9px; padding:7px 10px; background:#577ea5; color:white; font-size:13px; }
@@ -444,7 +453,8 @@
           <li><button type="button" role="menuitem" data-action="toggle-snap">对齐吸附</button></li>
           <li><button type="button" role="menuitem" data-action="toggle-guides">对齐辅助线</button></li>
           <li><button type="button" role="menuitem" data-action="layout" title="自动布局与布线">自动布局</button></li>
-          <li><button type="button" role="menuitem" data-action="route" title="仅更新自动路由">重新布线</button></li>
+          <li><button type="button" role="menuitem" data-action="route">全图自动布线…</button></li>
+          <li><button type="button" role="menuitem" data-action="refresh-auto" title="仅更新自动路由">刷新自动路由</button></li>
           <li><button type="button" role="menuitem" data-action="auto-all">全图切换为自动路由…</button></li>
           <li><button type="button" role="menuitem" data-action="toggle-left">显示/隐藏左栏</button></li>
           <li><button type="button" role="menuitem" data-action="toggle-right">显示/隐藏右栏</button></li>
@@ -506,7 +516,7 @@
       <option value="grid">网格布局 (grid)</option>
     </select>
     <button id="btn-layout" title="自动布局与布线">自动布局</button>
-    <button id="btn-route" title="重新布线">布线</button>
+    <button id="btn-route" title="全图自动布线，不移动元素">自动布线…</button>
     <button id="btn-connect-mode" title="开启后从一个元素拖拽到另一个元素创建关系">拖拽连线</button>
     <label class="inline">连线类型 <select id="connect-type"></select></label>
     <span class="sep"></span>
@@ -698,6 +708,15 @@
 
   <div id="toast-container" aria-live="polite"></div>
 
+  <dialog id="route-dialog" aria-labelledby="route-title">
+    <form id="route-form">
+      <h2 id="route-title">全图自动布线 · Auto Route</h2>
+      <p id="route-count"></p>
+      <label>网格间距 (px) <input id="route-spacing" type="number" min="4" max="48" value="12" required> 4 – 48</label>
+      <p>保持元素位置，沿水平和垂直方向绕开元素，尽量减少交叉和重叠。将替换原有路径和手动拐点，可一次撤销。</p>
+      <div class="row"><button id="route-apply" type="submit">应用</button><button id="route-cancel" type="button">取消</button></div>
+    </form>
+  </dialog>
   <dialog id="attribute-dialog" aria-labelledby="attribute-title">
     <form id="attribute-form" novalidate>
       <h2 id="attribute-title">属性 · Attributes</h2>
