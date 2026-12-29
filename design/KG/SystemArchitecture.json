@@ -16921,6 +16921,11 @@
           "name": "commit",
           "value": "de91fa6",
           "description": "scripts/modeler-qea.js; scripts/modeler-service.js; web/modeler.html; web/modeler.js; tests/modeler-t2-api.test.js; tests/modeler-t2-e2e.test.js; tests/acceptance-guardian.test.js"
+        },
+        {
+          "name": "commit",
+          "value": "655f9f5",
+          "description": "web/modeler.html, web/modeler.js, tests/modeler-t4-e2e.test.js, tests/acceptance-guardian.test.js — Toolbox 侧栏、搜索、拖放创建与撤销重做，空图 100% 起步。"
         }
       ]
     },
@@ -16978,6 +16983,13 @@
           "Input": "tests/modeler-t4-e2e.test.js",
           "acceptanceCriteria": "tests/modeler-t4-e2e.test.js",
           "description": "GIVEN 窄屏视口；WHEN 打开 modeler 并通过折叠/展开左右面板创建视图与元素；THEN 三栏以抽屉方式可用、画布保持主要操作区域且无控制台错误。"
+        },
+        {
+          "name": "AT-modeler-t4-03",
+          "type": "Acceptance Test",
+          "Input": "tests/modeler-t4-e2e.test.js",
+          "acceptanceCriteria": "tests/modeler-t4-e2e.test.js",
+          "description": "GIVEN 临时 .qea 可写图及缩放画布 WHEN 打开工具箱搜索中文类型并拖放 THEN 元素按落点持久化、保持缩放、可撤销重做及刷新。"
         }
       ],
       "attributes": [
@@ -16990,6 +17002,11 @@
           "name": "commit",
           "value": "625121c",
           "description": "web/modeler.html, web/modeler.js, tests/modeler-t4-e2e.test.js — EA 浅色工作区、图页签、图属性/注释、点阵、75% 大图起始缩放、Pan & Zoom 缩略图。"
+        },
+        {
+          "name": "commit",
+          "value": "655f9f5",
+          "description": "web/modeler.html, web/modeler.js, tests/modeler-t4-e2e.test.js, tests/acceptance-guardian.test.js — Toolbox 侧栏、搜索、拖放创建与撤销重做，空图 100% 起步。"
         }
       ]
     },
@@ -16997,7 +17014,7 @@
       "id": "overseer-arg62-modeler-t4-001",
       "type": "Business Object",
       "name": "任务总结：自研建模工具 T4 EA 一致操作界面体验（ARG-62）",
-      "description": "任务总结（2026-12-29 · ARG-62 · 项目经理·archgraph）。\n\n【结果与证据】\n1) EA 风格外壳：web/modeler.html 重构为 topbar 菜单栏（文件/编辑/视图/创建/帮助）+ 工具栏 + 三栏工作区（左模型浏览器/画布/右属性与创建面板）+ 底部状态栏（保存状态、.qea 路径、schema、draft、选中对象、缩放、模式、快捷键提示）；左/右栏可折叠、可拖动 splitter 调整宽度并持久化，窄屏（<=900px）抽屉式折叠可用。\n2) 画布交互（web/modeler.js）：缩放/100%/适应画布；空白画布左键平移（修复 MaxGraph PanningHandler 需 getPlugin 获取）；网格显示、20px 吸附（拖动落盘前按 20px 取整）、对齐辅助线（SelectionHandler.guidesEnabled）；Shift+拖拽框选多选与状态栏计数；节点拖动落盘 EA 几何；连线模式虚线 overlay + 起点高亮 + 目标框提示；画布↔模型树↔属性面板↔成员列表选中联动与高亮；右键上下文菜单（节点/树/空白画布）。\n3) 菜单/工具栏/快捷键：新建元素/关系/视图、撤销/重做/删除、自动布局与布线、重新布线、导出模型 JSON、网格/吸附/辅助线/面板/缩放；Ctrl+Z、Ctrl+Y、Ctrl+Shift+Z、Delete/Backspace、Esc、Ctrl+F、F、?；快捷键说明与关于对话框。\n4) 搜索与导航：按名称搜索元素/关系/视图并定位画布与属性；视图快速切换下拉；最近打开视图持久化；当前 .qea 绝对路径提示（顶部菜单与状态栏）。\n5) 保存与反馈：已保存/未保存修改/保存中/保存失败状态；成功/错误 toast 与 #feedback 双通道；加载遮罩；属性/视图校验错误 aria-invalid + 聚焦字段 + 展开对应面板。\n6) 测试：新增 tests/modeler-t4-e2e.test.js（Playwright 2 测：主流程/外壳/菜单/面板/缩放平移网格吸附框选拖动连线反馈/选中联动/上下文菜单/快捷键撤销重做/搜索导航/保存字段校验/刷新持久化/无控制台错误；窄屏抽屉创建视图元素）；acceptance-guardian 登记。\n7) 验证：modeler 相关 30 测全过（含 T2/T3/T4/guardian）；全量 npm test 992 tests / 992 pass / 0 fail / 0 skip（duration ~333s）；validateSystemArchitecture passed。\n8) commit：e8fd062（feat modeler T4 UI），aa4310a（图谱登记 WP modeler-t4-001 + AT-modeler-t4-01..02）。\n\n【关键决策】\n- 保持零构建：全部为 web/modeler.html 内联 CSS + web/modeler.js 原生 ES module，随 npm 包 web 目录分发，不引入构建链/第三方前端依赖。\n- MaxGraph 插件通过 graph.getPlugin('PanningHandler'/'SelectionHandler') 配置，不再依赖未暴露的 graph.panningHandler，保证左键平移与对齐辅助线真实生效。\n- 保留 T2/T3 全部既有 DOM id 与反馈文本，新增能力以附加控件/菜单/状态栏实现，避免破坏既有 AT。\n- 几何吸附只调整 left/top（保持宽高），落盘前修正 cell geometry，保持 EA 坐标 left<right/top>bottom。\n\n【踩坑与修复】\n- 症状：左键拖空白画布不平移。原因：MaxGraph graph.panningHandler 未暴露，useLeftButtonForPanning 赋值落空。修复：getPanningHandler() 优先 graph.getPlugin('PanningHandler')，renderCanvas/toggleConnectMode 均走该入口。\n- 症状：折叠左/右栏后画布不扩展（grid 自动放置错位）。原因：display:none 的 grid item 退出自动放置，其余列整体前移。修复：为 #left/#split-left/#canvas-wrap/#split-right/#right 显式 grid-column，窄屏 canvas grid-column:1。\n- 症状：右键画布节点命中空白菜单而非对象菜单。原因：MaxGraph SVG 事件 target 可能不是带 data-modeler-guid 的节点层。修复：closest 未命中时回退 vertexGuidAtPoint(clientX,clientY) 命中元素。\n- 症状：首次全量 npm test 出现 architecture-view-context 1 失败。原因：并发其它任务正在修改 ea-qea-sync 坐标断言（中间态）。修复/验证：未触碰他人文件，重跑 architecture-view-context 2/2 通过，最终全量 npm test 992/992 通过；仅提交本任务 4 个文件。\n- 症状：T4 任务总结写 overseer-ltm-001 被 30 成员上限拒绝。原因：core LTM 已达 30。修复：写入已有主题子视图 overseer-modeler-001。\n\n【本次 T2 目标】overseer-modeler-001 下元素 overseer-arg62-modeler-t4-001\n2026-12-29 EA 实机对照优化（T2 overseer-arg62-modeler-t4-001） 625121c web/modeler.html、web/modeler.js、tests/modeler-t4-e2e.test.js、tests/modeler-cli-package.test.js。以同图 1088 宽实测，深色全图 20% 改为浅色点阵 75% 起步，保留适应画布；紧凑停靠栏和可点击缩略图仅变更前端，不改 QEA 后端与模型。Windows npm.cmd 直接 spawnSync 报 EINVAL，改由 cmd.exe 运行固定打包参数。npm test 991/991，最终 Modeler 26/26，Docker 10/10。尚未覆盖 EA 全部功能区与图元。\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-arg62-modeler-t4-001",
+      "description": "任务总结（2026-12-29 · ARG-62 · 项目经理·archgraph）。\n\n【结果与证据】\n1) EA 风格外壳：web/modeler.html 重构为 topbar 菜单栏（文件/编辑/视图/创建/帮助）+ 工具栏 + 三栏工作区（左模型浏览器/画布/右属性与创建面板）+ 底部状态栏（保存状态、.qea 路径、schema、draft、选中对象、缩放、模式、快捷键提示）；左/右栏可折叠、可拖动 splitter 调整宽度并持久化，窄屏（<=900px）抽屉式折叠可用。\n2) 画布交互（web/modeler.js）：缩放/100%/适应画布；空白画布左键平移（修复 MaxGraph PanningHandler 需 getPlugin 获取）；网格显示、20px 吸附（拖动落盘前按 20px 取整）、对齐辅助线（SelectionHandler.guidesEnabled）；Shift+拖拽框选多选与状态栏计数；节点拖动落盘 EA 几何；连线模式虚线 overlay + 起点高亮 + 目标框提示；画布↔模型树↔属性面板↔成员列表选中联动与高亮；右键上下文菜单（节点/树/空白画布）。\n3) 菜单/工具栏/快捷键：新建元素/关系/视图、撤销/重做/删除、自动布局与布线、重新布线、导出模型 JSON、网格/吸附/辅助线/面板/缩放；Ctrl+Z、Ctrl+Y、Ctrl+Shift+Z、Delete/Backspace、Esc、Ctrl+F、F、?；快捷键说明与关于对话框。\n4) 搜索与导航：按名称搜索元素/关系/视图并定位画布与属性；视图快速切换下拉；最近打开视图持久化；当前 .qea 绝对路径提示（顶部菜单与状态栏）。\n5) 保存与反馈：已保存/未保存修改/保存中/保存失败状态；成功/错误 toast 与 #feedback 双通道；加载遮罩；属性/视图校验错误 aria-invalid + 聚焦字段 + 展开对应面板。\n6) 测试：新增 tests/modeler-t4-e2e.test.js（Playwright 2 测：主流程/外壳/菜单/面板/缩放平移网格吸附框选拖动连线反馈/选中联动/上下文菜单/快捷键撤销重做/搜索导航/保存字段校验/刷新持久化/无控制台错误；窄屏抽屉创建视图元素）；acceptance-guardian 登记。\n7) 验证：modeler 相关 30 测全过（含 T2/T3/T4/guardian）；全量 npm test 992 tests / 992 pass / 0 fail / 0 skip（duration ~333s）；validateSystemArchitecture passed。\n8) commit：e8fd062（feat modeler T4 UI），aa4310a（图谱登记 WP modeler-t4-001 + AT-modeler-t4-01..02）。\n\n【关键决策】\n- 保持零构建：全部为 web/modeler.html 内联 CSS + web/modeler.js 原生 ES module，随 npm 包 web 目录分发，不引入构建链/第三方前端依赖。\n- MaxGraph 插件通过 graph.getPlugin('PanningHandler'/'SelectionHandler') 配置，不再依赖未暴露的 graph.panningHandler，保证左键平移与对齐辅助线真实生效。\n- 保留 T2/T3 全部既有 DOM id 与反馈文本，新增能力以附加控件/菜单/状态栏实现，避免破坏既有 AT。\n- 几何吸附只调整 left/top（保持宽高），落盘前修正 cell geometry，保持 EA 坐标 left<right/top>bottom。\n\n【踩坑与修复】\n- 症状：左键拖空白画布不平移。原因：MaxGraph graph.panningHandler 未暴露，useLeftButtonForPanning 赋值落空。修复：getPanningHandler() 优先 graph.getPlugin('PanningHandler')，renderCanvas/toggleConnectMode 均走该入口。\n- 症状：折叠左/右栏后画布不扩展（grid 自动放置错位）。原因：display:none 的 grid item 退出自动放置，其余列整体前移。修复：为 #left/#split-left/#canvas-wrap/#split-right/#right 显式 grid-column，窄屏 canvas grid-column:1。\n- 症状：右键画布节点命中空白菜单而非对象菜单。原因：MaxGraph SVG 事件 target 可能不是带 data-modeler-guid 的节点层。修复：closest 未命中时回退 vertexGuidAtPoint(clientX,clientY) 命中元素。\n- 症状：首次全量 npm test 出现 architecture-view-context 1 失败。原因：并发其它任务正在修改 ea-qea-sync 坐标断言（中间态）。修复/验证：未触碰他人文件，重跑 architecture-view-context 2/2 通过，最终全量 npm test 992/992 通过；仅提交本任务 4 个文件。\n- 症状：T4 任务总结写 overseer-ltm-001 被 30 成员上限拒绝。原因：core LTM 已达 30。修复：写入已有主题子视图 overseer-modeler-001。\n\n【本次 T2 目标】overseer-modeler-001 下元素 overseer-arg62-modeler-t4-001\n2026-12-29 EA 实机对照优化（T2 overseer-arg62-modeler-t4-001） 625121c web/modeler.html、web/modeler.js、tests/modeler-t4-e2e.test.js、tests/modeler-cli-package.test.js。以同图 1088 宽实测，深色全图 20% 改为浅色点阵 75% 起步，保留适应画布；紧凑停靠栏和可点击缩略图仅变更前端，不改 QEA 后端与模型。Windows npm.cmd 直接 spawnSync 报 EINVAL，改由 cmd.exe 运行固定打包参数。npm test 991/991，最终 Modeler 26/26，Docker 10/10。尚未覆盖 EA 全部功能区与图元。\n2026-12-29 EA Toolbox（T2 overseer-arg62-modeler-t4-001）655f9f5 web/modeler.html, web/modeler.js, tests/modeler-t4-e2e.test.js, tests/acceptance-guardian.test.js。对照 EA 侧栏，按工作区类型提供中英文搜索与分组，拖放复用创建命令和逆操作，避免独立写库。空图自动适配曾放大到 800%，改 100% 起步，缩放平移逆变换后吸附，保留视口。隔离测试验证类型、落点、撤销重做、刷新及自定义状态类型。并行 Docker 时 Chrome 导航 ERR_ABORTED，分开执行 npm test 992/992、Docker 10/10。\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-arg62-modeler-t4-001",
       "attributes": [
         {
           "name": "memoryTier",
