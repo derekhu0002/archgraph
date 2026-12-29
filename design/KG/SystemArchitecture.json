@@ -16872,6 +16872,43 @@
           "description": "design/KG/SystemArchitecture.json; archgraph.qea（WP modeler-t3-001 + AT 登记）"
         }
       ]
+    },
+    {
+      "id": "modeler-t2-001",
+      "type": "Work Package",
+      "name": "自研建模工具 T2：元素/关系建模与画布编辑（写回 .qea 草稿，EA 语义一致）",
+      "parent": "1249",
+      "description": "ARG-59 / ARG-22：在 T1 基础层与 T3 视图/布局层之上实现元素/关系建模与 MaxGraph 画布编辑，唯一数据源为工作区 .qea 草稿，canonical 投影只读。\n\n交付：\n1. 画布（vendored MaxGraph）：打开选中视图渲染 .qea 元素/关系与 EA 几何坐标（x 向右、y 向上、top>bottom 映射到屏幕），节点可拖动并落盘 t_diagramobjects；关系按 t_diagramlinks.Path/自动正交布线绘制。\n2. 元素建模：新建（类型来自 workspace schema bundle，不硬编码 ArchiMate）/编辑（name、type、alias、status、note、EA tagged values）/删除（级联删除草稿关系与视图成员，确认+可撤销）；非法输入给出可读提示且不修改 .qea。\n3. 关系建模：新建/编辑（name、type、description、tagged values、端点）/删除；workspace schema 端点类型矩阵校验；画布拖拽连线创建关系。\n4. 属性面板与选中联动：画布↔属性面板↔模型树选中一致；canonical 投影对象在 UI 标记只读，字段/按钮禁用，且 REST 写操作被拒绝。\n5. 草稿写回与撤销/重做：Command 栈覆盖元素/关系 CRUD、视图成员增删与几何移动，撤销/重做均以备份+跨进程锁+SQLite 事务原子写回 .qea；支持客户端显式 EA GUID 以精确还原；刷新后持久。\n6. 视图管理（保留 T3 能力）：包/视图树、新建/编辑/删除视图、成员/连线增删、自动布局与布线。\n7. 测试：tests/modeler-t2-api.test.js（数据层：显式 GUID、tagged values、端点矩阵、级联删除快照原子恢复、双 schema）、tests/modeler-t2-e2e.test.js（Playwright 真实浏览器：默认 ArchiMate 3.2 + 自定义 schema；渲染/坐标映射/拖动/属性联动/拖拽连线/非法输入/撤销重做/投影只读/视图管理），并登记 acceptance-guardian。",
+      "testcases": [
+        {
+          "name": "AT-modeler-t2-01",
+          "type": "Acceptance Test",
+          "Input": "tests/modeler-t2-e2e.test.js",
+          "acceptanceCriteria": "tests/modeler-t2-e2e.test.js",
+          "description": "GIVEN 默认 ArchiMate 3.2 schema 与临时 .qea fixture；WHEN 在真实浏览器中创建视图、元素与关系、编辑属性/tagged values、拖拽连线、拖动节点、撤销/重做与级联删除恢复、验证 canonical 只读；THEN 变更落盘 EA 表（t_object/t_connector/t_objectproperties/t_connectortag/t_diagramobjects/t_diagramlinks），几何坐标符合 EA 约定，非法关系端点被拒且不改文件，canonical 投影行与 canonical JSON 不变。"
+        },
+        {
+          "name": "AT-modeler-t2-02",
+          "type": "Acceptance Test",
+          "Input": "tests/modeler-t2-e2e.test.js",
+          "acceptanceCriteria": "tests/modeler-t2-e2e.test.js",
+          "description": "GIVEN 仓库自定义 schema（State/Transition）；WHEN 在浏览器创建 State 元素与 Transition 关系、编辑 tagged values 并删除/撤销关系；THEN 类型清单来自 schema bundle，EA stereotype 映射正确，未声明类型被 API 拒绝且不写入。"
+        },
+        {
+          "name": "AT-modeler-t2-03",
+          "type": "Acceptance Test",
+          "Input": "tests/modeler-t2-api.test.js",
+          "acceptanceCriteria": "tests/modeler-t2-api.test.js",
+          "description": "GIVEN 临时 .qea 与工作区 schema；WHEN 执行 T2 数据层 mutation（显式 EA GUID 创建、属性与 tagged values 更新、端点矩阵校验、级联删除及快照原子恢复）；THEN EA 表列一致、失败批回滚、canonical 对象只读拒绝、默认与自定义 schema 双模式通过。"
+        }
+      ],
+      "attributes": [
+        {
+          "name": "commit",
+          "value": "de91fa6",
+          "description": "scripts/modeler-qea.js; scripts/modeler-service.js; web/modeler.html; web/modeler.js; tests/modeler-t2-api.test.js; tests/modeler-t2-e2e.test.js; tests/acceptance-guardian.test.js"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -20212,7 +20249,8 @@
         "subgraph-semantic-retrieval-001",
         "ea-tooling-diagram-001",
         "modeler-t1-001",
-        "modeler-t3-001"
+        "modeler-t3-001",
+        "modeler-t2-001"
       ],
       "included_relationships": [
         "1980",
