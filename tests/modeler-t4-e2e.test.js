@@ -260,11 +260,11 @@ test('AT-modeler-t4-01：EA 风格外壳/菜单工具栏状态栏/搜索导航�
     const panStartX = panPoint[0];
     const panStartY = panPoint[1];
     await page.mouse.move(panStartX, panStartY);
-    await page.mouse.down();
+    await page.mouse.down({ button: 'middle' });
     await page.mouse.move(panStartX + 55, panStartY - 35, { steps: 8 });
-    await page.mouse.up();
+    await page.mouse.up({ button: 'middle' });
     const panNodeAfter = await page.locator(`[data-modeler-guid="${client.ea_guid}"]`).boundingBox();
-    assert.ok(Math.abs(panNodeAfter.x - panNodeBefore.x) > 5 || Math.abs(panNodeAfter.y - panNodeBefore.y) > 5, 'dragging blank canvas pans the view');
+    assert.ok(Math.abs(panNodeAfter.x - panNodeBefore.x) > 5 || Math.abs(panNodeAfter.y - panNodeBefore.y) > 5, 'middle-dragging blank canvas pans the view');
     await page.click('#btn-fit');
     // GIVEN the default dotted sheet WHEN toggled off THEN the grid disappears.
     assert.equal(await page.locator('#graph-container').evaluate(node => node.classList.contains('grid-on')), true);
@@ -1586,3 +1586,55 @@ test('AT-modeler-t4-13: select and drag the stroke and both terminals across con
       }
     }
   }, 340, 'Flow'));
+
+test('AT-modeler-t4-14: left marquee selects enclosed elements and links, middle drag pans the viewport', t =>
+  connectorScenario(t, async ({ page, shape, point, center, sourceGuid, targetGuid, route }) => {
+    // GIVEN a zoomed diagram containing two elements and an Auto link
+    await page.click('#btn-zoom-out');
+    const requests = [];
+    page.on('request', r => { if (r.method() === 'POST') requests.push(r.url()); });
+    const before = route();
+    const source = shape(sourceGuid), target = shape(targetGuid);
+    const a = await source.boundingBox(), b = await target.boundingBox();
+    const start = [a.x - 10, a.y - 10], end = [b.x + b.width + 10, b.y + b.height + 10];
+    const selected = page.locator('#graph-container [data-modeler-selected=true]');
+    const overlay = page.locator('#marquee-overlay');
+    // WHEN dragging from blank space, without Shift, in reverse
+    await page.mouse.move(...end);
+    await page.mouse.down();
+    await page.mouse.move(...start, { steps: 8 });
+    assert.ok(await overlay.isVisible());
+    await page.mouse.up();
+    // THEN the link and both elements are selected, and nothing moved
+    assert.equal(await selected.count(), 3);
+    assert.equal(await page.locator('[data-modeler-kind=relationship][data-modeler-selected=true]').count(), 1);
+    assert.deepEqual(await source.boundingBox(), a);
+    // WHEN panning from a node, a link, or the background THEN selection and model stay intact.
+    for (const [origin,dx,dy] of [[() => center(source),33,-22],[() => point(.32),-42,30],[() => start,20,17]]) {
+      const [x,y] = await origin();
+      const [sx,sy] = await center(source);
+      await page.mouse.move(x,y);
+      await page.mouse.down({ button:'middle' });
+      await page.mouse.move(x+dx,y+dy,{ steps: 6 });
+      assert.ok(await overlay.isHidden());
+      await page.mouse.up({ button:'middle' });
+      const [fx,fy] = await center(source);
+      assert.ok(Math.hypot(fx-sx-dx,fy-sy-dy) < 2, 'pan tracks the pointer at current zoom');
+      assert.equal(await selected.count(), 3);
+    }
+    const rect = await source.boundingBox();
+    await page.mouse.move(rect.x-8,rect.y-8);
+    await page.mouse.down();
+    await page.mouse.move(rect.x+rect.width+8,rect.y+rect.height+8,{ steps: 4 });
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    assert.ok(await overlay.isHidden());
+    assert.equal(await selected.count(), 3, 'Escape cancels only the pending box');
+    await page.mouse.move(rect.x-8,rect.y-8);
+    await page.mouse.down();
+    await page.mouse.move(rect.x+rect.width/2,rect.y+rect.height/2,{ steps: 4 });
+    await page.mouse.up();
+    assert.equal(await selected.count(), 0, 'partial enclosure does not select an element');
+    assert.deepEqual(requests, []);
+    assert.deepEqual(route(), before);
+  }));

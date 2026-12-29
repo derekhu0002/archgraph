@@ -118,6 +118,7 @@
     #connect-overlay circle { fill:#277ab7; }
     #connect-target-ring { position:absolute; z-index:6; pointer-events:none; border:2px solid var(--warn); border-radius:6px; box-shadow:0 0 10px rgba(255,180,84,.55); display:none; }
     #marquee-overlay { position:absolute; z-index:7; pointer-events:none; border:1px dashed #277ab7; background:rgba(77,163,255,.12); display:none; }
+    #graph-container.panning, #graph-container.panning * { cursor:grabbing!important; }
     .connect-mode #graph-container { cursor:crosshair; }
     #loading-overlay { position:absolute; inset:0; z-index:40; display:flex; flex-direction:column; gap:10px; align-items:center; justify-content:center; background:rgba(255,255,255,.8); color:var(--text); font-size:13px; }
     #loading-overlay[hidden] { display:none; }

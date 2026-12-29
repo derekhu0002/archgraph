@@ -30,7 +30,7 @@ const state = {
   gridVisible: true,
   snapToGrid: true,
   guidesEnabled: true,
-  marquee: null,
+  canvasGesture: null,
   recentDiagrams: [],
   pan: { x: 0, y: 0 },
   zoom: 1,
@@ -345,17 +345,6 @@ function resetGridState() {
   safeStorageSet(STORAGE_KEYS.grid, JSON.stringify({ gridVisible: state.gridVisible, snapToGrid: state.snapToGrid, guidesEnabled: state.guidesEnabled }));
   applyGraphInteractionOptions();
   updateStatusBar();
-}
-
-function getPanningHandler() {
-  if (!state.graph) return null;
-  try {
-    if (typeof state.graph.getPlugin === 'function') {
-      const plugin = state.graph.getPlugin('PanningHandler');
-      if (plugin) return plugin;
-    }
-  } catch { /* fall through */ }
-  return state.graph.panningHandler || null;
 }
 
 function applyGraphInteractionOptions() {
@@ -2028,9 +2017,7 @@ function renderCanvas() {
   connectors.install(graph, diagram);
   const defaultLabel = graph.getLabel.bind(graph);
   graph.getLabel = cell => cell?.value instanceof HTMLElement ? cell.value : defaultLabel(cell);
-  graph.setPanning(true);
-  const panningHandler = getPanningHandler();
-  if (panningHandler) panningHandler.useLeftButtonForPanning = !state.connectMode;
+  graph.setPanning(false);
   applyGraphInteractionOptions();
   try {
     lib.InternalEvent.addMouseWheelListener((evt, up) => {
@@ -2936,8 +2923,6 @@ function toggleConnectMode() {
   el('btn-connect-mode').classList.toggle('active', state.connectMode);
   el('canvas-wrap').classList.toggle('connect-mode', state.connectMode);
   if (state.graph && typeof state.graph.setCellsMovable === 'function') state.graph.setCellsMovable(!state.connectMode);
-  const panningHandler = getPanningHandler();
-  if (panningHandler) panningHandler.useLeftButtonForPanning = !state.connectMode;
   if (!state.connectMode) {
     state.dragConnect = null;
     setConnectSourceMarker(null);
@@ -3138,7 +3123,9 @@ function openShortcutsDialog() {
     '<tr><td>Esc</td><td>关闭菜单/对话框、退出连线模式、取消选择</td></tr>',
     '<tr><td>Ctrl+F</td><td>搜索元素 / 关系 / 视图并定位</td></tr>',
     '<tr><td>F</td><td>适应画布</td></tr>',
-    '<tr><td>Shift + 拖动空白处</td><td>框选多个节点</td></tr>',
+    '<tr><td>左键拖动空白处</td><td>框选完整落入框内的元素和关系</td></tr>',
+    '<tr><td>中键拖动</td><td>平移画布，保留选区</td></tr>',
+    '<tr><td>Shift + 拖动空白处</td><td>选择与框相交的元素</td></tr>',
     '<tr><td>右键</td><td>画布/模型树上下文菜单</td></tr>',
     '<tr><td>滚轮</td><td>以画布为中心缩放</td></tr>',
     '<tr><td>工具栏“拖拽连线”</td><td>从一个元素拖到另一个元素创建关系</td></tr>',
@@ -3356,80 +3343,89 @@ function handleAction(action, payload) {
   }
 }
 
-function updateMarqueeOverlay() {
-  const overlay = el('marquee-overlay');
-  const marquee = state.marquee;
-  if (!overlay || !marquee) return;
-  const left = Math.min(marquee.startX, marquee.currentX);
-  const top = Math.min(marquee.startY, marquee.currentY);
-  const width = Math.abs(marquee.currentX - marquee.startX);
-  const height = Math.abs(marquee.currentY - marquee.startY);
-  overlay.style.display = 'block';
-  overlay.style.left = `${left}px`;
-  overlay.style.top = `${top}px`;
-  overlay.style.width = `${width}px`;
-  overlay.style.height = `${height}px`;
-}
-
-function onMarqueePointerDown(event) {
-  if (!event.shiftKey || event.button !== 0 || state.connectMode || !state.graph || !state.currentDiagram) return;
-  if (event.target && event.target.closest && event.target.closest('[data-modeler-guid]')) return;
+function beginCanvasGesture(event) {
+  const graph = state.graph;
+  if (!graph || !state.currentDiagram || state.canvasGesture || state.dragConnect) return;
+  const pan = event.button === 1;
+  const canvas = el('graph-container');
+  if (!pan) {
+    if (event.button !== 0 || state.connectMode || !canvas.contains(event.target) ||
+        event.target.closest('[data-modeler-guid], [data-connector-label]') ||
+        vertexGuidAtPoint(event.clientX, event.clientY)) return;
+    // Leave MaxGraph's resize handles and other foreground controls alone.
+    if (event.target !== canvas && !event.target.matches('svg, g')) return;
+  }
   event.preventDefault();
-  event.stopPropagation();
-  const wrapBox = el('canvas-wrap').getBoundingClientRect();
-  const localX = event.clientX - wrapBox.left;
-  const localY = event.clientY - wrapBox.top;
-  state.marquee = {
-    startX: localX,
-    startY: localY,
-    currentX: localX,
-    currentY: localY,
-    clientStartX: event.clientX,
-    clientStartY: event.clientY,
+  event.stopImmediatePropagation();
+  canvas.focus({ preventScroll: true });
+  const view = graph.getView();
+  state.canvasGesture = {
+    graph, pan, pointerId: event.pointerId, shift: event.shiftKey,
+    x: event.clientX, y: event.clientY, tx: view.translate.x, ty: view.translate.y,
   };
-  updateMarqueeOverlay();
+  canvas.setPointerCapture(event.pointerId);
+  canvas.classList.toggle('panning', pan);
 }
 
-function onMarqueePointerMove(event) {
-  if (!state.marquee) return;
-  const wrapBox = el('canvas-wrap').getBoundingClientRect();
-  state.marquee.currentX = event.clientX - wrapBox.left;
-  state.marquee.currentY = event.clientY - wrapBox.top;
-  updateMarqueeOverlay();
+function moveCanvasGesture(event) {
+  const gesture = state.canvasGesture;
+  if (!gesture || event.pointerId !== gesture.pointerId) return;
+  if (gesture.graph !== state.graph) return cancelCanvasGesture();
   event.preventDefault();
+  const dx = event.clientX - gesture.x, dy = event.clientY - gesture.y;
+  if (gesture.pan) {
+    const view = gesture.graph.getView();
+    view.setTranslate(gesture.tx + dx / view.scale, gesture.ty + dy / view.scale);
+    return;
+  }
+  const wrap = el('canvas-wrap').getBoundingClientRect();
+  Object.assign(el('marquee-overlay').style, {
+    display: 'block',
+    left: Math.min(event.clientX, gesture.x) - wrap.left + 'px',
+    top: Math.min(event.clientY, gesture.y) - wrap.top + 'px',
+    width: Math.abs(dx) + 'px', height: Math.abs(dy) + 'px',
+  });
 }
 
-function onMarqueePointerUp(event) {
-  if (!state.marquee) return;
-  const marquee = state.marquee;
-  state.marquee = null;
-  const overlay = el('marquee-overlay');
-  if (overlay) overlay.style.display = 'none';
-  const left = Math.min(marquee.clientStartX, event.clientX);
-  const right = Math.max(marquee.clientStartX, event.clientX);
-  const top = Math.min(marquee.clientStartY, event.clientY);
-  const bottom = Math.max(marquee.clientStartY, event.clientY);
-  const selected = [];
-  for (const node of el('graph-container').querySelectorAll('[data-modeler-kind="element"]')) {
-    const box = node.getBoundingClientRect();
-    const intersects = box.left < right && box.right > left && box.top < bottom && box.bottom > top;
-    if (!intersects) continue;
-    const kind = node.getAttribute('data-modeler-kind');
-    const guid = node.getAttribute('data-modeler-guid');
-    if (kind && guid) selected.push({ kind, guid });
+function cancelCanvasGesture(event) {
+  const gesture = state.canvasGesture;
+  if (!gesture || (event?.pointerId != null && gesture.pointerId !== event.pointerId)) return;
+  state.canvasGesture = null;
+  const canvas = el('graph-container');
+  if (canvas.hasPointerCapture(gesture.pointerId)) canvas.releasePointerCapture(gesture.pointerId);
+  canvas.classList.remove('panning');
+  el('marquee-overlay').style.display = 'none';
+}
+
+function finishCanvasGesture(event) {
+  const gesture = state.canvasGesture;
+  if (!gesture || gesture.pointerId !== event.pointerId) return;
+  cancelCanvasGesture();
+  if (gesture.pan || gesture.graph !== state.graph) return;
+  const left = Math.min(gesture.x, event.clientX), right = Math.max(gesture.x, event.clientX);
+  const top = Math.min(gesture.y, event.clientY), bottom = Math.max(gesture.y, event.clientY);
+  if (right - left < 3 && bottom - top < 3) return clearSelection();
+  const model = gesture.graph.getDataModel();
+  const cells = [];
+  for (const node of el('graph-container').querySelectorAll('[data-modeler-guid]')) {
+    const edge = node.dataset.modelerKind === 'relationship';
+    // Use the rendered stroke, excluding unrelated label and arrow decorations.
+    const shape = edge ? node.querySelector('[data-connector-guid]') : node;
+    if (!shape) continue;
+    const box = shape.getBoundingClientRect();
+    const include = gesture.shift
+      ? !edge && box.left < right && box.right > left && box.top < bottom && box.bottom > top
+      : box.left >= left && box.right <= right && box.top >= top && box.bottom <= bottom;
+    if (!include) continue;
+    const guid = node.dataset.modelerGuid;
+    const cell = model.getCell(edge ? edgeCellId(guid) : vertexCellId(guid));
+    if (cell) cells.push(cell);
   }
-  const cells = selected
-    .map((entry) => state.graph.getDataModel().getCell(`${entry.kind === 'element' ? 'n' : 'e'}-${entry.guid}`))
-    .filter(Boolean);
+  // Keep the primary inspector on an element when both shapes and links were enclosed.
+  cells.sort((a, b) => Number(a.isEdge()) - Number(b.isEdge()));
   state.syncingSelection = true;
-  try {
-    if (cells.length) state.graph.setSelectionCells(cells);
-    else state.graph.clearSelection();
-  } finally {
-    state.syncingSelection = false;
-  }
+  try { gesture.graph.setSelectionCells(cells); } finally { state.syncingSelection = false; }
   onGraphSelectionChange();
-  event.preventDefault();
 }
 
 function bindSplitter(splitterId, side) {
@@ -3753,11 +3749,14 @@ function bindEvents() {
     else if (!event.target.closest('[data-modeler-guid]')) clearSelection();
   });
   container.addEventListener('pointerdown', onConnectPointerDown, true);
-  container.addEventListener('pointerdown', onMarqueePointerDown, true);
+  el('canvas-wrap').addEventListener('pointerdown', beginCanvasGesture, true);
+  container.addEventListener('lostpointercapture', cancelCanvasGesture);
+  window.addEventListener('pointercancel', cancelCanvasGesture, true);
+  window.addEventListener('blur', cancelCanvasGesture);
   window.addEventListener('pointermove', onConnectPointerMove, true);
   window.addEventListener('pointerup', onConnectPointerUp, true);
-  window.addEventListener('pointermove', onMarqueePointerMove, true);
-  window.addEventListener('pointerup', onMarqueePointerUp, true);
+  window.addEventListener('pointermove', moveCanvasGesture, true);
+  window.addEventListener('pointerup', finishCanvasGesture, true);
 
   container.addEventListener('contextmenu', (event) => {
     event.preventDefault();
@@ -3806,6 +3805,7 @@ function bindEvents() {
     if (el('route-dialog').open || el('attribute-dialog').open || el('browser-dialog').open || (!relationshipMenu.hidden && event.key !== 'Escape')) return;
     if ((!editing || event.target.id === 'connector-style') && connectors.keydown(event)) { event.preventDefault(); return; }
     if (event.key === 'Escape') {
+      if (state.canvasGesture) { event.preventDefault(); cancelCanvasGesture(); return; }
       if (state.dragConnect || !relationshipMenu.hidden) { event.preventDefault(); cancelConnector(); return; }
       if (!el('dialog-backdrop').hidden) { event.preventDefault(); closeDialog(); return; }
       if (!el('context-menu').hidden) { event.preventDefault(); hideContextMenu(); return; }
