@@ -31,6 +31,7 @@ const MEMBERS_BY_VIEW = {
     'overseer-insight-ai-modeling-4plus1-001', 'overseer-arg43-tara-experiment-001',
     'overseer-arg46-article2-publish-001', 'overseer-arg47-tara-article-001',
     'overseer-arg58-modeler-t1-001',
+    'overseer-arg60-modeler-t3-001',
     'overseer-wiki-eval-001', 'schema-ea-mdg-qea',
   ],
   'overseer-rules-001': [

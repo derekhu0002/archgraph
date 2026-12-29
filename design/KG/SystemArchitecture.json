@@ -16838,6 +16838,40 @@
           "description": "argo/scripts/ea-diagram-layout.js; scripts/modeler-qea.js; scripts/modeler-service.js; web/modeler.html; web/modeler.js; tests/modeler-view-layout.test.js; tests/acceptance-guardian.test.js"
         }
       ]
+    },
+    {
+      "id": "overseer-arg60-modeler-t3-001",
+      "type": "Business Object",
+      "name": "任务总结：自研建模工具 T3 视图管理 + 自动布局与连线（ARG-60）",
+      "description": "任务总结（2026-12-29 · ARG-60 · 项目经理·archgraph）。\n\n【结果与证据】\n1) 视图管理：GET /api/modeler/tree（包/视图树 + diagramTypes）、GET /api/modeler/diagram-types（24 种 EA diagram 类型，addDiagram/updateDiagram 校验）；图 CRUD + 成员/连线增删全部落盘 t_diagram/t_diagramobjects/t_diagramlinks；readModelerModel 补齐 diagram name/type/description/packageGuid；UI 左栏包/视图树 + 新建/编辑/删除视图，右栏成员与图上连线增删。\n2) 自动布局：argo/scripts/ea-diagram-layout.js 新增 deterministicForcePlacement / deterministicGridPlacement 与 LAYOUT_ALGORITHMS=['layered','force','grid']；layoutDiagram 接受 layout + route/reroute；三算法确定性、无重叠、遵守 EA 坐标 left<right/top>bottom。\n3) 正交路由：新增 routeOrthogonal/routeEdges（折点取朝向盒边中点，相邻折点同 x 或同 y；serializeRoutePoints 输出 x:y;x:y）；modeler-qea 新增 routeDiagramLinks/routeDiagram，写入 t_diagramlinks.Path 与空 Geometry 补 EDGE=1;；addRelationship/addExistingRelationshipToDiagram 缺省 path 自动布线；显式 Path 默认保留，reroute/route:true 重算；POST /api/modeler/diagrams/:id/route；UI 布局算法下拉 + 自动布局与布线 + 重新布线。\n4) 存储口径：仅写 .qea EA 几何列，无私有 sidecar；纯布局/布线/几何写入不改语义表、draftRevision 与 canonical 投影行/JSON。\n5) 测试：新增 tests/modeler-view-layout.test.js（7 测：布局引擎、正交路由、视图 CRUD/成员/连线、布局路由重开一致、几何存储+revision+canonical、自定义 schema、HTTP 服务），guardian 登记；npm test 985 tests / 985 pass / 0 fail / 0 skip（duration ~388s）；validateSystemArchitecture passed。\n6) 样例：layered a(160,-40,340,-130)→b(40,-210,220,-300) 路由 a-b=250:-130;250:-170;130:-170;130:-210；force/grid 同输入确定性复现，重开 .qea 几何与 Path 一致。\n7) commit：245228e（feat modeler T3），5b61d8b（图谱登记 WP modeler-t3-001 + AT-modeler-t3-01..03）。\n\n【关键决策】\n- 布局/路由算法放在通用 ea-diagram-layout.js，仅依据节点矩形与有向边，不依赖本体类型名（框架通用性）。\n- 布局默认保留显式用户 Path，仅空 Path 自动布线；显式 reroute/route:true 才重算，避免破坏手绘走线同时满足自动布线。\n- 不新增私有布局 sidecar，几何唯一真源仍是 .qea EA 列；语义读层不暴露布局字段，保持 ARG-39 语义快照/revision 稳定。\n\n【踩坑与修复】\n- 症状：/api/modeler/tree 与 UI 读不到 diagram.name/type/packageGuid（readModelerModel 的 view 对象只有 view_name/view_id）。原因：doc.views 字段与 t_diagram 列未合并。修复：readModelerModel 读取 t_diagram meta 并按 ea_guid 合并 name/type/description/packageGuid，保留 view_name。\n- 症状：HTTP API 创建无几何元素后 addRelationship 无 auto route。原因：占位 rect 0,0,0,0 不被 rectLoose 视为有效矩形。修复：自动布线只在端点已有有效矩形时生成；测试/UI 先提供或布局后布线（routeDiagram）。\n- 症状：既有 T1 测试要求 layoutDiagram 不覆盖显式 Path。修复：routeDiagramLinks 默认仅处理空 Path，reroute 显式开启。\n\n【本次 T2 目标】overseer-ltm-001 下元素 overseer-arg60-modeler-t3-001\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-arg60-modeler-t3-001",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "ACTIVE"
+        },
+        {
+          "name": "sessionDate",
+          "value": "2026-12-29"
+        },
+        {
+          "name": "issue",
+          "value": "ARG-60"
+        },
+        {
+          "name": "commit",
+          "value": "245228e",
+          "description": "argo/scripts/ea-diagram-layout.js; scripts/modeler-qea.js; scripts/modeler-service.js; web/modeler.html; web/modeler.js; tests/modeler-view-layout.test.js; tests/acceptance-guardian.test.js"
+        },
+        {
+          "name": "commit",
+          "value": "5b61d8b",
+          "description": "design/KG/SystemArchitecture.json; archgraph.qea（WP modeler-t3-001 + AT 登记）"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -20812,7 +20846,8 @@
         "overseer-arg43-tara-experiment-001",
         "overseer-arg46-article2-publish-001",
         "overseer-arg47-tara-article-001",
-        "overseer-arg58-modeler-t1-001"
+        "overseer-arg58-modeler-t1-001",
+        "overseer-arg60-modeler-t3-001"
       ],
       "included_relationships": [
         "overseer-wiki-eval-rel-001",
