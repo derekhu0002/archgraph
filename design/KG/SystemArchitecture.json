@@ -16638,6 +16638,30 @@
           "description": "design/KG/SystemArchitecture.json; archgraph.qea（ARG-41 T2 洞察记忆：AI辅助建模与4+1视图业界能力）"
         }
       ]
+    },
+    {
+      "id": "overseer-arg43-tara-experiment-001",
+      "type": "Business Object",
+      "name": "任务总结：项目二 TARA 威胁分析实验建仓、唤醒与核验（ARG-43）",
+      "description": "任务总结（2026-12-29 · ARG-43 · 项目经理·archgraph）。\n\n【结果与证据】\n1) 建仓 /mnt/d/Projects/tara-threat-modeling（git main，初始提交 aa0d0cc：README + .task-prompt.md）。\n2) 以 env -u 清除全部 60 个 PAPERCLIP_* 以及 ARGO_REPO_ROOT/WORKSPACE_FOLDER/OPENCODE_PID 后，在该仓库用 `opencode run \"$(cat .task-prompt.md)\"`（默认 build Agent，deepseek-flash）唤醒 workspace Agent，后台执行并写 .opencode-run.log，约 8.5 分钟正常退出。\n3) workspace Agent 产出（提交 8b0599a → e510373）：standalone TARA 1.0 本体（.argo/schema/ 4 文件：schema/config/rules/GUIDE；14 元素类型、15 关系类型；actorElementType=TARA Analyst，无 extends）；design/KG/SystemArchitecture.json（56 元素 / 84 关系 / 12 视图，全部经 ARGO MCP 写入）；docs/source/jeep-cherokee-2015-tara-source.md、docs/tara-security-analysis.md、docs/tara-ontology-and-comparison.md；tests/validate-ontology.js、validate-model.js、validate-docs.js（图谱 AT-ontology-001/AT-model-001/AT-docs-001）。\n4) 父任务独立复核：validateSystemArchitecture passed（workspace / TARA 1.0）；3 个验收测试全部 PASS；子 Agent argo-init status=ok、ontologyValidation=passed、Neo4j 库 tara-threat-modeling、semantic Aligned；commit 8b0599a 已登记在 tara-analyst-001 / tara-item-001 的 commit/commitPaths。\n5) Paperclip ARG-43 已汇报评论并置 done（completedAt 2026-12-29T00:39:38Z）。\n\n【关键决策】\n- 严格按任务边界：Paperclip Agent 只做建仓+唤醒+核验+汇报，建模/文档由 workspace Agent 完成；唤醒环境变量隔离避免操作错仓库。\n- 本体按 ontology-authoring 路线 B standalone（不继承 default），actorElementType 显式声明并自建图谱。\n- 原始素材选用 2014 Jeep Cherokee Uconnect 远程攻击公开案例；执行环境联网抓取 URL 超时，故 docs/source 为基于公开事实改编的叙述，文件头明确标注来源 URL、检索日期与改编说明。\n\n【踩坑与修复】\n- 症状：沙箱 queue_v1 桥接器剥离 X-Paperclip-Run-Id（allowedHeaders 不含该头），且 archgraph 工作区多个并发 run 共用同一 bridge queue 目录；导致 PATCH /api/issues 返回 409 Issue run ownership conflict（actorRunId 随机），POST comment 被多个 poller 重复处理生成 4 条相同评论。原因：并发 run 共用队列 + 头被过滤。修复/处置：评论保留（DELETE 路由未被桥接 allowlist 允许，无法清理重复）；省略 comment 的纯 status PATCH 最终由正确 run（56d57adf）落地为 done。后续建议：桥接 allowlist 增加 x-paperclip-run-id，或按 run 隔离 queue 目录。\n\n【本次 T2 目标】本元素（overseer-ltm-001）\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-arg43-tara-experiment-001",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "ACTIVE"
+        },
+        {
+          "name": "sessionDate",
+          "value": "2026-12-29"
+        },
+        {
+          "name": "issue",
+          "value": "ARG-43"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -20606,7 +20630,8 @@
         "overseer-qea-draft-model-aligned-001",
         "overseer-self-evolution-metrics-routine-001",
         "overseer-feedback-routine-diagnosis-skill-001",
-        "overseer-insight-ai-modeling-4plus1-001"
+        "overseer-insight-ai-modeling-4plus1-001",
+        "overseer-arg43-tara-experiment-001"
       ],
       "included_relationships": [
         "overseer-wiki-eval-rel-001",
