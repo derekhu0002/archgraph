@@ -385,9 +385,9 @@ function searchCatalog(query) {
     }
   }
   for (const diagram of (state.model ? state.model.diagrams : [])) {
-    const hay = `${diagram.name || diagram.view_name || ''} ${diagram.type || ''} ${diagram.description || ''}`.toLowerCase();
+    const hay = `${diagram.name || diagram.view_name || ''} ${diagramLabel(diagram)} ${diagram.description || ''}`.toLowerCase();
     if (hay.includes(q)) {
-      results.push({ kind: 'diagram', guid: diagramLocator(diagram), name: diagram.name || diagram.view_name || diagramLocator(diagram), meta: `视图 · ${diagram.type || ''}${diagram.provenance === 'canonical-projection' ? ' · canonical' : ''}` });
+      results.push({ kind: 'diagram', guid: diagramLocator(diagram), name: diagram.name || diagram.view_name || diagramLocator(diagram), meta: `视图 · ${diagramLabel(diagram)}${diagram.provenance === 'canonical-projection' ? ' · canonical' : ''}` });
     }
   }
   const rank = { element: 0, relationship: 1, diagram: 2 };
@@ -610,6 +610,12 @@ function selectOwner(owner) {
   if (owner) el('new-diagram-package').value = owner.packageGuid;
 }
 
+function diagramLabel(diagram) {
+  if (!diagram) return '';
+  return state.schema.mdg?.diagrams.find(d => d.stereotype === diagram.stereotype)?.alias
+    || diagram.stereotype || diagram.type || '';
+}
+
 function diagramChoices() {
   return state.schema.mdg?.diagrams.map(d => ({ value: d.stereotype, label: d.alias }))
     || state.schema.diagramTypes || ['Logical'];
@@ -704,6 +710,14 @@ function browserMenu(event, owner) {
     button.onclick = () => createInBrowser(owner, kind);
     menu.append(button);
   }
+  if (owner.kind === 'element') {
+    const add = document.createElement('button');
+    add.dataset.create = 'attribute';
+    add.textContent = '新建属性 (Attribute)…';
+    add.disabled = owner.readonly;
+    add.onclick = () => openAttribute(owner.guid);
+    menu.append(add);
+  }
   showContextMenu(menu, event.clientX, event.clientY);
 }
 
@@ -717,7 +731,8 @@ function renderViews() {
   const list = el('views');
   const { packages, elements, diagrams } = state.model;
   const packageIds = new Set(packages.map(p => p.ea_guid));
-  if (!list.childElementCount) {
+  const listInitialized = Boolean(list.childElementCount);
+  if (!listInitialized) {
     for (const pkg of packages) {
       if (pkg.parentGuid && pkg.ea_guid !== state.currentDiagram?.packageGuid &&
           elements.some(e => e.packageGuid === pkg.ea_guid && e.provenance === 'canonical-projection')) {
@@ -752,7 +767,11 @@ function renderViews() {
     row.dataset.id = guid;
     row.dataset.owner = parent || '';
     row.title = (item.stereotype ? '«' + item.stereotype + '» ' : '') + name + (entry.readonly ? ' · 只读' : '');
-    if (kind === 'element') row.append(toolboxIcon(item.type));
+    if (kind === 'element') {
+      row.draggable = true;
+      if (item.attributes?.length && !children.has(guid) && !listInitialized) collapsedBranches.add(guid);
+      row.append(toolboxIcon(item.type));
+    }
     row.append(document.createTextNode(name));
     if (kind === 'diagram') {
       row.dataset.diagramGuid = guid;
@@ -768,8 +787,9 @@ function renderViews() {
         if (kind === 'element') selectObject(kind, guid, { focus: true });
       };
     }
-    const nested = children.get(guid);
-    if (!nested?.length) {
+    const nested = children.get(guid) || [];
+    const attributes = kind === 'element' ? item.attributes || [] : [];
+    if (!nested.length && !attributes.length) {
       const leaf = document.createElement('div');
       leaf.style.paddingLeft = '18px';
       leaf.append(row);
@@ -814,6 +834,20 @@ function renderViews() {
       syncFoldButton();
     };
     for (const child of nested) append(body, child, guid);
+    attributes.forEach((attr, index) => {
+      const field = document.createElement('button');
+      field.className = 'attribute-row';
+      field.textContent = attributeLabel(attr);
+      field.title = attributeDetails(attr);
+      field.onclick = () => {
+        selectOwner(entry);
+        selectObject('element', guid);
+        const details = el('attribute-list').children[index];
+        details.open = true;
+        details.scrollIntoView({ block: 'nearest' });
+      };
+      body.append(field);
+    });
     container.append(branch);
   }
   const scroll = list.scrollTop;
@@ -833,7 +867,7 @@ function renderDiagramControls() {
   el('diagram-notes').textContent = active?.description || '';
   const summary = el('diagram-summary');
   summary.replaceChildren();
-  for (const [key, value] of [['名称', title], ['类型', active?.type], ['元素', active?.geometry?.elements.length], ['关系', active?.geometry?.links.length]]) {
+  for (const [key, value] of [['名称', title], ['类型', diagramLabel(active)], ['元素', active?.geometry?.elements.length], ['关系', active?.geometry?.links.length]]) {
     const label = document.createElement('dt');
     label.textContent = key;
     const field = document.createElement('dd');
@@ -849,7 +883,7 @@ function renderDiagramControls() {
   if (quick) {
     populateSelect(quick, state.model.diagrams.map((entry) => ({
       value: diagramLocator(entry),
-      label: `${entry.name || entry.view_name || diagramLocator(entry)} · ${entry.type || ''}`,
+      label: `${entry.name || entry.view_name || diagramLocator(entry)} · ${diagramLabel(entry)}`,
     })), '快速切换视图…');
   }
   const diagram = state.currentDiagram;
@@ -1085,6 +1119,20 @@ function bindToolbox() {
     event.dataTransfer.setData('application/x-modeler-type', drag.type);
     ghost.textContent = button.textContent;
   };
+  el('views').ondragstart = event => {
+    const row = event.target.closest('.browser-node[data-kind="element"]');
+    if (!row || state.busy || state.dirty || !state.graph || !state.currentDiagram ||
+        state.currentDiagram.provenance === 'canonical-projection') {
+      event.preventDefault();
+      toast(state.dirty ? '请先保存正在编辑的属性' : '请先打开可编辑的图', 'info');
+      return;
+    }
+    drag = { guid: row.dataset.id, graph: state.graph };
+    event.dataTransfer.effectAllowed = 'copy';
+    event.dataTransfer.setData('application/x-modeler-element', drag.guid);
+    ghost.textContent = elementLabel(drag.guid);
+  };
+  el('views').ondragend = reset;
   list.ondragend = reset;
   canvas.ondragleave = event => {
     if (!canvas.contains(event.relatedTarget)) ghost.hidden = true;
@@ -1115,8 +1163,15 @@ function bindToolbox() {
     const geometry = placement(event);
     if (!geometry) return;
     event.preventDefault();
-    const { type } = drag;
+    const { type, guid } = drag;
     reset();
+    if (guid) {
+      if (diagramContains('element', guid)) {
+        selectObject('element', guid, { focus: true });
+        return toast('该元素已在当前图中', 'info');
+      }
+      return placeExistingElement(guid, geometry);
+    }
     const names = new Set(state.model.elements.map(e => e.name));
     const base = toolboxLabels.get(type) || type;
     let index = 1;
@@ -1348,6 +1403,50 @@ function diagramContains(kind, eaGuid) {
   return (diagram.geometry.links || []).some((entry) => entry.ea_guid === eaGuid);
 }
 
+function attributeLabel(attr) {
+  const visibility = { Public: '+', Private: '−', Protected: '#', Package: '~' }[attr.scope] || '·';
+  return visibility + ' ' + attr.name + (attr.type ? ' : ' + attr.type : '');
+}
+
+function attributeDetails(attr) {
+  return [attr.scope, attr.value && '默认值　' + attr.value, attr.description].filter(Boolean).join('\n');
+}
+
+function openAttribute(guid) {
+  hideContextMenu();
+  const owner = findElement(guid);
+  if (!owner || state.busy || owner.provenance === 'canonical-projection') return;
+  if (state.dirty) return toast('请先保存正在编辑的属性', 'info');
+  const dialog = el('attribute-dialog');
+  const form = el('attribute-form');
+  form.reset();
+  el('attribute-error').textContent = '';
+  el('attribute-owner').textContent = '所属元素　' + owner.name;
+  el('attribute-cancel').onclick = () => dialog.close();
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (state.busy) return;
+    const attribute = {
+      ea_guid: newEaGuid(), name: el('attribute-name').value.trim(), type: el('attribute-type').value.trim(),
+      scope: el('attribute-scope').value, value: el('attribute-value').value, description: el('attribute-notes').value,
+    };
+    if (!attribute.name || !attribute.type) {
+      el('attribute-error').textContent = '请填写名称和类型';
+      return;
+    }
+    collapsedBranches.delete(guid);
+    state.pendingSelection = { kind: 'element', eaGuid: guid };
+    const result = await runCommand({
+      label: '新建属性 ' + attribute.name,
+      forward: [{ type: 'addAttribute', guid, attribute }],
+      inverse: [{ type: 'removeAttribute', guid, attributeGuid: attribute.ea_guid }],
+    });
+    if (result) dialog.close();
+    else el('attribute-error').textContent = el('feedback').textContent;
+  };
+  dialog.showModal();
+}
+
 function renderProperties() {
   el('prop-type').pendingFilter = null;
   const form = el('props-form');
@@ -1374,6 +1473,21 @@ function renderProperties() {
   banner.hidden = !readonly;
   el('prop-kind').value = sel.kind;
   el('prop-name').value = item.name || '';
+  const list = el('attribute-list');
+  list.replaceChildren();
+  if (sel.kind === 'element') {
+    el('add-attribute').onclick = () => openAttribute(item.ea_guid);
+    for (const attr of item.attributes || []) {
+      const details = document.createElement('details');
+      const label = document.createElement('summary');
+      label.textContent = attributeLabel(attr) + (attr.value ? ' = ' + attr.value.slice(0, 60) : '');
+      const notes = document.createElement('pre');
+      notes.textContent = attributeDetails(attr);
+      details.append(label, notes);
+      list.append(details);
+    }
+    if (!list.childElementCount) list.textContent = '暂无属性';
+  }
   const types = sel.kind === 'element' ? state.schema.elementTypes : state.schema.relationshipTypes;
   populateSelect(el('prop-type'), types);
   if (item.type && ![...el('prop-type').options].some((option) => option.value === item.type)) {
@@ -1549,6 +1663,14 @@ function vertexCaption(element, placed) {
   name.textContent = element?.name || placed.name || placed.ea_guid;
   caption.title = name.textContent;
   caption.append(type, name);
+  const attrs = element?.attributes || [];
+  if (attrs.length) {
+    const line = document.createElement('small');
+    line.className = 'attribute-line';
+    line.textContent = attributeLabel(attrs[0]) + (attrs.length > 1 ? '  … (' + attrs.length + ')' : '');
+    caption.title += '\n' + attrs.map(attributeLabel).join('\n');
+    caption.append(line);
+  }
   return caption;
 }
 
@@ -1903,6 +2025,9 @@ function elementRestoreMutations(element, memberships, relationships) {
     }
   } else {
     mutations.push({ type: 'addElement', packageGuid: base.packageGuid, element: base });
+  }
+  for (const attribute of element.attributes || []) {
+    mutations.push({ type: 'addAttribute', guid: element.ea_guid, attribute });
   }
   for (const rel of relationships || []) {
     mutations.push(...relationshipRestoreMutations(rel, diagramLinksForRelationship(rel.ea_guid)));
@@ -2283,6 +2408,17 @@ function deleteSelected() {
   runCommand(command);
 }
 
+function placeExistingElement(guid, geometry) {
+  if (diagramContains('element', guid)) return;
+  const locator = diagramLocator(state.currentDiagram);
+  state.pendingSelection = { kind: 'element', eaGuid: guid };
+  return runCommand({
+    label: `添加元素到视图 ${elementLabel(guid)}`,
+    forward: [{ type: 'addExistingElementToDiagram', diagramGuid: locator, guid, geometry }],
+    inverse: [{ type: 'removeExistingElementFromDiagram', diagramGuid: locator, guid }],
+  }).then(() => { state.pendingSelection = null; });
+}
+
 function addSelectedToView() {
   const sel = state.selection;
   if (!sel || !state.currentDiagram) return;
@@ -2294,11 +2430,7 @@ function addSelectedToView() {
   }
   const locator = diagramLocator(state.currentDiagram);
   if (sel.kind === 'element') {
-    runCommand({
-      label: `添加元素到视图 ${item.name}`,
-      forward: [{ type: 'addExistingElementToDiagram', diagramGuid: locator, guid: sel.eaGuid, geometry: nextGeometry() }],
-      inverse: [{ type: 'removeExistingElementFromDiagram', diagramGuid: locator, guid: sel.eaGuid }],
-    });
+    placeExistingElement(sel.eaGuid, nextGeometry());
   } else {
     runCommand({
       label: `添加关系到视图 ${item.name || item.type}`,
@@ -2719,6 +2851,7 @@ function openContextMenu(clientX, clientY, target) {
     const canonical = Boolean(item && item.provenance === 'canonical-projection');
     addContextItem(menu, '查看/编辑属性', 'focus-property', target, { disabled: canonical });
     if (target.kind === 'element' && item && item.type !== 'Package' && !canonical) {
+      addContextItem(menu, '新建属性 (Attribute)…', 'new-attribute', target);
       const button = document.createElement('button');
       button.textContent = '在此元素下新建图…';
       button.setAttribute('role', 'menuitem');
@@ -2855,6 +2988,9 @@ function handleAction(action, payload) {
       break;
     case 'about':
       openAboutDialog();
+      break;
+    case 'new-attribute':
+      openAttribute(payload.guid);
       break;
     case 'focus-property':
       clearFieldErrors();
@@ -3165,13 +3301,7 @@ function bindEvents() {
     if (!state.currentDiagram) return feedback('请先选择一个视图', 'error');
     const guid = el('member-add-select').value;
     if (!guid) return feedback('请选择要添加的元素', 'error');
-    const locator = diagramLocator(state.currentDiagram);
-    state.pendingSelection = { kind: 'element', eaGuid: guid };
-    runCommand({
-      label: `添加元素到视图 ${elementLabel(guid)}`,
-      forward: [{ type: 'addExistingElementToDiagram', diagramGuid: locator, guid, geometry: nextGeometry() }],
-      inverse: [{ type: 'removeExistingElementFromDiagram', diagramGuid: locator, guid }],
-    }).then(() => { state.pendingSelection = null; });
+    placeExistingElement(guid, nextGeometry());
   });
   el('btn-add-link').addEventListener('click', () => {
     if (!state.currentDiagram) return feedback('请先选择一个视图', 'error');
@@ -3309,7 +3439,7 @@ function bindEvents() {
   window.addEventListener('keydown', (event) => {
     const tag = (event.target && event.target.tagName) || '';
     const editing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag);
-    if (el('browser-dialog').open || (!relationshipMenu.hidden && event.key !== 'Escape')) return;
+    if (el('attribute-dialog').open || el('browser-dialog').open || (!relationshipMenu.hidden && event.key !== 'Escape')) return;
     if (event.key === 'Escape') {
       if (state.dragConnect || !relationshipMenu.hidden) { event.preventDefault(); cancelConnector(); return; }
       if (!el('dialog-backdrop').hidden) { event.preventDefault(); closeDialog(); return; }

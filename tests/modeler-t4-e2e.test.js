@@ -764,6 +764,41 @@ test('AT-modeler-t4-05：浏览器新建包、包内元素及包图和元素图'
     assert.equal(owned.packageGuid, pkg.ea_guid);
     assert.equal(model.diagrams.find(d => d.name === 'Package View').parentElementGuid, null);
     assert.equal(owned.geometry.elements.length, 0);
+    // GIVEN an MDG diagram WHEN reopened THEN the user sees its alias, while EA keeps the base type.
+    await row('Owned View').click();
+    assert.equal(owned.type, 'Logical');
+    assert.match(await page.innerText('#diagram-summary'), /Review View/);
+    assert.match(await page.innerText('#diagram-quick-switch option:checked'), /Review View/);
+    // WHEN placing an existing element THEN only a diagram membership is created.
+    await row('Owner').dragTo(page.locator('#graph-container'), { targetPosition: { x: 285, y: 200 } });
+    const placed = m => m.diagrams.find(d => d.ea_guid === owned.ea_guid).geometry.elements;
+    await waitForModel(base, m => placed(m).some(e => e.ea_guid === owner.ea_guid), 'browser drop');
+    assert.equal((await fetchModel(base)).elements.length, model.elements.length);
+    await page.click('#btn-undo');
+    await waitForModel(base, m => !placed(m).length, 'undo browser drop');
+    await page.click('#btn-redo');
+    await waitForModel(base, m => placed(m).length === 1, 'redo browser drop');
+    // WHEN adding a native EA attribute THEN it survives reload, including type, default and scope.
+    await row('Owner').click({ button: 'right' });
+    await page.click('#context-menu [data-create="attribute"]');
+    await page.fill('#attribute-name', 'priority');
+    await page.fill('#attribute-type', 'Integer');
+    await page.selectOption('#attribute-scope', 'Private');
+    await page.fill('#attribute-value', '7');
+    await page.click('#attribute-save');
+    await page.locator('#attribute-dialog').waitFor({ state: 'hidden' });
+    const attrs = m => m.elements.find(e => e.ea_guid === owner.ea_guid).attributes;
+    await page.click('#btn-undo');
+    await waitForModel(base, m => !attrs(m).length, 'undo attribute');
+    await page.click('#btn-redo');
+    await waitForModel(base, m => attrs(m).length === 1, 'redo attribute');
+    await page.reload();
+    await waitLoaded(page);
+    await row('Owner').click();
+    assert.match(await page.innerText('#attribute-list'), /priority.*Integer.*7/);
+    assert.match(await page.innerText('#views'), /priority/);
+    assert.equal(attrs(await fetchModel(base))[0].scope, 'Private');
+    assert.equal(queryDb(file, db => db.prepare("SELECT count(*) n FROM t_attribute WHERE Name='priority' AND Type='Integer'").get().n), 1);
     const reject = async mutation => {
       const response = await page.request.post(base + '/api/modeler/mutations', { data: { mutations: [mutation] } });
       assert.equal(response.status(), 400);

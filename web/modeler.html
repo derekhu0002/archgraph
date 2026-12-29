@@ -292,6 +292,17 @@
     #browser-dialog button { min-width:75px; }
     #browser-error { color:#a33; }
     #relationship-menu button.preferred { background:#d9ebfa; font-weight:600; }
+    #attribute-dialog { width:min(370px,94vw); background:#f1f1f1; border:1px solid #7992aa; padding:0 14px 14px; }
+    #attribute-dialog h2 { margin:0 -14px 10px; padding:7px 10px; background:#577ea5; color:white; }
+    #attribute-dialog .row { justify-content:flex-end; margin-top:12px; }
+    #attribute-error { color:#a33; }
+    #attribute-list { max-height:165px; overflow:auto; margin:4px 0; border:1px solid #c5cad0; background:white; }
+    #attribute-list details { padding:4px; border-bottom:1px solid #eee; overflow-wrap:anywhere; }
+    #attribute-list summary { cursor:pointer; }
+    #attribute-list pre { font:inherit; white-space:pre-wrap; margin:4px; }
+    #views .attribute-row { display:block; height:21px; padding:0 4px 0 18px; white-space:nowrap; border:none; background:transparent; }
+    #views .attribute-row:hover { background:#dfefff; }
+    .node-caption .attribute-line { border-top:1px solid #888; margin-top:3px; text-align:left; }
   </style>
 </head>
 <body>
@@ -492,6 +503,8 @@
         <label>名称</label><input id="prop-name">
         <label>类型（来自工作区 schema）</label><select id="prop-type"></select>
         <div id="prop-element-fields">
+          <div class="row"><strong>属性 (Attributes)</strong><button type="button" id="add-attribute">＋ 新建属性</button></div>
+          <div id="attribute-list"></div>
           <label>Alias</label><input id="prop-alias">
           <label>状态 (Status)</label><input id="prop-status">
         </div>
@@ -564,6 +577,20 @@
 
   <div id="toast-container" aria-live="polite"></div>
 
+  <dialog id="attribute-dialog">
+    <form id="attribute-form">
+      <h2>新建属性 · Attributes</h2>
+      <div id="attribute-owner"></div>
+      <label for="attribute-name">名称</label><input id="attribute-name" required autofocus>
+      <label for="attribute-type">类型</label><input id="attribute-type" value="String" required>
+      <label for="attribute-scope">可见性</label>
+      <select id="attribute-scope"><option>Public</option><option>Private</option><option>Protected</option><option>Package</option></select>
+      <label for="attribute-value">默认值</label><input id="attribute-value">
+      <label for="attribute-notes">说明</label><textarea id="attribute-notes" rows="3"></textarea>
+      <div id="attribute-error" role="alert"></div>
+      <div class="row"><button class="primary" id="attribute-save">确定</button><button type="button" id="attribute-cancel">取消</button></div>
+    </form>
+  </dialog>
   <dialog id="browser-dialog">
     <form id="browser-form">
       <h2 id="browser-title"></h2>

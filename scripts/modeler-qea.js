@@ -269,6 +269,11 @@ function readModelerModel(qeaPath, options = {}) {
       if (!relationshipProps.has(guid)) relationshipProps.set(guid, {});
       relationshipProps.get(guid)[text(row.property)] = text(row.value);
     }
+    const attributes = new Map();
+    for (const row of db.prepare('SELECT a.*, o.ea_guid AS owner FROM t_attribute a JOIN t_object o ON o.Object_ID=a.Object_ID ORDER BY a.Object_ID,a.Pos,a.ID').all()) {
+      if (!attributes.has(row.owner)) attributes.set(row.owner, []);
+      attributes.get(row.owner).push(attributeOut(row));
+    }
     const parentByGuid = new Map();
     for (const row of db.prepare(
       'SELECT o.ea_guid AS guid, p.ea_guid AS parentGuid FROM t_object o '
@@ -284,6 +289,7 @@ function readModelerModel(qeaPath, options = {}) {
       packages,
       elements: doc.elements.map((element) => ({
         ...element,
+        attributes: attributes.get(element.ea_guid) || [],
         properties: { ...(elementProps.get(text(element.ea_guid)) || {}) },
         parentGuid: parentByGuid.get(text(element.ea_guid)) || null,
       })),
@@ -604,6 +610,7 @@ function elementOut(db, row, context) {
     description: text(row.Note),
     status: text(row.Status),
     alias: text(row.Alias),
+    attributes: db.prepare('SELECT * FROM t_attribute WHERE Object_ID=? ORDER BY Pos,ID').all(row.Object_ID).map(attributeOut),
     properties: readTagMap(db, 't_objectproperties', 'Object_ID', row.Object_ID),
     parentGuid: parentRow ? text(parentRow.ea_guid) : null,
     packageGuid: db.prepare('SELECT ea_guid FROM t_package WHERE Package_ID=?').get(row.Package_ID)?.ea_guid || null,
@@ -743,6 +750,45 @@ function removeEmptyPackage(db, mutation) {
   db.prepare('DELETE FROM t_object WHERE Object_ID=?').run(obj.Object_ID);
   db.prepare('DELETE FROM t_package WHERE Package_ID=?').run(pkg.Package_ID);
   return { guid: pkg.ea_guid };
+}
+
+function attributeOut(row) {
+  return {
+    ea_guid: text(row.ea_guid), name: text(row.Name), type: text(row.Type),
+    scope: text(row.Scope), value: text(row.Default), description: text(row.Notes),
+    lowerBound: text(row.LowerBound), upperBound: text(row.UpperBound),
+    static: Boolean(row.IsStatic), collection: Boolean(row.IsCollection), ordered: Boolean(row.IsOrdered),
+    stereotype: text(row.Stereotype), classifier: text(row.Classifier),
+  };
+}
+
+function addAttribute(db, mutation) {
+  const owner = resolveObjectRow(db, mutation);
+  assertDraftElement(db, owner);
+  if (owner.Object_Type === 'Package') throw new Error('cannot add an attribute to a package');
+  const attr = mutation.attribute || {};
+  const name = text(attr.name).trim();
+  if (!name) throw new Error('attribute.name is required');
+  const guid = resolveProvidedGuid(attr.ea_guid) || newGuid();
+  assertGuidFree(db, 't_attribute', guid);
+  const pos = db.prepare('SELECT COALESCE(MAX(Pos),0)+16 AS next FROM t_attribute WHERE Object_ID=?').get(owner.Object_ID).next;
+  db.prepare('INSERT INTO t_attribute (Object_ID,ea_guid,Name,Type,Scope,"Default",Notes,Pos,LowerBound,UpperBound,IsStatic,IsCollection,IsOrdered,Stereotype,Classifier) '
+    + 'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(owner.Object_ID, guid, name, text(attr.type ?? 'String'),
+    text(attr.scope ?? 'Public'), text(attr.value), text(attr.description), pos, text(attr.lowerBound),
+    text(attr.upperBound), Number(!!attr.static), Number(!!attr.collection), Number(!!attr.ordered),
+    text(attr.stereotype), text(attr.classifier));
+  return { attribute: attributeOut(db.prepare('SELECT * FROM t_attribute WHERE ea_guid=?').get(guid)) };
+}
+
+function removeAttribute(db, mutation) {
+  const owner = resolveObjectRow(db, mutation);
+  assertDraftElement(db, owner);
+  const guid = resolveProvidedGuid(mutation.attributeGuid);
+  if (!guid) throw new Error('attributeGuid is required');
+  const row = db.prepare('SELECT * FROM t_attribute WHERE Object_ID=? AND ea_guid=?').get(owner.Object_ID, guid);
+  if (!row) throw new Error('No matching attribute found');
+  db.prepare('DELETE FROM t_attribute WHERE ID=?').run(row.ID);
+  return { attribute: attributeOut(row) };
 }
 
 function addElement(db, mutation, context) {
@@ -1252,6 +1298,8 @@ function dispatchMutation(db, mutation, context) {
   switch (mutation.type) {
     case 'addPackage': return addPackage(db, mutation);
     case 'removeEmptyPackage': return removeEmptyPackage(db, mutation);
+    case 'addAttribute': return addAttribute(db, mutation);
+    case 'removeAttribute': return removeAttribute(db, mutation);
     case 'addElement': return addElement(db, mutation, context);
     case 'updateElement': return updateElement(db, mutation, context);
     case 'removeElement': return removeElement(db, mutation, context);
