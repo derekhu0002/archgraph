@@ -16767,6 +16767,40 @@
           "description": "bin/archgraph-argo.js; package.json; scripts/modeler-cli.js; scripts/modeler-qea.js; scripts/modeler-service.js; web/modeler.html; web/modeler.js; tests/modeler-qea.test.js; tests/modeler-service.test.js; tests/modeler-cli-package.test.js; tests/acceptance-guardian.test.js; tests/overseer-ltm-layering.test.js; tests/ea-web-browser.test.js; tests/ea-web-shell.test.js"
         }
       ]
+    },
+    {
+      "id": "overseer-arg58-modeler-t1-001",
+      "type": "Business Object",
+      "name": "任务总结：自研建模工具 T1 archgraph-argo modeler 命令与 .qea 数据源接入（ARG-58）",
+      "description": "任务总结（2026-12-29 · ARG-58 · 项目经理·archgraph）。\n\n【结果与证据】\n1) 新增 bin archgraph-argo（modeler；保留 argo-deploy/argo-init 不变），package.json files 纳入 scripts/modeler-*.js + scripts/ea-web-service.js + web（含 modeler.html/modeler.js 与 vendored MaxGraph）；npm pack 134 文件，解包后 CLI 启动成功；干净临时目录 npm install tgz 后 npx archgraph-argo modeler 实测可启动（ArchiMate 3.2 / model.qea）。\n2) 数据层 scripts/modeler-qea.js：.qea 目标解析（--qea > ARGO_EA_QEA 存在文件 > 根唯一 *.qea，仓外合法，缺失/多义/旧格式清晰报错不修改文件）；语义读取复用 qea-draft-target + qea-semantic-mcp；几何读 t_diagramobjects(Rect*) / t_diagramlinks(Path/Geometry) 并解析 route points；区分 qea-working-model / canonical-projection。写入层支持元素/关系/图/成员/连接/几何/自动布局 CRUD，EA 表列与坐标约定（x 向右、y 向上、top>bottom、路径 x:y;x:y），类型/stereotype 来自 workspace schema bundle，写前备份 .argo/temp/qea-backups/ + file-lock 跨进程锁 + BEGIN IMMEDIATE 事务，schema_id/schema_view_id canonical 投影行只读，不写 canonical JSON/Neo4j，纯布局保持语义 draftRevision 不变（ARG-39）。\n3) Web 服务 scripts/modeler-service.js + HTML UI：GET info/schema/model/packages/elements/relationships/diagrams/geometry，POST /api/modeler/mutations 及 REST CRUD/几何/布局端点；默认 127.0.0.1:8787，支持 --workspace/--qea/--port/--host/--no-open。\n4) 测试：tests/modeler-qea.test.js（7 用例：目标解析/读写往返/EA 列与坐标/canonical 只读/布局 revision/双 schema/失败回滚）、tests/modeler-service.test.js、tests/modeler-cli-package.test.js（bin/manifest/npm pack 清单/CLI 启动/错误路径）；验收守护登记 3 条并挂载到图谱元素 modeler-t1-001。\n5) 验证：validateSystemArchitecture passed；npm test 978 tests / 978 pass / 0 fail / 0 skip（含修复既有 stale overseer-ltm 期望与无头浏览器探测）。commit：98b2430（feat modeler T1），872f252（图谱登记 WP modeler-t1-001 + AT）。\n\n【关键决策】\n- 语义读写不硬编码 ArchiMate/项目名：类型枚举与 EA MDG stereotype 映射均取 workspace schema bundle（默认 ArchiMate 3.2 与仓库自定义 Acme + UML 2 State Machine 实测通过）。\n- 语义读复用现有 qea 模块；模型器几何写独立成层（不改 qea_semantic_mcp 的 semantic-only 契约），以保持 ARG-39 纯布局不改 revision。\n- canonical-owned（schema_id tag / schema_view_id StyleEx / kg_sync_meta）目标在 update/remove/geometry/layout 全部拒绝。\n\n【踩坑与修复】\n- 症状：setRelationshipGeometry 报 SQLite 绑定 rowid undefined；原因：SELECT * FROM t_diagramlinks 不含 rowid；修复：SELECT rowid AS rowid, *。\n- 症状：既有 overseer-ltm-layering 断言失败（-ltm 视图新增 4 个近期记忆元素未入期望）；修复：按当前图谱补齐期望列表（未改图谱成员）。\n- 症状：既有 2 个浏览器验收因 chromium-1228 缺失被 skip；原因：probe 只探测 Windows AppData 路径；修复：probe 增加 Linux ~/.cache/ms-playwright 路径，复用已有 chromium-1148，真实浏览器用例执行通过（0 skip）。\n\n【本次 T2 目标】overseer-ltm-001 下元素 overseer-arg58-modeler-t1-001\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-arg58-modeler-t1-001",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "ACTIVE"
+        },
+        {
+          "name": "sessionDate",
+          "value": "2026-12-29"
+        },
+        {
+          "name": "issue",
+          "value": "ARG-58"
+        },
+        {
+          "name": "commit",
+          "value": "98b2430",
+          "description": "bin/archgraph-argo.js; package.json; scripts/modeler-cli.js; scripts/modeler-qea.js; scripts/modeler-service.js; web/modeler.html; web/modeler.js; tests/modeler-qea.test.js; tests/modeler-service.test.js; tests/modeler-cli-package.test.js; tests/acceptance-guardian.test.js; tests/overseer-ltm-layering.test.js; tests/ea-web-browser.test.js; tests/ea-web-shell.test.js"
+        },
+        {
+          "name": "commit",
+          "value": "872f252",
+          "description": "design/KG/SystemArchitecture.json; archgraph.qea（WP modeler-t1-001 + AT 登记）"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -20739,7 +20773,8 @@
         "overseer-insight-ai-modeling-4plus1-001",
         "overseer-arg43-tara-experiment-001",
         "overseer-arg46-article2-publish-001",
-        "overseer-arg47-tara-article-001"
+        "overseer-arg47-tara-article-001",
+        "overseer-arg58-modeler-t1-001"
       ],
       "included_relationships": [
         "overseer-wiki-eval-rel-001",

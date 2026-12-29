@@ -30,6 +30,7 @@ const MEMBERS_BY_VIEW = {
     'overseer-feedback-routine-diagnosis-skill-001', 'overseer-self-evolution-metrics-routine-001', 'overseer-site-refresh-0.26.2-001', 'overseer-vision-001',
     'overseer-insight-ai-modeling-4plus1-001', 'overseer-arg43-tara-experiment-001',
     'overseer-arg46-article2-publish-001', 'overseer-arg47-tara-article-001',
+    'overseer-arg58-modeler-t1-001',
     'overseer-wiki-eval-001', 'schema-ea-mdg-qea',
   ],
   'overseer-rules-001': [
