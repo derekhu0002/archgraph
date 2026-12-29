@@ -16801,6 +16801,43 @@
           "description": "design/KG/SystemArchitecture.json; archgraph.qea（WP modeler-t1-001 + AT 登记）"
         }
       ]
+    },
+    {
+      "id": "modeler-t3-001",
+      "type": "Work Package",
+      "name": "自研建模工具 T3：视图管理 + 自动布局与连线（几何写入 .qea）",
+      "parent": "1249",
+      "description": "ARG-60 / ARG-22：在 T1 基础层之上实现视图（图）管理、可切换自动布局与正交连线路由，唯一数据源为工作区 .qea，几何只写 EA 几何列。\n\n交付：\n1. 视图管理：包/图树（GET /api/modeler/tree）、EA diagram 类型清单（GET /api/modeler/diagram-types，24 种 EA 类型校验）；图列表/新建/重命名/编辑描述与类型/删除，图成员与图上连线增删；UI 左栏包/视图树 + 新建/编辑/删除视图，右栏成员与连线管理。\n2. 自动布局：扩展 argo/scripts/ea-diagram-layout.js，提供 layered（分层）/force（确定性力导向）/grid（网格）三种可切换算法，均确定性且遵守 EA 坐标（left<right、top>bottom），防重叠；layoutDiagram 支持 layout 参数与 route/reroute。\n3. 连线路由：新增 routeOrthogonal/routeEdges（正交折点，x:y;x:y 序列化），写入 t_diagramlinks.Path 与必要 Geometry（EDGE=1;）；addRelationship / addExistingRelationshipToDiagram 缺省路径自动布线；新增 routeDiagram mutation 与 POST /api/modeler/diagrams/:id/route；已有显式 Path 默认保留，reroute/route:true 时重算。\n4. 存储口径：仅写 .qea EA 几何列（t_diagramobjects Rect*、t_diagramlinks Path/Geometry），无私有 sidecar；纯布局/布线不改变语义 draftRevision（ARG-39），canonical 投影行与 canonical JSON 不动。\n5. 测试：tests/modeler-view-layout.test.js（7 测：布局引擎、路由、视图 CRUD/成员/连线、布局与路由重开一致、几何存储与 revision、双 schema、HTTP 服务），并登记 acceptance-guardian。全量 npm test 985 pass / 0 fail / 0 skip。",
+      "testcases": [
+        {
+          "name": "AT-modeler-t3-01",
+          "type": "Acceptance Test",
+          "Input": "tests/modeler-view-layout.test.js",
+          "acceptanceCriteria": "tests/modeler-view-layout.test.js",
+          "description": "GIVEN 临时 .qea fixture；WHEN 通过模型器/服务创建、重命名、编辑、删除视图并增删成员与图上连线；THEN 变更落盘 EA 表（t_diagram/t_diagramobjects/t_diagramlinks），重开 .qea 可见，EA diagram 类型按规格校验。"
+        },
+        {
+          "name": "AT-modeler-t3-02",
+          "type": "Acceptance Test",
+          "Input": "tests/modeler-view-layout.test.js",
+          "acceptanceCriteria": "tests/modeler-view-layout.test.js",
+          "description": "GIVEN 含元素与关系的视图；WHEN 在 layered/force/grid 间切换自动布局并自动正交布线；THEN 结果确定性、无重叠、遵守 EA 坐标（left<right、top>bottom），t_diagramlinks.Path 为 x:y;x:y 正交折点，重开 .qea 几何一致。"
+        },
+        {
+          "name": "AT-modeler-t3-03",
+          "type": "Acceptance Test",
+          "Input": "tests/modeler-view-layout.test.js",
+          "acceptanceCriteria": "tests/modeler-view-layout.test.js",
+          "description": "GIVEN 语义快照与 canonical 投影行；WHEN 执行纯布局/布线/拖动几何写入；THEN 只改 .qea EA 几何列，draftRevision 与语义表及 canonical 行不变，无私有 sidecar；默认与自定义 schema 双模式及 HTTP 服务端点通过。"
+        }
+      ],
+      "attributes": [
+        {
+          "name": "commit",
+          "value": "245228e",
+          "description": "argo/scripts/ea-diagram-layout.js; scripts/modeler-qea.js; scripts/modeler-service.js; web/modeler.html; web/modeler.js; tests/modeler-view-layout.test.js; tests/acceptance-guardian.test.js"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -20140,7 +20177,8 @@
         "2766",
         "subgraph-semantic-retrieval-001",
         "ea-tooling-diagram-001",
-        "modeler-t1-001"
+        "modeler-t1-001",
+        "modeler-t3-001"
       ],
       "included_relationships": [
         "1980",
