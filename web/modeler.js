@@ -26,7 +26,7 @@ const state = {
   resizeHandler: null,
   saveState: 'saved',
   dirty: false,
-  gridVisible: false,
+  gridVisible: true,
   snapToGrid: true,
   guidesEnabled: true,
   marquee: null,
@@ -151,22 +151,71 @@ function updateZoomStatus() {
   const graph = state.graph;
   const scale = graph && graph.getView ? graph.getView().scale : state.zoom;
   state.zoom = Number.isFinite(scale) ? scale : 1;
+  el('map-scale').value = Math.round(state.zoom * 100);
   const pct = `${Math.round(state.zoom * 100)}%`;
   if (el('zoom-display')) el('zoom-display').textContent = pct;
   if (el('status-zoom')) el('status-zoom').textContent = `缩放 ${pct}`;
   updateCanvasChrome();
 }
 
+// Render the overview in view coordinates, including routed edge bends.
+function drawOverview() {
+  const map = el('overview');
+  const ctx = map.getContext('2d');
+  ctx.clearRect(0, 0, map.width, map.height);
+  map.onclick = null;
+  const graph = state.graph;
+  if (!graph || !state.currentDiagram) return;
+  const view = graph.getView();
+  const bounds = graph.getGraphBounds();
+  if (!bounds.width || !bounds.height) return;
+  const ratio = Math.min((map.width - 32) / bounds.width, (map.height - 32) / bounds.height);
+  const dx = (map.width - bounds.width * ratio) / 2 - bounds.x * ratio;
+  const dy = (map.height - bounds.height * ratio) / 2 - bounds.y * ratio;
+  ctx.save();
+  ctx.setTransform(ratio, 0, 0, ratio, dx, dy);
+  ctx.lineWidth = 2 / ratio;
+  ctx.strokeStyle = '#343434';
+  const model = graph.getDataModel();
+  const geometry = state.currentDiagram.geometry;
+  for (const link of geometry.links) {
+    const edge = view.getState(model.getCell(edgeCellId(link.ea_guid)));
+    ctx.beginPath();
+    for (const pt of edge?.absolutePoints || []) if (pt) ctx.lineTo(pt.x, pt.y);
+    ctx.stroke();
+  }
+  for (const node of geometry.elements) {
+    const box = view.getState(model.getCell(vertexCellId(node.ea_guid)));
+    if (!box) continue;
+    ctx.fillStyle = 'white';
+    ctx.fillRect(box.x, box.y, box.width, box.height);
+    ctx.strokeRect(box.x, box.y, box.width, box.height);
+  }
+  const {clientWidth: w, clientHeight: h} = graph.container;
+  ctx.fillStyle = 'rgba(68,130,184,.14)';
+  ctx.strokeStyle = '#2879be';
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeRect(0, 0, w, h);
+  ctx.restore();
+  map.onclick = event => {
+    const x = (event.offsetX * map.width / map.clientWidth - dx) / ratio;
+    const y = (event.offsetY * map.height / map.clientHeight - dy) / ratio;
+    view.setTranslate(view.translate.x + (w / 2 - x) / view.scale, view.translate.y + (h / 2 - y) / view.scale);
+    updateCanvasChrome();
+  };
+}
+
 function updateCanvasChrome() {
+  drawOverview();
   const graph = state.graph;
   const container = el('graph-container');
   if (!container) return;
   const scale = graph && graph.getView ? graph.getView().scale : state.zoom;
   const translate = graph && graph.getView ? graph.getView().translate : { x: 0, y: 0 };
-  const size = 20 * (Number.isFinite(scale) ? scale : 1);
+  const size = 10 * (Number.isFinite(scale) ? scale : 1);
   container.style.setProperty('--grid-size', `${size}px`);
-  container.style.setProperty('--grid-x', `${Number.isFinite(translate.x) ? translate.x % size : 0}px`);
-  container.style.setProperty('--grid-y', `${Number.isFinite(translate.y) ? translate.y % size : 0}px`);
+  container.style.setProperty('--grid-x', `${Number.isFinite(translate.x) ? (translate.x * scale - size / 2) % size : 0}px`);
+  container.style.setProperty('--grid-y', `${Number.isFinite(translate.y) ? (translate.y * scale - size / 2) % size : 0}px`);
 }
 
 function updateStatusBar() {
@@ -581,6 +630,19 @@ function renderViews() {
 }
 
 function renderDiagramControls() {
+  const active = state.currentDiagram;
+  const title = active?.name || active?.view_name || '未打开视图';
+  el('sheet-title').textContent = title;
+  el('diagram-notes').textContent = active?.description || '';
+  const summary = el('diagram-summary');
+  summary.replaceChildren();
+  for (const [key, value] of [['名称', title], ['类型', active?.type], ['元素', active?.geometry?.elements.length], ['关系', active?.geometry?.links.length]]) {
+    const label = document.createElement('dt');
+    label.textContent = key;
+    const field = document.createElement('dd');
+    field.title = field.textContent = value ?? '—';
+    summary.append(label, field);
+  }
   const diagramTypes = (state.tree && state.tree.diagramTypes) || state.schema.diagramTypes || ['Logical'];
   populateSelect(el('new-diagram-package'), state.model.packages.map((pkg) => ({ value: pkg.ea_guid, label: pkg.name || pkg.ea_guid })));
   populateSelect(el('new-diagram-type'), diagramTypes);
@@ -977,16 +1039,32 @@ function destroyGraph() {
   }
 }
 
+function vertexCaption(element, placed) {
+  const caption = document.createElement('div');
+  caption.className = 'node-caption';
+  const type = document.createElement('small');
+  type.textContent = element?.type || '';
+  caption.classList.toggle('component', /component/i.test(type.textContent));
+  const name = document.createElement('b');
+  name.textContent = element?.name || placed.name || placed.ea_guid;
+  caption.title = name.textContent;
+  caption.append(type, name);
+  return caption;
+}
+
 function vertexStyle(element) {
   const canonical = Boolean(element && element.provenance === 'canonical-projection');
   return {
-    rounded: 1,
+    rounded: /service|process|function/i.test(element?.type || '') ? 1 : 0,
+    fontFamily: 'Segoe UI, Microsoft YaHei UI, sans-serif',
+    fontStyle: 1,
+    overflow: 'hidden',
     whiteSpace: 'wrap',
-    fillColor: canonical ? '#2c2638' : '#1d3044',
-    strokeColor: canonical ? '#b28cff' : '#4da3ff',
+    fillColor: canonical ? '#faf9ff' : '#ffffff',
+    strokeColor: canonical ? '#695886' : '#222222',
     dashed: canonical ? 1 : 0,
-    fontColor: '#e6edf3',
-    fontSize: 12,
+    fontColor: '#141414',
+    fontSize: 11,
     movable: canonical ? 0 : 1,
     resizable: 0,
   };
@@ -997,10 +1075,11 @@ function edgeStyle(rel) {
   return {
     edgeStyle: 'orthogonalEdgeStyle',
     rounded: 0,
-    endArrow: 'block',
-    endFill: 1,
-    strokeColor: canonical ? '#b28cff' : '#8fb4d9',
-    fontColor: '#9fb0c0',
+    endArrow: 'open',
+    endFill: 0,
+    strokeColor: canonical ? '#695886' : '#343434',
+    fontColor: '#242424',
+    labelBackgroundColor: '#ffffff',
     fontSize: 10,
     dashed: canonical ? 1 : 0,
   };
@@ -1012,6 +1091,7 @@ function renderCanvas() {
   container.innerHTML = '';
   const diagram = state.currentDiagram;
   if (!diagram) {
+    drawOverview();
     el('canvas-hint').textContent = '请从左侧选择一个视图开始建模。';
     return;
   }
@@ -1023,6 +1103,8 @@ function renderCanvas() {
   const graph = new lib.Graph(container);
   state.graph = graph;
   graph.setCellsEditable(false);
+  const defaultLabel = graph.getLabel.bind(graph);
+  graph.getLabel = cell => cell?.value instanceof HTMLElement ? cell.value : defaultLabel(cell);
   graph.setPanning(true);
   const panningHandler = getPanningHandler();
   if (panningHandler) panningHandler.useLeftButtonForPanning = true;
@@ -1035,6 +1117,7 @@ function renderCanvas() {
       lib.InternalEvent.consume(evt);
     }, container);
   } catch { /* zoom is optional */ }
+  graph.getView().addListener(lib.InternalEvent.TRANSLATE, updateCanvasChrome);
   try { graph.addListener(lib.InternalEvent.PAN, () => updateCanvasChrome()); } catch { /* pan listener optional */ }
   graph.getSelectionModel().addListener(lib.InternalEvent.CHANGE, onGraphSelectionChange);
   graph.addListener(lib.InternalEvent.MOVE_CELLS, () => { handleCellsMoved().catch(() => {}); });
@@ -1053,7 +1136,7 @@ function renderCanvas() {
       graph.insertVertex({
         parent,
         id: vertexCellId(placed.ea_guid),
-        value: `${(element && element.name) || placed.name || placed.ea_guid}\n${(element && element.type) || ''}`,
+        value: vertexCaption(element, placed),
         x: rect.left,
         y: -rect.top,
         width: Math.max(20, rect.right - rect.left),
@@ -1117,6 +1200,15 @@ function renderCanvas() {
   if (state.needFit) {
     state.needFit = false;
     fitCanvas();
+    // Preserve a readable opening scale for large drawings. Explicit Fit still shows the entire sheet.
+    const view = graph.getView();
+    if (view.scale < 0.75 && container.clientWidth >= 600) {
+      const bounds = graph.getGraphBounds();
+      const cx = (bounds.x + bounds.width / 2) / view.scale - view.translate.x;
+      const cy = (bounds.y + bounds.height / 2) / view.scale - view.translate.y;
+      const scale = 0.75;
+      view.scaleAndTranslate(scale, container.clientWidth / (2 * scale) - cx, container.clientHeight / (2 * scale) - cy);
+    }
   }
   if (state.multiSelection.length > 1) {
     const cells = state.multiSelection
@@ -2274,6 +2366,16 @@ function bindSplitter(splitterId, side) {
 }
 
 function bindEvents() {
+  el('browser-tab').onclick = toggleLeftPanel;
+  el('hide-inspector').onclick = toggleRightPanel;
+  el('map-in').onclick = zoomInCanvas;
+  el('map-out').onclick = zoomOutCanvas;
+  el('map-fit').onclick = fitCanvas;
+  el('map-scale').oninput = event => {
+    state.graph?.zoomTo(Number(event.target.value) / 100);
+    updateZoomStatus();
+  };
+  new ResizeObserver(updateCanvasChrome).observe(el('graph-container'));
   el('btn-refresh').addEventListener('click', () => {
     showLoading(true, '刷新模型中…');
     refresh({ showLoading: true }).then(() => feedback('模型已刷新', 'ok')).catch((error) => feedback(error.message, 'error'));
@@ -2577,7 +2679,7 @@ function initModeler() {
   loadRecentDiagrams();
   const prefs = readPanelPrefs();
   const narrow = window.innerWidth <= 900;
-  const leftCollapsed = typeof prefs.leftCollapsed === 'boolean' ? prefs.leftCollapsed : narrow;
+  const leftCollapsed = typeof prefs.leftCollapsed === 'boolean' ? prefs.leftCollapsed : window.innerWidth < 1250;
   const rightCollapsed = typeof prefs.rightCollapsed === 'boolean' ? prefs.rightCollapsed : narrow;
   applyPanelState({ leftCollapsed, rightCollapsed }, false);
   try {

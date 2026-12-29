@@ -11,10 +11,6 @@ const ROOT = path.resolve(__dirname, '..');
 const TEMPLATE = path.join(ROOT, 'argo', 'defaults', 'EA-model-template.qea');
 const BIN = path.join(ROOT, 'bin', 'archgraph-argo.js');
 
-function npmCommand() {
-  return process.platform === 'win32' ? 'npm.cmd' : 'npm';
-}
-
 test('modeler-package: package.json ships the archgraph-argo bin and modeler runtime files', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   assert.equal(manifest.bin['archgraph-argo'], 'bin/archgraph-argo.js');
@@ -40,11 +36,15 @@ test('modeler-package: package.json ships the archgraph-argo bin and modeler run
 });
 
 test('modeler-package: npm pack file list contains the modeler service, CLI, UI, and vendored MaxGraph', () => {
-  const result = spawnSync(npmCommand(), ['pack', '--dry-run', '--ignore-scripts', '--json'], {
+  // Windows requires a command interpreter for .cmd launchers. Only pass fixed arguments.
+  const windows = process.platform === 'win32';
+  const args = ['pack', '--dry-run', '--ignore-scripts', '--json'];
+  const result = spawnSync(windows ? 'cmd.exe' : 'npm', windows ? ['/d', '/c', 'npm.cmd', ...args] : args, {
     cwd: ROOT,
     encoding: 'utf8',
     maxBuffer: 32 * 1024 * 1024,
   });
+  assert.ifError(result.error);
   assert.equal(result.status, 0, `npm pack --dry-run failed: ${result.stderr}`);
   const parsed = JSON.parse(result.stdout);
   const files = new Set((parsed[0]?.files || []).map((entry) => entry.path));

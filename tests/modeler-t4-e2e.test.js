@@ -142,6 +142,11 @@ test('AT-modeler-t4-01：EA 风格外壳/菜单工具栏状态栏/搜索导航�
     await page.goto(`${base}/`);
     await waitLoaded(page);
 
+    // GIVEN a loaded workspace WHEN viewed at desktop width THEN the diagram has a light drafting surface and docked inspector.
+    assert.equal(await page.locator('#graph-container').evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(255, 255, 255)');
+    assert.ok((await page.locator('#toolbar').boundingBox()).height <= 58);
+    assert.ok(await page.locator('#overview').isVisible());
+    assert.ok(await page.locator('#sheet-title').isVisible());
     // shell: menu bar, toolbar, three-column workspace, status bar
     for (const menu of ['file', 'edit', 'view', 'create', 'help']) {
       assert.equal(await page.locator(`.menu-trigger[data-menu-trigger="${menu}"]`).isVisible(), true, `menu ${menu} visible`);
@@ -218,6 +223,14 @@ test('AT-modeler-t4-01：EA 风格外壳/菜单工具栏状态栏/搜索导航�
     await page.locator(`#graph-container [data-modeler-guid="${client.ea_guid}"]`).waitFor({ state: 'visible', timeout: 10000 });
     await page.locator(`#graph-container [data-modeler-guid="${serviceEl.ea_guid}"]`).waitFor({ state: 'visible', timeout: 10000 });
 
+    // GIVEN a populated diagram WHEN using Pan & Zoom THEN the viewport moves and Fit restores it.
+    await page.click('#map-in');
+    const panTarget = page.locator(`#graph-container [data-modeler-guid="${client.ea_guid}"]`);
+    const beforePan = await panTarget.boundingBox();
+    await page.locator('#overview').click({ position: { x: 20, y: 30 } });
+    assert.notEqual((await panTarget.boundingBox()).x, beforePan.x);
+    await page.click('#map-fit');
+
     // toolbar zoom / grid / snap / guides / export
     const zoomBefore = await page.locator('#zoom-display').innerText();
     await page.click('#btn-zoom-in');
@@ -250,6 +263,10 @@ test('AT-modeler-t4-01：EA 风格外壳/菜单工具栏状态栏/搜索导航�
     const panNodeAfter = await page.locator(`[data-modeler-guid="${client.ea_guid}"]`).boundingBox();
     assert.ok(Math.abs(panNodeAfter.x - panNodeBefore.x) > 5 || Math.abs(panNodeAfter.y - panNodeBefore.y) > 5, 'dragging blank canvas pans the view');
     await page.click('#btn-fit');
+    // GIVEN the default dotted sheet WHEN toggled off THEN the grid disappears.
+    assert.equal(await page.locator('#graph-container').evaluate(node => node.classList.contains('grid-on')), true);
+    await page.click('#btn-grid');
+    assert.equal(await page.locator('#graph-container').evaluate(node => node.classList.contains('grid-on')), false);
     await page.click('#btn-grid');
     assert.equal(await page.locator('#graph-container').evaluate((node) => node.classList.contains('grid-on')), true, 'grid overlay enabled');
     assert.equal(await page.locator('#btn-grid').evaluate((node) => node.classList.contains('active')), true);
