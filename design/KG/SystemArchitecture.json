@@ -17051,6 +17051,35 @@
           "description": "design/KG/SystemArchitecture.json; archgraph.qea; tests/overseer-ltm-layering.test.js（AT 更新 + ARG-66 T2 任务总结 + 成员清单同步）"
         }
       ]
+    },
+    {
+      "id": "overseer-arg64-accept-t4-a4-001",
+      "type": "Business Object",
+      "name": "任务总结：A4 验收 T4 自研建模工具 EA 一致操作界面体验（ARG-64）",
+      "description": "任务总结（2026-12-29 · ARG-64 · 项目经理·archgraph / 独立复测验收）。\n\n【结果与证据】A4 验收结论：T4（ARG-62）全部 AC1–AC5 PASS，未发现缺陷，无需修复任务。验收时 HEAD eeec86d（T4 代码 commit e8fd062、登记 aa4310a）。\n1) 独立重跑 tests/modeler-t4-e2e.test.js：2/2 pass，0 fail，0 skip（真实 Chromium，AT-modeler-t4-01 ~6.1s、AT-modeler-t4-02 ~1.1s）。\n2) modeler 相关 8 个测试文件：30/30 pass，0 fail，0 skip（含 T1/T2/T3/T4 + acceptance-guardian，guardian 在 line 114 登记 T4）。\n3) 全量 npm test：992 tests / 992 pass / 0 fail / 0 skip（~309.9s）。\n4) 自写独立浏览器探针（临时 .qea fixture，/tmp 脚本不入仓）：19 项检查全 PASS——五菜单+工具栏+状态栏、左<画布<右三栏几何、状态栏 .qea 路径与已保存、? 快捷键说明、模型树右键菜单、独立创建视图+元素渲染、菜单切换网格、右分隔条调宽、无外部网络请求（零构建本地资源）、无控制台/页面错误、760px 窄屏默认折叠且画布 >600px、左抽屉可开。三张截图人工检查（外壳/建模/窄屏）。\n5) npm pack --dry-run：web/modeler.html、web/modeler.js、web/vendor/maxgraph/* 均在包内；package.json files 含 web 与 scripts/modeler-*.js，无构建步骤。\n6) 代码复核：web/modeler.html（顶部菜单/工具栏/三栏/splitter/状态栏/对话框/toast/窄屏 @media<=900px）；web/modeler.js（getPlugin('PanningHandler'/'SelectionHandler') 配置平移与对齐辅助线 L297-312、快捷键 L2549-2570、右键上下文/树菜单 L2502-2524）。\n\n【关键决策】验收以独立重跑真实浏览器 E2E + 全量 npm test + 自写探针 + 代码/打包复核四种证据交叉确认；无缺陷故不建修复任务。\n\n【踩坑与修复】无产品缺陷。运行环境注意：本任务 Paperclip 本地桥接进程曾退出导致 $PAPERCLIP_API_URL 端口拒绝连接，改用同 agent 同队列的存活桥接端口完成文档/评论/PATCH 写入；Chromium 位于 /root/.cache/ms-playwright/chromium-1148/chrome-linux/chrome（测试 probeBrowser 自带回退可找到）。\n\n【本次 T2 目标】overseer-validation-001 下元素 overseer-arg64-accept-t4-a4-001",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "COMPLETED"
+        },
+        {
+          "name": "sessionDate",
+          "value": "2026-12-29"
+        },
+        {
+          "name": "issue",
+          "value": "ARG-64"
+        },
+        {
+          "name": "commit",
+          "value": "eeec86d",
+          "description": "验收时 HEAD（T4 代码 e8fd062 / 登记 aa4310a）"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -22217,7 +22246,8 @@
         "overseer-validation-qea-fast-001",
         "overseer-qea-draft-perf-validation-001",
         "overseer-verify-0-30-22-release-001",
-        "overseer-verify-0-30-23-release-001"
+        "overseer-verify-0-30-23-release-001",
+        "overseer-arg64-accept-t4-a4-001"
       ],
       "included_relationships": []
     },
