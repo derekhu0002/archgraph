@@ -661,6 +661,59 @@ function chooseDiagram(locator, options = {}) {
   return true;
 }
 
+function openElementUsage(guid) {
+  const element = findElement(guid);
+  if (!element) return;
+  const dialog = el('usage-dialog'), list = el('usage-list');
+  const current = diagramLocator(state.currentDiagram);
+  const packages = new Map(state.model.packages.map(pkg => [pkg.ea_guid, pkg]));
+  list.replaceChildren();
+  for (const diagram of state.model.diagrams) {
+    if (!diagram.geometry?.elements?.some(item => item.ea_guid === guid)) continue;
+    const path = [], seen = new Set();
+    let pkg = packages.get(diagram.packageGuid);
+    while (pkg && !seen.has(pkg.ea_guid)) {
+      seen.add(pkg.ea_guid);
+      path.unshift(pkg.name);
+      pkg = packages.get(pkg.parentGuid);
+    }
+    const id = diagramLocator(diagram);
+    const label = [diagram.name, diagramLabel(diagram), path.join(' / '), id === current ? '当前图' : '']
+      .filter(Boolean).join('　·　');
+    const option = new Option(label, id);
+    option.title = label;
+    list.add(option);
+  }
+  const count = list.length;
+  el('usage-element').textContent = element.name + (count ? '　共 ' + count + ' 张图' : '　尚未出现在任何图中');
+  list.hidden = !count;
+  list.selectedIndex = count ? 0 : -1;
+  el('usage-open').disabled = !count;
+  const open = () => {
+    if (!list.value) return;
+    dialog.close();
+    if (list.value !== current && !chooseDiagram(list.value)) return;
+    selectObject('element', guid, { selectCell:true });
+    const graph = state.graph;
+    const view = graph.getView();
+    const box = view.getState(graph.getDataModel().getCell(vertexCellId(guid)));
+    if (!box) return;
+    const canvas = graph.container;
+    view.setTranslate(view.translate.x + (canvas.clientWidth / 2 - box.x - box.width / 2) / view.scale,
+      view.translate.y + (canvas.clientHeight / 2 - box.y - box.height / 2) / view.scale);
+    updateCanvasChrome();
+    canvas.focus({ preventScroll:true });
+  };
+  el('usage-open').onclick = open;
+  el('usage-cancel').onclick = () => dialog.close();
+  list.ondblclick = open;
+  list.onkeydown = event => {
+    if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); open(); }
+  };
+  dialog.showModal();
+  (count ? list : el('usage-cancel')).focus();
+}
+
 function navigateToObject(kind, guid) {
   if (kind === 'diagram') {
     chooseDiagram(guid, { record: true });
@@ -3337,6 +3390,7 @@ function openShortcutsDialog() {
     '<table>',
     '<tr><td>双击属性 / Enter / F2</td><td>打开属性表，切换行可保留未保存的修改</td></tr>',
     '<tr><td>↑ / ↓</td><td>在浏览器中选择相邻对象，注释随选择切换</td></tr>',
+    '<tr><td>Ctrl+U</td><td>查找选中元素所在的图，双击或按回车打开并居中</td></tr>',
     '<tr><td>Ctrl+S</td><td>保存当前注释或表单。在属性窗口中保存所有已修改的行</td></tr>',
     '<tr><td>Ctrl+Shift+A / C / D</td><td>选中连线后切换自动路由、自定义或直连</td></tr>',
     '<tr><td>Ctrl + 单击</td><td>在自定义或正交线上添加拐点，单击已有拐点移除</td></tr>',
@@ -4109,7 +4163,14 @@ function bindEvents() {
   window.addEventListener('keydown', (event) => {
     const tag = (event.target && event.target.tagName) || '';
     const editing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag);
-    if (el('appearance-dialog').open || el('route-dialog').open || el('attribute-dialog').open || el('browser-dialog').open || (!relationshipMenu.hidden && event.key !== 'Escape')) return;
+    if (el('usage-dialog').open || el('appearance-dialog').open || el('route-dialog').open || el('attribute-dialog').open || el('browser-dialog').open || (!relationshipMenu.hidden && event.key !== 'Escape')) return;
+    if (event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'u' &&
+        !editing && !event.target.isContentEditable && state.selection?.kind === 'element' &&
+        !inspectorTarget && el('dialog-backdrop').hidden) {
+      event.preventDefault();
+      if (!state.busy && !event.repeat) openElementUsage(state.selection.eaGuid);
+      return;
+    }
     if ((!editing || event.target.id === 'connector-style') && connectors.keydown(event)) { event.preventDefault(); return; }
     if (event.key === 'Escape') {
       if (state.canvasGesture) { event.preventDefault(); cancelCanvasGesture(); return; }

@@ -1858,3 +1858,72 @@ test('AT-modeler-t4-17: top captions and independently movable connector labels 
     assert.deepEqual(route(),moved);
     assert.ok(near(await center(label),expected));
   }));
+
+test('AT-modeler-t4-18: Ctrl+U lists diagram occurrences and centers the selected element', t =>
+  connectorScenario(t, async ({ page, sourceGuid, shape, center }) => {
+    // GIVEN two occurrences and a third diagram with a different, identically named element
+    const guid = () => '{' + require('node:crypto').randomUUID().toUpperCase() + '}';
+    const second = guid(), third = guid(), other = guid(), unused = guid();
+    const first = await page.inputValue('#diagram-quick-switch');
+    const model = await fetchModel(new URL(page.url()).origin);
+    const packageGuid = model.packages.find(p => !p.parentGuid).ea_guid;
+    const geometry = { left: 1800, right: 1960, top: -950, bottom: -1030 };
+    const result = await page.request.post(new URL('/api/modeler/mutations', page.url()).href, { data: { mutations: [
+      ...[second,third].map((ea_guid,i) => ({ type:'addDiagram', packageGuid, diagram:{ ea_guid, name:'Sheet ' + i } })),
+      { type:'addExistingElementToDiagram', diagramGuid:second, guid:sourceGuid, geometry },
+      { type:'addElement', packageGuid, diagramGuid:third, geometry,
+        element:{ ea_guid:other, name:'Source', type:'Application Component' } },
+      { type:'addElement', packageGuid, element:{ ea_guid:unused, name:'Unused', type:'Application Component' } },
+    ] } });
+    assert.equal(result.status(), 200, await result.text());
+    await page.reload();
+    await waitLoaded(page);
+    await page.selectOption('#diagram-quick-switch', third);
+    const browser = id => page.locator('.browser-node[data-id="' + id + '"]');
+    const list = page.locator('#usage-list');
+    const check = async id => {
+      assert.equal(await page.inputValue('#diagram-quick-switch'), id);
+      assert.equal(await shape(sourceGuid).getAttribute('data-modeler-selected'), 'true');
+      const [x,y] = await center(shape(sourceGuid));
+      const [cx,cy] = await center(page.locator('#graph-container'));
+      assert.ok(Math.hypot(cx-x,cy-y) < 3, JSON.stringify({x,y,cx,cy}));
+    };
+    // WHEN invoked from the browser THEN only real occurrences are available, including unopened diagrams.
+    await browser(sourceGuid).click();
+    await page.keyboard.press('Control+u');
+    await list.waitFor();
+    assert.deepEqual((await list.locator('option').evaluateAll(os => os.map(o => o.value))).sort(), [first,second].sort());
+    await list.selectOption(second);
+    await page.keyboard.press('Enter');
+    await check(second);
+    // WHEN invoked from the canvas THEN cancel preserves the selection and opening recenters.
+    await shape(sourceGuid).click();
+    await page.keyboard.press('Control+u');
+    await list.waitFor();
+    await page.keyboard.press('Escape');
+    await check(second);
+    await page.keyboard.press('Control+u');
+    await list.selectOption(first);
+    await page.click('#usage-open');
+    await check(first);
+    // WHEN reopening the current diagram after a pan THEN center even an already visible cell.
+    const [x,y] = await center(page.locator('#graph-container'));
+    await page.mouse.move(x,y);
+    await page.mouse.down({ button:'middle' });
+    await page.mouse.move(x+72,y+50,{ steps:5 });
+    await page.mouse.up({ button:'middle' });
+    assert.ok((await center(shape(sourceGuid)))[0] > x+60);
+    await page.keyboard.press('Control+u');
+    await list.selectOption(first);
+    const bounds = await list.boundingBox();
+    const index = await list.evaluate(n => n.selectedIndex);
+    const height = await list.locator('option').first().evaluate(o => o.offsetHeight);
+    await page.mouse.dblclick(bounds.x+35, bounds.y+6+(index+.5)*height);
+    await page.waitForSelector('#usage-dialog', { state:'hidden' });
+    await check(first);
+    await browser(unused).click();
+    await page.keyboard.press('Control+u');
+    assert.ok(await page.isVisible('#usage-dialog'));
+    assert.ok(await page.isDisabled('#usage-open'));
+    assert.equal(await list.locator('option').count(), 0);
+  }));

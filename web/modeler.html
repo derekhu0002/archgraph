@@ -331,12 +331,17 @@
     .browser-node[data-kind=package]:before { content:""; width:14px; height:10px; background:#ffe296; border:1px solid #aa8644; box-shadow:inset 0 2px #fff3b6; }
     .browser-node[data-kind=diagram]:before { content:""; width:12px; height:12px; border:1px solid #6386a8; background:linear-gradient(45deg,#bddcff 30%,white 30% 65%,#d6e8ac 65%); }
     .browser-node.current { font-weight:600; color:#175488; }
-    #browser-dialog { width:min(370px,94vw); border:1px solid #7992aa; background:#f1f1f1; padding:0 14px 14px; box-shadow:0 9px 25px #0003; }
-    #browser-dialog::backdrop { background:#2342; }
-    #browser-title { margin:0 -14px 10px; padding:7px 10px; background:#577ea5; color:white; }
+    #browser-dialog { width:min(370px,94vw); }
+    #usage-dialog { width:min(560px,94vw); color:#222; }
+    #usage-element { overflow-wrap:anywhere; margin:8px 0; }
+    #usage-list { width:100%; height:min(245px,48vh); background:white; color:#222; overflow:auto; }
+    #usage-list option { padding:4px 6px; }
+    :is(#usage-dialog,#browser-dialog) { border:1px solid #7992aa; background:#f1f1f1; padding:0 14px 14px; box-shadow:0 9px 25px #0003; }
+    :is(#usage-dialog,#browser-dialog)::backdrop { background:#2342; }
+    #usage-title, #browser-title { margin:0 -14px 10px; padding:7px 10px; background:#577ea5; color:white; }
     #browser-parent { color:#45617b; overflow-wrap:anywhere; }
-    #browser-dialog .row { justify-content:flex-end; margin-top:12px; }
-    #browser-dialog button { min-width:75px; }
+    :is(#usage-dialog,#browser-dialog) .row { justify-content:flex-end; margin-top:12px; }
+    :is(#usage-dialog,#browser-dialog) button { min-width:75px; }
     #browser-error { color:#a33; }
     #relationship-menu button.preferred { background:#d9ebfa; font-weight:600; }
     #route-dialog { width:min(396px,95vw); color:#222; background:#f1f1f1; border:1px solid #7992aa; padding:0 14px 14px; box-shadow:0 8px 24px #0003; }
@@ -800,6 +805,15 @@
         <button type="button" id="attribute-cancel">取消</button>
       </div>
     </form>
+  </dialog>
+  <dialog id="usage-dialog" aria-labelledby="usage-title">
+    <h3 id="usage-title">查找元素所在的图</h3>
+    <p id="usage-element"></p>
+    <select id="usage-list" size="10" aria-label="所在图列表"></select>
+    <div class="row">
+      <button id="usage-open" class="primary">打开</button>
+      <button id="usage-cancel">取消</button>
+    </div>
   </dialog>
   <dialog id="browser-dialog">
     <form id="browser-form">
