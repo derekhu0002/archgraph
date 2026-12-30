@@ -17,6 +17,7 @@
     "scripts/modeler-styles.js",
     "scripts/modeler-mdg.js",
     "scripts/modeler-service.js",
+    "scripts/modeler-search.js",
     "web",
     "argo/scripts",
     "argo/schema",

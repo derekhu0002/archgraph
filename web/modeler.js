@@ -1,3 +1,4 @@
+import { installSearch } from './modeler-search.js';
 import '/vendor/maxgraph/maxgraph.js';
 import { installSketch } from './modeler-sketch.js';
 import { connectorTools } from './modeler-connectors.js';
@@ -624,6 +625,26 @@ function closeSheet(id) {
   chooseDiagram(ids[index+1] || ids[index-1] || null, { closing: true });
 }
 
+let projectSearch;
+function navigateSearchRow(guid) {
+  if (!guid) return false;
+  for (const [kind,items] of [['package',state.model.packages],['diagram',state.model.diagrams],['element',state.model.elements],['relationship',state.model.relationships]]) {
+    const item = items.find(entry => entry.ea_guid?.toLowerCase() === guid.toLowerCase());
+    if (!item) continue;
+    el('sql-search').hidden = true;
+    renderSheets();
+    if (kind === 'package') {
+      findInProject(item.ea_guid);
+      el('views').querySelector('.browser-node[data-id="' + CSS.escape(item.ea_guid) + '"]')?.click();
+    } else {
+      navigateToObject(kind,kind==='diagram' ? diagramLocator(item) : item.ea_guid);
+      if (kind==='element') findInProject(item.ea_guid);
+    }
+    return true;
+  }
+  return false;
+}
+
 function renderSheets() {
   const strip = el('sheet-strip');
   const active = diagramLocator(state.currentDiagram);
@@ -642,7 +663,7 @@ function renderSheets() {
     if (id === active) tab.id = 'sheet-title';
     tab.textContent = diagram.name || diagram.view_name || id;
     tab.title = tab.textContent + ' · ' + diagramLabel(diagram);
-    tab.onclick = () => { if (id !== active) chooseDiagram(id); };
+    tab.onclick = () => { if (!el('sql-search').hidden) { el('sql-search').hidden = true; renderSheets(); } if (id !== active) chooseDiagram(id); };
     const close = document.createElement('button');
     close.className = 'close-sheet';
     close.textContent = '×';
@@ -662,6 +683,7 @@ function renderSheets() {
   try {
     sessionStorage.setItem(sheetStorageKey(), JSON.stringify({ ids:[...openSheets.keys()], active }));
   } catch { /* tabs still work in memory */ }
+  projectSearch?.tab(strip);
   strip.onwheel = event => {
     if (strip.scrollWidth <= strip.clientWidth) return;
     event.preventDefault();
@@ -672,6 +694,7 @@ function renderSheets() {
 function chooseDiagram(locator, options = {}) {
   const diagram = findDiagram(locator);
   if (!diagram && !options.closing) return false;
+  el('sql-search').hidden = true;
   rememberSheet();
   const viewport = openSheets.get(locator);
   state.currentDiagram = diagram;
@@ -752,6 +775,10 @@ function openElementUsage(guid) {
 }
 
 function navigateToObject(kind, guid) {
+  if (!el('sql-search').hidden) {
+    el('sql-search').hidden = true;
+    renderSheets();
+  }
   if (kind === 'diagram') {
     chooseDiagram(guid, { record: true });
     return;
@@ -4084,7 +4111,7 @@ function openShortcutsDialog() {
     '<tr><td>Delete / Backspace</td><td>在当前图隐藏选中的关系，或删除选中的元素</td></tr>',
     '<tr><td>Ctrl + Delete</td><td>从模型删除选中的关系（影响所有图，需确认）</td></tr>',
     '<tr><td>Esc</td><td>关闭菜单/对话框、退出连线模式、取消选择</td></tr>',
-    '<tr><td>Ctrl+F</td><td>搜索元素 / 关系 / 视图并定位</td></tr>',
+    '<tr><td>Ctrl+F</td><td>在项目中搜索（SQL 模板）</td></tr>',
     '<tr><td>F</td><td>适应画布</td></tr>',
     '<tr><td>左键拖动空白处</td><td>框选完整落入框内的元素和关系</td></tr>',
     '<tr><td>中键拖动</td><td>平移画布，保留选区</td></tr>',
@@ -4263,13 +4290,8 @@ function handleAction(action, payload) {
       deleteSelected();
       break;
     case 'search':
-      if (document.body.classList.contains('left-collapsed')) { /* search lives in topbar */ }
-      focusField('model-search');
-      const input = el('model-search');
-      if (input) {
-        input.select();
-        renderSearchResults(input.value);
-      }
+      closeSearchResults();
+      projectSearch.show();
       break;
     case 'escape':
       closeMenus();
@@ -4988,6 +5010,10 @@ function bindEvents() {
     const tag = (event.target && event.target.tagName) || '';
     const editing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag);
     if (el('env-dialog').open || el('test-dialog').open || el('visibility-dialog').open || el('mdg-dialog').open || el('project-dialog').open || el('model-action').open || el('usage-dialog').open || el('appearance-dialog').open || el('route-dialog').open || el('attribute-dialog').open || el('browser-dialog').open || (!relationshipMenu.hidden && event.key !== 'Escape')) return;
+    if (!el('sql-search').hidden && !((event.ctrlKey || event.metaKey) && event.key.toLowerCase()==='f')) {
+      if (event.key==='Escape') { closeMenus(); closeSearchResults(); hideContextMenu(); }
+      return;
+    }
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'c' &&
         !editing && !event.target.isContentEditable && !inspectorTarget && el('dialog-backdrop').hidden &&
         window.getSelection()?.isCollapsed && state.graph && state.selection) {
@@ -5791,6 +5817,7 @@ async function initModeler() {
     if (typeof gridPrefs.guidesEnabled === 'boolean') state.guidesEnabled = gridPrefs.guidesEnabled;
   } catch { /* ignore */ }
   resetGridState();
+  projectSearch = installSearch({api,renderSheets,navigate:navigateSearchRow});
   bindEvents();
   setSaveState('saved');
   showLoading(true, '加载模型中…');

@@ -238,6 +238,13 @@ function createProject(options) {
   async function handle(req, res, url, pathname) {
     try {
       if (pathname.startsWith('/api/modeler/')) refreshTechnology();
+      if (pathname === '/api/modeler/search') {
+        if (!localManagementRequest(req)) return sendJson(res,403,{error:'仅允许本机查询'});
+        try {
+          const result = await require('./modeler-search.js')(qeaPath, await readJsonBody(req, 131072));
+          return sendJson(res,200,result);
+        } catch (error) { return sendJson(res,400,{error:error.message}); }
+      }
       if (pathname === '/api/modeler/technologies') {
         if (req.method==='GET') return sendJson(res,200,technologyStatus());
         if (!localManagementRequest(req)) return sendJson(res,403,{error:'仅允许本机操作'});
@@ -541,7 +548,7 @@ function createModelerService(options = {}) {
       res.setHeader('X-Frame-Options','DENY');
       return serveStatic(res, path.join(staticDir, 'modeler.html'), staticDir);
     }
-    if (req.method === 'GET' && (pathname === '/modeler.js' || pathname === '/modeler-routes.js' || pathname === '/modeler-skins.js' || pathname === '/modeler-skins.css' || pathname === '/modeler-sketch.js' || pathname === '/modeler-connectors.js' || pathname === '/app.js' || pathname === '/style.css')) {
+    if (req.method === 'GET' && (pathname === '/modeler.js' || pathname === '/modeler-search.js' || pathname === '/modeler-routes.js' || pathname === '/modeler-skins.js' || pathname === '/modeler-skins.css' || pathname === '/modeler-sketch.js' || pathname === '/modeler-connectors.js' || pathname === '/app.js' || pathname === '/style.css')) {
       const targetName = pathname === '/modeler.js' ? 'modeler.js' : pathname.slice(1);
       return serveStatic(res, path.join(staticDir, targetName), staticDir);
     }

@@ -471,8 +471,7 @@ test('AT-modeler-t4-01：EA 风格外壳/菜单工具栏状态栏/搜索导航�
     assert.equal(await page.locator('#btn-connect-mode').evaluate((node) => node.classList.contains('active')), false);
 
     // search and navigation across elements / relationships / diagrams + quick switch + recent
-    await page.keyboard.press('Control+f');
-    assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'model-search', 'Ctrl+F focuses search');
+    await page.click('#model-search');
     await page.fill('#model-search', 'Client Edited');
     await page.waitForFunction(() => document.querySelectorAll('#search-results button[data-search-kind]').length >= 1);
     assert.equal(await page.locator('#search-results button[data-search-kind="element"]').count(), 1);
@@ -2729,4 +2728,59 @@ test('AT-modeler-t4-36 GIVEN a diagram WHEN switching application skins THEN kee
     assert.equal(await bar(),initial);
     assert.ok(before.equals(fs.readFileSync(file)));
     await other.close();
+  }));
+
+test('AT-modeler-t4-37 GIVEN an open QEA WHEN searching by SQL THEN reuse templates, navigate and reject unsafe SQL', t =>
+  connectorScenario(t, async ({page, sourceGuid}) => {
+    const open = async () => {
+      await page.keyboard.press('Control+f');
+      await page.waitForSelector('#sql-search');
+      assert.equal(await page.locator('#canvas-wrap').evaluate(el => getComputedStyle(el).opacity),'0');
+    };
+    const run = async () => {
+      const response = page.waitForResponse(r => r.url().endsWith('/api/modeler/search'));
+      await page.click('#sql-run');
+      return (await response).status();
+    };
+    await open();
+    await page.fill('#sql-term','Source');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#sql-grid tbody td');
+    assert.equal(await page.locator('#sql-grid tbody tr').count(),1);
+    await page.click('#sql-edit');
+    assert.equal(await page.isHidden('#sql-code'),true);
+    await page.click('#sql-new');
+    await page.fill('#sql-name','By GUID');
+    await page.fill('#sql-code', "SELECT ea_guid AS CLASSGUID, Object_Type AS CLASSTYPE, Name FROM t_object WHERE ea_guid = '<Search Term>'");
+    await page.click('#sql-save');
+    await page.reload();
+    await waitLoaded(page);
+    await open();
+    await page.selectOption('#sql-group','user');
+    await page.selectOption('#sql-template',{label:'By GUID'});
+    await page.click('#sql-copy');
+    await page.fill('#sql-name','Duplicate');
+    await page.keyboard.press('Control+s');
+    assert.equal(await page.locator('#sql-template option').count(),2);
+    await page.selectOption('#sql-template',{label:'By GUID'});
+    await page.fill('#sql-term',sourceGuid);
+    assert.equal(await run(),200);
+    await page.locator('#sql-grid tbody tr').first().dblclick();
+    await page.waitForSelector('#sql-search',{state:'hidden'});
+    assert.equal(await page.locator('[data-modeler-selected=true]').count()>0,true);
+    await open();
+    await page.fill('#sql-term', "x' OR 1=1 --");
+    assert.equal(await run(),200);
+    await page.waitForSelector('#sql-grid tbody tr',{state:'detached'});
+    for (const sql of ['DELETE FROM t_object', 'SELECT 1; SELECT 2', "ATTACH DATABASE ':memory:' AS other", 'PRAGMA user_version=7','WITH a AS (SELECT 1) UPDATE t_object SET Name=NULL']) {
+      await page.fill('#sql-code',sql);
+      assert.equal(await run(),400);
+    }
+    await page.fill('#sql-code','WITH a AS (SELECT 42 n) SELECT n, NULL, 3 FROM a;');
+    assert.equal(await run(),200);
+    await page.waitForSelector('#sql-grid tbody td');
+    assert.equal(await page.locator('#sql-grid tbody td').first().innerText(),'42');
+    page.once('dialog', dialog => dialog.accept());
+    await page.click('#sql-delete');
+    assert.equal(await page.locator('#sql-template option').filter({hasText:'By GUID'}).count(),0);
   }));

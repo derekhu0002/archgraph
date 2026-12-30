@@ -95,6 +95,25 @@
     #member-list li.selected, #link-list li.selected { background:#cce6fa; }
     #member-list button, #link-list button { padding:2px 6px; font-size:11px; }
 
+    #sql-search:not([hidden]) { grid-area:2/3; display:flex; flex-direction:column; min-width:0; min-height:0; overflow:auto; background:var(--panel,#fff); color:var(--text); }
+    #sql-search:not([hidden]) + #canvas-wrap { opacity:0; visibility:hidden; pointer-events:none; }
+    #sql-search .sql-bar { display:flex; align-items:center; flex-wrap:wrap; padding:6px 9px; gap:6px; border-bottom:1px solid var(--line); }
+    #sql-search label { display:flex; align-items:center; gap:6px; margin:0; }
+    #sql-search :is(input,select,button) { width:auto; min-width:0; max-width:100%; height:27px; padding:2px 7px; font:inherit; }
+    #sql-search #sql-run { background:#1965ab; border-color:#1965ab; color:white; }
+    #sql-search #sql-code { display:block; box-sizing:border-box; width:100%; resize:vertical; height:clamp(100px,21vh,245px); max-height:55vh; min-height:70px; font:14px/1.55 Consolas,monospace; color:#183b65; background:white; padding:10px 14px; border:0; border-radius:0; }
+    #sql-status,.sql-bar span { font-size:12px; color:var(--muted); }
+    #sql-status { padding:6px 10px; border-block:1px solid var(--line); }
+    #sql-status.error { color:#ae2b1b; }
+    #sql-results { flex:1; min-height:90px; overflow:auto; }
+    #sql-grid { border-spacing:0; text-align:left; font-size:13px; min-width:100%; }
+    #sql-grid :is(td,th) { padding:5px 10px; white-space:nowrap; max-width:430px; overflow:hidden; text-overflow:ellipsis; border-right:1px solid var(--line); border-bottom:1px solid var(--line); }
+    #sql-grid th { position:sticky; top:0; background:var(--bg,#edf1f6); cursor:pointer; }
+    #sql-grid th[aria-sort=ascending]::after { content:' ↑'; }
+    #sql-grid th[aria-sort=descending]::after { content:' ↓'; }
+    #sql-grid tbody tr:hover { background:var(--hover,#ecf4fe); }
+    #sql-grid tbody tr[aria-selected=true] { background:var(--selected,#dbeafe); }
+    #sql-grid .null { font-style:italic; color:var(--muted); }
     #canvas-wrap { position:relative; background:#ffffff; overflow:hidden; min-width:0; min-height:0; }
     [data-connector-label] { cursor:move; user-select:none; touch-action:none; pointer-events:auto; }
     #label-leader { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:9; }
@@ -672,7 +691,7 @@
           <li><button type="button" role="menuitem" id="btn-redo" data-action="redo">重做<kbd>Ctrl+Y</kbd></button></li>
           <li><button type="button" role="menuitem" data-action="escape">取消选择<kbd>Esc</kbd></button></li>
           <li class="menu-section" role="presentation">查找</li>
-          <li><button type="button" role="menuitem" data-action="search">搜索模型…<kbd>Ctrl+F</kbd></button></li>
+          <li><button type="button" role="menuitem" data-action="search">在项目中搜索…<kbd>Ctrl+F</kbd></button></li>
           <li><button type="button" role="menuitem" data-action="find-in-project">在项目浏览器中定位<kbd>Alt+G</kbd></button></li>
           <li><button type="button" role="menuitem" data-action="find-usage">在图中查找…<kbd>Ctrl+U</kbd></button></li>
           <li class="menu-section" role="presentation">模型</li>
@@ -756,7 +775,7 @@
       </div>
     </nav>
     <div id="search-box">
-      <input id="model-search" type="search" placeholder="搜索元素 / 关系 / 图 (Ctrl+F)" autocomplete="off" aria-label="搜索模型">
+      <input id="model-search" type="search" placeholder="快速搜索元素 / 关系 / 图" autocomplete="off" aria-label="搜索模型">
       <div id="search-results" role="listbox" hidden></div>
     </div>
     <div class="topbar-actions">
@@ -852,6 +871,25 @@
         <div id="toolbox-note">拖动元素到画布</div>
       </aside>
       <div id="sheet-strip" role="tablist" aria-label="已打开的图"></div>
+    <section id="sql-search" hidden aria-label="在项目中搜索">
+      <div class="sql-bar">
+        <label>搜索词 <input id="sql-term" type="search" placeholder="输入关键词，留空查全部"></label>
+        <button id="sql-run" title="在模型中搜索 (Ctrl+Enter)">▶ 搜索</button>
+        <select id="sql-group" aria-label="搜索分类"><option value="built">内置搜索</option><option value="user">我的搜索</option></select>
+        <select id="sql-template" aria-label="搜索模板"></select>
+        <button id="sql-new">新建</button><button id="sql-copy">复制</button><button id="sql-edit" aria-expanded="true">SQL 编辑器</button>
+      </div>
+      <div id="sql-editor">
+        <div class="sql-bar">
+          <input id="sql-name" placeholder="搜索名称" aria-label="搜索名称" maxlength="100">
+          <button id="sql-save" title="保存到本机浏览器 (Ctrl+S)">保存</button><button id="sql-delete">删除</button>
+          <span>只读 SQLite · 用 &lt;Search Term&gt; 或 :term 引用搜索词</span>
+        </div>
+        <textarea id="sql-code" aria-label="SQL 查询" spellcheck="false" wrap="off"></textarea>
+      </div>
+      <div id="sql-status" role="status"></div>
+      <div id="sql-results"><table id="sql-grid"></table></div>
+    </section>
     <section id="canvas-wrap" aria-label="画布">
       <div id="graph-container" tabindex="-1"></div>
       <svg id="label-leader" hidden aria-hidden="true">
