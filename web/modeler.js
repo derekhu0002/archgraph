@@ -3567,11 +3567,84 @@ function focusField(fieldId, side) {
   if (typeof node.focus === 'function') node.focus();
 }
 
+// Snapshot only MaxGraph's drawing cells, excluding handles, selection effects and the grid.
+async function selectionPng(graph, selection) {
+  const model = graph.getDataModel(), view = graph.getView();
+  const cells = new Set(selection);
+  for (const link of state.currentDiagram.geometry.links) {
+    const edge = model.getCell(edgeCellId(link.ea_guid));
+    if (edge && cells.has(edge.getTerminal(true)) && cells.has(edge.getTerminal(false))) cells.add(edge);
+  }
+  const nodes = new Set();
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  function include(node, measure = true) {
+    if (!node) return;
+    nodes.add(node);
+    // HTML captions use a full-viewport foreignObject clipped to the vertex.
+    if (!measure) return;
+    const rect = node.getBoundingClientRect();
+    left = Math.min(left,rect.left);
+    top = Math.min(top,rect.top);
+    right = Math.max(right,rect.right);
+    bottom = Math.max(bottom,rect.bottom);
+  }
+  for (const cell of cells) {
+    const rendered = view.getState(cell);
+    if (!rendered?.shape?.node) continue;
+    include(rendered.shape.node);
+    include(rendered.text?.node,cell.isEdge());
+  }
+  if (!nodes.size) throw new Error('请选择画布上的元素或连线');
+  const layer = nodes.values().next().value.parentNode;
+  const origin = layer.getScreenCTM();
+  const pad = 8 * view.scale;
+  const w = right-left+2*pad, h = bottom-top+2*pad;
+  // Target two pixels per diagram unit, with bounded memory for very large selections.
+  const scale = Math.min(2/view.scale,8192/w,8192/h,Math.sqrt(16000000/(w*h)));
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox',[left-origin.e-pad,top-origin.f-pad,w,h].join(' '));
+  svg.setAttribute('width',Math.ceil(w*scale));
+  svg.setAttribute('height',Math.ceil(h*scale));
+  const style = document.createElementNS(svg.namespaceURI,'style');
+  const rules = [...document.querySelectorAll('style')].flatMap(sheet => [...sheet.sheet.cssRules]);
+  style.textContent = '*{box-sizing:border-box}' + rules.filter(r => r.selectorText?.startsWith('.node-caption')).map(r => r.cssText).join('');
+  svg.append(style);
+  for (const node of layer.children) {
+    if (nodes.has(node)) svg.append(node.cloneNode(true));
+  }
+  const image = new Image();
+  image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg));
+  await image.decode();
+  const canvas = document.createElement('canvas');
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.drawImage(image,0,0);
+  return new Promise((resolve,reject) => canvas.toBlob(blob =>
+    blob ? resolve(blob) : reject(new Error('生成图片失败')), 'image/png'));
+}
+
+async function copyDiagramImage(graph, selection) {
+  if (!navigator.clipboard?.write || !window.ClipboardItem) {
+    return toast('当前浏览器不支持复制图片，请使用本机地址或 HTTPS 打开','error');
+  }
+  try {
+    // Start writing during the keyboard gesture, before asynchronous SVG decoding.
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png':selectionPng(graph,selection) })]);
+    toast('已复制选区图片','ok');
+  } catch (error) {
+    toast(error.name === 'NotAllowedError' ? '请允许浏览器写入剪贴板后重试' : '复制图片失败：' + error.message,'error');
+  }
+}
+
 function openShortcutsDialog() {
   openDialog('快捷键与操作指南', [
     '<table>',
     '<tr><td>双击属性 / Enter / F2</td><td>打开属性表，切换行可保留未保存的修改</td></tr>',
     '<tr><td>↑ / ↓</td><td>在浏览器中选择相邻对象，注释随选择切换</td></tr>',
+    '<tr><td>Ctrl+C</td><td>将画布选区及内部连线复制为 PNG 图片</td></tr>',
     '<tr><td>Ctrl+U</td><td>查找选中元素所在的图，双击或按回车打开并居中</td></tr>',
     '<tr><td>Ctrl+S</td><td>保存当前注释或表单。在属性窗口中保存所有已修改的行</td></tr>',
     '<tr><td>Ctrl+Shift+A / C / D</td><td>选中连线后切换自动路由、自定义或直连</td></tr>',
@@ -4367,6 +4440,16 @@ function bindEvents() {
     const tag = (event.target && event.target.tagName) || '';
     const editing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag);
     if (el('model-action').open || el('usage-dialog').open || el('appearance-dialog').open || el('route-dialog').open || el('attribute-dialog').open || el('browser-dialog').open || (!relationshipMenu.hidden && event.key !== 'Escape')) return;
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'c' &&
+        !editing && !event.target.isContentEditable && !inspectorTarget && el('dialog-backdrop').hidden &&
+        window.getSelection()?.isCollapsed && state.graph && state.selection) {
+      const cells = state.graph.getSelectionCells();
+      if (cells.length && diagramContains(state.selection.kind,state.selection.eaGuid)) {
+        event.preventDefault();
+        if (!event.repeat) copyDiagramImage(state.graph,cells);
+        return;
+      }
+    }
     if (event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'u' &&
         !editing && !event.target.isContentEditable && state.selection?.kind === 'element' &&
         !inspectorTarget && el('dialog-backdrop').hidden) {

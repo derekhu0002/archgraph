@@ -2176,3 +2176,58 @@ test('AT-modeler-t4-22: toolbar relationship filter highlights one hop only on s
     assert.equal(await opacity(label(far)),1);
     assert.deepEqual(route(),before);
   }));
+
+test('AT-modeler-t4-23: Ctrl+C copies a cropped diagram selection as a PNG ClipboardItem', t =>
+  connectorScenario(t, async ({ page, shape, sourceGuid, targetGuid, route }) => {
+    // GIVEN a real browser with an isolated clipboard sink so tests never replace the desktop clipboard
+    await page.evaluate(() => {
+      window.images = [];
+      navigator.clipboard.write = async ([item]) => {
+        const blob = await item.getType('image/png');
+        const bitmap = await createImageBitmap(blob);
+        const c = document.createElement('canvas');
+        c.width = bitmap.width;
+        c.height = bitmap.height;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(bitmap,0,0);
+        const dark = (x,y,w,h) => {
+          const pixels = ctx.getImageData(x,y,w,h).data;
+          let n = 0;
+          for (let i=0;i<pixels.length;i+=4) if (pixels[i+3] && pixels[i]<160 && pixels[i+1]<160) n++;
+          return n;
+        };
+        window.images.push({ width:c.width, height:c.height, type:blob.type,
+          text:dark(c.width*.25,c.height*.13,c.width*.5,c.height*.55),
+          middle:dark(c.width*.39,0,c.width*.22,c.height) });
+        bitmap.close();
+      };
+    });
+    const before = route();
+    const copy = async n => {
+      await page.keyboard.press('Control+c');
+      await page.waitForFunction(n => window.images.length >= n || document.querySelector('.toast.error'), n);
+      assert.equal(await page.locator('.toast.error').count(),0,await page.locator('.toast.error').allTextContents().then(a=>a.join()));
+      return page.evaluate(() => window.images.at(-1));
+    };
+    // WHEN copying one node THEN include the text and crop out the rest of the view
+    await shape(sourceGuid).click();
+    const single = await copy(1);
+    assert.equal(single.type,'image/png');
+    assert.ok(single.width >= 160 && single.width < 400 && single.text > 40,JSON.stringify(single));
+    await page.click('#btn-zoom-out');
+    const a = await shape(sourceGuid).boundingBox(), b = await shape(targetGuid).boundingBox();
+    await page.mouse.move(a.x-10,a.y-10);
+    await page.mouse.down();
+    await page.mouse.move(b.x+b.width+10,b.y+b.height+10,{ steps:6 });
+    await page.mouse.up();
+    // WHEN copying a marquee THEN both elements and the connecting stroke appear
+    const group = await copy(2);
+    assert.ok(group.width > single.width*3 && group.height > single.height*3 && group.middle>30,JSON.stringify(group));
+    assert.equal(await page.locator('#graph-container [data-modeler-selected=true]').count(),3);
+    // THEN normal text copying is not intercepted and geometry is unchanged
+    assert.ok(await page.locator('#shared-notes').evaluate(n => {
+      n.focus();
+      return n.dispatchEvent(new KeyboardEvent('keydown',{ bubbles:true,cancelable:true,key:'c',ctrlKey:true }));
+    }));
+    assert.deepEqual(route(),before);
+  }));
