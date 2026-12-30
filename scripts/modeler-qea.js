@@ -1508,10 +1508,14 @@ function setElementGeometry(db, mutation, context) {
   const row = resolveObjectRow(db, { guid: mutation.guid, id: mutation.id });
   const membership = db.prepare('SELECT rowid AS row_id FROM t_diagramobjects WHERE Diagram_ID=? AND Object_ID=?').get(diagram.Diagram_ID, row.Object_ID);
   if (!membership) throw new Error('element is not a member of this diagram: ' + (mutation.guid || mutation.id));
-  const geometry = layoutLib.normalizeRect(mutation.geometry);
+  const raw = mutation.geometry;
+  const unplaced = mutation.restoreUnplaced === true && mutation.route === false &&
+    ['left','top','right','bottom'].every(key=>Number.isSafeInteger(raw?.[key])) &&
+    (raw.left === raw.right || raw.top === raw.bottom);
+  const geometry = unplaced ? raw : layoutLib.normalizeRect(raw);
   db.prepare('UPDATE t_diagramobjects SET RectLeft=?,RectTop=?,RectRight=?,RectBottom=? WHERE rowid=?')
     .run(geometry.left, geometry.top, geometry.right, geometry.bottom, membership.row_id);
-  const routes = routeDiagramLinks(db, diagram.Diagram_ID, { movedGuid: row.ea_guid, reroute: true });
+  const routes = mutation.route === false ? {} : routeDiagramLinks(db, diagram.Diagram_ID, { movedGuid: row.ea_guid, reroute: true });
   return {
     diagram: { ea_guid: text(diagram.ea_guid), name: text(diagram.Name) },
     element: elementOut(db, row, context),
@@ -1525,6 +1529,20 @@ function setRelationshipGeometry(db, mutation, context) {
   assertDraftDiagram(db, diagram);
   const row = resolveConnectorRow(db, { guid: mutation.guid, id: mutation.id });
   assertDraftRelationship(db, row);
+  if (mutation.restoreImplicit) {
+    // Undo only the exact visible override created by this orthogonal route.
+    const expected = mutation.restoreImplicit;
+    const rows = db.prepare('SELECT rowid AS rid,* FROM t_diagramlinks WHERE DiagramID=? AND ConnectorID=?').all(diagram.Diagram_ID,row.Connector_ID);
+    const link = rows[0];
+    if (rows.length!==1 || Number(link.Hidden) || expected.mode!==3 || expected.tree!=='OS' ||
+        expected.guid!==mutation.guid || expected.diagramGuid!==mutation.diagramGuid ||
+        link.Path!==normalizeRouteInput(expected) || link.Geometry!==expected.geometry ||
+        link.Style!==normalizeLinkStyle({mode:3,tree:'OS'},'Mode=2;')) {
+      throw Error('连线已变化，无法安全恢复隐式关系');
+    }
+    db.prepare('DELETE FROM t_diagramlinks WHERE rowid=?').run(link.rid);
+    return {diagramGuid:diagram.ea_guid,guid:row.ea_guid,implicit:true};
+  }
   const link = ensureDiagramLink(db,diagram.Diagram_ID,row);
   const routePath = normalizeRouteInput(mutation);
   const linkGeometry = normalizeLinkGeometry(mutation, text(link.Geometry));

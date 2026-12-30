@@ -360,7 +360,7 @@ function toggleMenu(name) {
         button.setAttribute('role','menuitemcheckbox');
         button.setAttribute('aria-checked',String(checked[action]));
       }
-      if (['layout','route','refresh-auto','auto-all','connect-mode'].includes(action))
+      if (['nested-layout','layout','route','refresh-auto','auto-all','connect-mode'].includes(action))
         button.disabled = !state.currentDiagram || state.currentDiagram.provenance==='canonical-projection';
     }
     const trigger = menu.querySelector('[data-menu-trigger]');
@@ -4409,6 +4409,12 @@ function handleAction(action, payload) {
       resetGridState();
       toast(state.guidesEnabled ? '已开启对齐辅助线' : '已关闭对齐辅助线', 'info');
       break;
+    case 'nested-layout':
+      if (state.busy || state.dirty || noteDrafts.size) return feedback('请先完成当前编辑','info');
+      import('./modeler-nested.js').then(({openNested})=>openNested({
+        state,connectors,findElement,findRelationship,diagramLocator,runCommand,fitCanvas
+      })).catch(error=>feedback(error.message,'error'));
+      break;
     case 'layout':
       runAutoLayout();
       break;
@@ -5092,7 +5098,7 @@ function bindEvents() {
   window.addEventListener('keydown', (event) => {
     const tag = (event.target && event.target.tagName) || '';
     const editing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag);
-    if (el('env-dialog').open || el('test-dialog').open || el('visibility-dialog').open || el('mdg-dialog').open || el('project-dialog').open || el('model-action').open || el('usage-dialog').open || el('appearance-dialog').open || el('route-dialog').open || el('attribute-dialog').open || el('browser-dialog').open || (!relationshipMenu.hidden && event.key !== 'Escape')) return;
+    if (el('env-dialog').open || el('test-dialog').open || el('visibility-dialog').open || el('mdg-dialog').open || el('project-dialog').open || el('model-action').open || el('usage-dialog').open || el('appearance-dialog').open || el('nested-dialog').open || el('route-dialog').open || el('attribute-dialog').open || el('browser-dialog').open || (!relationshipMenu.hidden && event.key !== 'Escape')) return;
     if (document.querySelector('.audit-dialog[open], #audit-visual-dialog[open]')) return;
     if ((!el('sql-search').hidden || !el('audit-page').hidden) && !((event.ctrlKey || event.metaKey) && event.key.toLowerCase()==='f')) {
       const key = event.key.toLowerCase();

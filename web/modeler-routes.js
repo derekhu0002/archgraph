@@ -319,8 +319,12 @@
       const frames = [], blocks = [];
       for (const r of obstacles) {
         if (r === a || r === b) continue;
-        if (contains(r, a) && contains(r, b)) frames.push(r);
-        else blocks.push(r);
+        const shared = contains(r, a) && contains(r, b);
+        if (shared) frames.push(r);
+        if (r.nestedFrame && (contains(r,a)||contains(r,b))) {
+          // Cross the owning frame through its sides, keeping its caption clear.
+          blocks.push({...r,height:Math.min(36,r.height)});
+        } else if (!shared) blocks.push(r);
       }
       const start = center(a), end = center(b);
       const hit = new Set();

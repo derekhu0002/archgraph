@@ -360,6 +360,14 @@
     :is(#usage-dialog,#browser-dialog,#model-action) button { min-width:75px; }
     #browser-error { color:#a33; }
     #relationship-menu button.preferred { background:#d9ebfa; font-weight:600; }
+    #nested-dialog { width:min(1060px,94vw); background:var(--panel); color:var(--text); padding:18px; border:1px solid var(--line); border-radius:10px; }
+    #nested-dialog::backdrop { background:#17243455; }
+    #nested-dialog h2 { margin:0 0 14px; font-size:16px; }
+    #nested-dialog .settings { display:flex; align-items:center; flex-wrap:wrap; gap:12px; }
+    #nested-dialog :is(input,select) { width:auto; vertical-align:middle; }
+    #nested-preview { display:block; width:100%; height:55vh; margin:12px 0; background:#f8fafc; border:1px solid var(--line); }
+    #nested-status { flex:1; }
+    #nested-apply { background:#2161b3; color:white; padding:6px 18px; }
     #route-dialog { width:min(396px,95vw); color:#222; background:#f1f1f1; border:1px solid #7992aa; padding:0 14px 14px; box-shadow:0 8px 24px #0003; }
     #route-dialog::backdrop { background:#2342; }
     #route-dialog h2 { margin:0 -14px 12px; padding:7px 10px; background:#577ea5; color:white; }
@@ -739,6 +747,7 @@
         <ul class="menu-dropdown" id="menu-layout" role="menu" aria-label="布局">
           <li class="menu-section" id="drawing-style-heading" role="presentation">图形风格</li>
           <li class="menu-section" role="presentation">排列</li>
+          <li><button type="button" role="menuitem" data-action="nested-layout">语义嵌套布局…</button></li>
           <li><label class="menu-setting">布局算法<select id="layout-algo" title="布局算法">
         <option value="layered">分层布局</option>
         <option value="force">力导向布局</option>
@@ -1147,6 +1156,18 @@
         <button id="visibility-cancel" type="button">取消</button>
       </div>
     </form>
+  </dialog>
+  <dialog id="nested-dialog" aria-labelledby="nested-title">
+    <h2 id="nested-title">语义嵌套布局 · 预览</h2>
+    <div class="settings">
+      <label>范围 <select id="nested-scope"><option value="all">整个 Diagram</option><option value="selected">所选元素及部件</option><option value="inside">容器内部</option></select></label>
+      <label>网格列数 <select id="nested-cols"><option value="0">自适应</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
+      <label>间距 <select id="nested-gap"><option value="20">紧凑</option><option value="40" selected>标准</option><option value="70">宽松</option></select></label>
+      <label><input type="checkbox" id="nested-keep"> 保留原有顺序</label>
+      <label><input type="checkbox" id="nested-route" checked> 自动布线</label>
+    </div>
+    <svg id="nested-preview" role="img" aria-label="嵌套布局预览"></svg>
+    <div class="settings"><span id="nested-status" role="status"></span><button id="nested-cancel">取消</button><button id="nested-apply">应用布局</button></div>
   </dialog>
   <dialog id="route-dialog" aria-labelledby="route-title">
     <form id="route-form">

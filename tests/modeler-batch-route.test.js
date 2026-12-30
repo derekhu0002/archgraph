@@ -79,3 +79,11 @@ test('AT-modeler-batch-route: GIVEN a shared enclosing frame WHEN routing inside
     assert.ok(path.every(p => p.x > 0 && p.x < frame.width && p.y > 0 && p.y < frame.height));
   }
 });
+
+test('AT-nested-route GIVEN parallel paths in a shared frame WHEN routing THEN leave the heading clear',()=>{
+  const frame={...rect(0,0,750,160),nestedFrame:true};
+  const a=rect(30,60,120,70),b=rect(600,60,120,70),block=rect(195,60,300,70);
+  for(const path of routes.batchRoute(Array.from({length:5},()=>({a,b})),[a,b,frame,block],12)) {
+    check(path,a,b,[block,rect(0,0,750,36)]);
+  }
+});

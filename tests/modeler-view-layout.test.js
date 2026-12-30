@@ -620,3 +620,27 @@ test('AT-modeler-t3-04 GIVEN existing connectors WHEN placing both ends THEN inf
   await apply({type:'removeRelationship',guid});
   assert.equal(read().length+read(other).length+rows().length,0);
 });
+
+test('AT-nested-grid GIVEN multiple levels WHEN arranging THEN preserve containment, scope and stability and reject cycles',async()=>{
+  const {nestedGrid}=await import('../web/modeler-nested.js');
+  const boxes=new Map(['A','B','C','D','E'].map((id,i)=>[id,{x:50+i*500,y:50,width:160,height:80}]));
+  const pairs=[['A','B'],['B','C'],['B','D']];
+  const out=nestedGrid(boxes,pairs,[]);
+  for(const [w,p] of pairs){
+    const a=out.get(w),b=out.get(p);
+    assert.ok(a.x<b.x && a.y+30<b.y && a.x+a.width>b.x+b.width && a.y+a.height>b.y+b.height);
+  }
+  assert.deepEqual(nestedGrid(out,pairs,[]),out);
+  assert.deepEqual(nestedGrid(boxes,pairs,[],{scope:'inside',selected:['A']}).get('E'),boxes.get('E'));
+  assert.throws(()=>nestedGrid(boxes,[...pairs,['C','A']],[]),/循环/);
+  assert.throws(()=>nestedGrid(boxes,[...pairs,['E','B']],[]),/多个/);
+});
+
+test('AT-nested-score GIVEN routed candidates WHEN comparing THEN prefer a clean route over a crossing or a missing path',async()=>{
+  const {routeScore}=await import('../web/modeler-nested.js');
+  const a=[{x:0,y:10},{x:20,y:10}];
+  const b=[{x:10,y:0},{x:10,y:20}];
+  const c=[{x:0,y:20},{x:20,y:20}];
+  assert.ok(routeScore([a,c],2)<routeScore([a,b],2));
+  assert.ok(routeScore([a,b],2)<routeScore([a],2));
+});

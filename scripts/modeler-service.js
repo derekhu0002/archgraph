@@ -571,7 +571,7 @@ function createModelerService(options = {}) {
       return serveStatic(res, path.join(staticDir, 'modeler.html'), staticDir);
     }
     if (req.method === 'GET' && (pathname === '/modeler.js' || pathname === '/modeler-search.js' ||
-        ['/modeler-audit.js','/modeler-audit.css','/modeler-audit-visual.js'].includes(pathname) || pathname === '/modeler-routes.js' || pathname === '/modeler-skins.js' || pathname === '/modeler-skins.css' || pathname === '/modeler-sketch.js' || pathname === '/modeler-connectors.js' || pathname === '/app.js' || pathname === '/style.css')) {
+        ['/modeler-nested.js','/modeler-audit.js','/modeler-audit.css','/modeler-audit-visual.js'].includes(pathname) || pathname === '/modeler-routes.js' || pathname === '/modeler-skins.js' || pathname === '/modeler-skins.css' || pathname === '/modeler-sketch.js' || pathname === '/modeler-connectors.js' || pathname === '/app.js' || pathname === '/style.css')) {
       const targetName = pathname === '/modeler.js' ? 'modeler.js' : pathname.slice(1);
       return serveStatic(res, path.join(staticDir, targetName), staticDir);
     }

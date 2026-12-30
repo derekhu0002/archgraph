@@ -2967,3 +2967,50 @@ test('AT-modeler-t4-42 GIVEN reversals, distinct diagrams and gaps WHEN summariz
   assert.deepEqual(netChanges(events).map(c=>[c.diagramGuid,c.before.x,c.after.x]),[['D',0,20],['D',50,60]]);
   assert.equal(JSON.stringify(events),original);
 });
+
+test('AT-modeler-t4-43 GIVEN composition WHEN previewing and applying nested grid THEN cancel is pure and one undo restores geometry',t=>
+  connectorScenario(t,async ({page,file,save})=>{
+    const bounds=()=>queryDb(file,db=>db.prepare('SELECT RectLeft,RectTop,RectRight,RectBottom FROM t_diagramobjects ORDER BY Object_ID').all());
+    const original=bounds();
+    const count=()=>require('../argo/scripts/qea-audit').read(file).events.length;
+    const initial=count();
+    const open=async()=>{
+      await page.click('[data-menu-trigger="layout"]');
+      await page.click('[data-action="nested-layout"]');
+      await page.waitForSelector('#nested-preview rect');
+    };
+    await open();
+    await page.click('#nested-cancel');
+    assert.deepEqual(bounds(),original);
+    assert.equal(count(),initial);
+    await open();
+    await save(()=>page.click('#nested-apply'));
+    assert.equal(count(),initial+1);
+    const [a,b]=bounds().slice(-2);
+    const contains=(r,p)=>r.RectLeft<p.RectLeft && r.RectRight>p.RectRight && r.RectTop>p.RectTop && r.RectBottom<p.RectBottom;
+    assert.ok(contains(a,b)||contains(b,a));
+    await menuClick(page,'#btn-undo');
+    await page.waitForSelector('#btn-redo:enabled',{state:'attached'});
+    assert.deepEqual(bounds(),original);
+  },340,'Composition'));
+
+test('AT-modeler-t4-44 GIVEN an unpositioned member and implicit connector WHEN undoing nested layout THEN restore original storage',t=>
+  connectorScenario(t,async ({page,file,targetGuid,save})=>{
+    const db=new DatabaseSync(file);
+    try {
+      db.prepare('UPDATE t_diagramobjects SET RectLeft=0,RectTop=0,RectRight=0,RectBottom=0 WHERE Object_ID=(SELECT Object_ID FROM t_object WHERE ea_guid=?)').run(targetGuid);
+      db.exec('DELETE FROM t_diagramlinks');
+    } finally { db.close(); }
+    const state=()=>queryDb(file,d=>[d.prepare('SELECT COUNT(*) AS n FROM t_diagramlinks').get().n,
+      d.prepare('SELECT RectLeft,RectTop,RectRight,RectBottom FROM t_diagramobjects ORDER BY Object_ID').all()]);
+    const before=state();
+    await page.reload();
+    await waitLoaded(page);
+    await page.click('[data-menu-trigger="layout"]');
+    await page.click('[data-action="nested-layout"]');
+    await save(()=>page.click('#nested-apply'));
+    assert.equal(state()[0],1);
+    await menuClick(page,'#btn-undo');
+    await page.waitForSelector('#btn-redo:enabled',{state:'attached'});
+    assert.deepEqual(state(),before);
+  }));

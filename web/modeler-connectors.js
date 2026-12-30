@@ -661,12 +661,12 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
       guid: link.ea_guid, points: legacy.get(link).map(p => ({ x: p.x, y: -p.y })) };
   }
 
-  function batchRoute(spacing) {
+  function batchRoute(spacing, proposed) {
     const plan = { forward: [], inverse: [], skipped: 0 };
     const diagram = state.currentDiagram;
     if (!diagram || state.busy) return plan;
-    const boxes = new Map();
-    for (const [guid, r] of state.diagramRects) {
+    const boxes = proposed?.boxes || new Map();
+    if (!proposed) for (const [guid, r] of state.diagramRects) {
       boxes.set(guid, { x: r.left, y: -r.top, width: Math.max(20, r.right - r.left),
         height: Math.max(20, r.top - r.bottom) });
     }
@@ -676,7 +676,9 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
       const from = rel?.source_id || rel?.source?.ea_guid;
       const to = rel?.target_id || rel?.target?.ea_guid;
       const a = boxes.get(from), b = boxes.get(to);
-      if (!a || !b || a === b || link.hidden || link.composition?.nested || !writable(link)) {
+      if (proposed && (link.unplaced || link.hidden || proposed.nested.has(link.ea_guid) ||
+          (!proposed.active.has(from) && !proposed.active.has(to)))) continue;
+      if (!a || !b || a === b || link.hidden || (!proposed && link.composition?.nested) || !writable(link)) {
         plan.skipped++;
         continue;
       }
@@ -690,11 +692,18 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
         plan.skipped++;
         return;
       }
+      proposed?.paths.set(link.ea_guid,path);
+      // Old manual offsets refer to the previous route. Keep label formatting
+      // but return the name to its path when laying out a new grid.
+      const offset = labelOffset(link);
+      const geometry = proposed && (offset.x || offset.y)
+        ? labelGeometry(link.geometry, {x:0,y:0}, {}) : link.geometry;
       plan.inverse.push(snapshot(link));
       plan.forward.push({ type: 'setRelationshipGeometry', diagramGuid: diagramLocator(diagram),
         guid: link.ea_guid, mode: 3, tree: 'OS',
-        geometry: window.ModelerRoutes.withDocks(link.geometry, a, b, path),
+        geometry: window.ModelerRoutes.withDocks(geometry, a, b, path),
         points: path.slice(1, -1).map(p => ({ x: Math.round(p.x), y: -Math.round(p.y) })) });
+      if (proposed && link.implicit) plan.inverse.at(-1).restoreImplicit = plan.forward.at(-1);
     });
     return plan;
   }
