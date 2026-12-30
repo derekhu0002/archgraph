@@ -12,7 +12,7 @@ function readViews(viewIds) {
   const requests = [
     { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'coding-agent-model-at', version: '1' } } },
     { jsonrpc: '2.0', method: 'notifications/initialized', params: {} },
-    ...viewIds.map((view_id, i) => ({ jsonrpc: '2.0', id: i + 2, method: 'tools/call', params: { name: 'getArchitectureViewContext', arguments: { view_id, includeTestcases: true } } })),
+    ...viewIds.map((view_id, i) => ({ jsonrpc: '2.0', id: i + 2, method: 'tools/call', params: { name: 'getArchitectureViewContext', arguments: { view_id, includeTestcases: true, maxBytes: 128000 } } })),
   ];
   const result = spawnSync(process.execPath, [SERVER_PATH], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, ARGO_REPO_ROOT: ROOT }, input: `${requests.map(x => JSON.stringify(x)).join('\n')}\n`, maxBuffer: 32 * 1024 * 1024 });
   assert.equal(result.status, 0, result.stderr);
