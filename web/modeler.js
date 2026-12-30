@@ -869,6 +869,24 @@ function syncFoldButton() {
   el('browser-fold').title = anyOpen ? '全部折叠' : '全部展开';
 }
 
+const browserEntries = new Map();
+function findInProject(guid) {
+  const entry = browserEntries.get(guid);
+  const row = el('views').querySelector('.browser-node[data-id="' + CSS.escape(guid) + '"]');
+  if (!entry || !row) return feedback('项目浏览器中未找到该元素','info');
+  hideContextMenu();
+  if (document.body.classList.contains('left-collapsed')) toggleLeftPanel();
+  document.querySelector('[data-reveal="left"]')?.click();
+  el('view-project').click();
+  for (let parent = row.closest('.branch'); parent; parent = parent.parentElement.closest('.branch')) {
+    parent.parentElement.open = true;
+  }
+  syncFoldButton();
+  selectOwner(entry);
+  row.focus({preventScroll:true});
+  row.scrollIntoView({block:'center',inline:'nearest'});
+}
+
 function renderViews() {
   const list = el('views');
   const { packages, elements, diagrams } = state.model;
@@ -882,7 +900,8 @@ function renderViews() {
       }
     }
   }
-  const nodes = new Map();
+  const nodes = browserEntries;
+  nodes.clear();
   const children = new Map();
   function register(kind, item, parent) {
     const guid = item.ea_guid;
@@ -3869,6 +3888,7 @@ function openShortcutsDialog() {
     '<tr><td>双击属性 / Enter / F2</td><td>打开属性表，切换行可保留未保存的修改</td></tr>',
     '<tr><td>↑ / ↓</td><td>在浏览器中选择相邻对象，注释随选择切换</td></tr>',
     '<tr><td>Ctrl+C</td><td>将画布选区及内部连线复制为 PNG 图片</td></tr>',
+    '<tr><td>Alt+G</td><td>在项目浏览器中定位画布选中的元素</td></tr>',
     '<tr><td>Ctrl+U</td><td>查找选中元素所在的图，双击或按回车打开并居中</td></tr>',
     '<tr><td>Ctrl+S</td><td>保存当前注释或表单。在属性窗口中保存所有已修改的行</td></tr>',
     '<tr><td>Ctrl+Shift+I</td><td>设置当前图可见的关系</td></tr>',
@@ -3929,6 +3949,22 @@ function openContextMenu(clientX, clientY, target) {
     head.textContent = `${target.kind === 'element' ? '元素' : '关系'}: ${(item && (item.name || item.ea_guid)) || target.guid}`;
     menu.appendChild(head);
     const canonical = Boolean(item && item.provenance === 'canonical-projection');
+    if (target.kind === 'element') {
+      const find = document.createElement('div');
+      find.className = 'ctx-find';
+      find.innerHTML = '<button role="menuitem" aria-haspopup="menu">查找</button><div role="menu" hidden></div>';
+      const [trigger, sub] = find.children;
+      addContextItem(sub, '在项目浏览器(I)　　Alt+G', 'find-in-project', target);
+      const show = () => {
+        sub.hidden = false;
+        const rect = trigger.getBoundingClientRect();
+        sub.style.left = Math.max(0,rect.right + sub.offsetWidth < innerWidth ? rect.right - 1 : rect.left - sub.offsetWidth + 1) + 'px';
+        sub.style.top = Math.min(rect.top,innerHeight - sub.offsetHeight) + 'px';
+      };
+      trigger.onmouseenter = trigger.onclick = show;
+      find.onmouseleave = () => { sub.hidden = true; };
+      menu.append(find);
+    }
     if (target.kind === 'relationship') connectors.context(menu, target.guid, clientX, clientY);
     addContextItem(menu, '查看/编辑属性', 'focus-property', target, { disabled: canonical });
     if (target.kind === 'element' && item && item.type !== 'Package' && !canonical) {
@@ -4075,6 +4111,7 @@ function handleAction(action, payload) {
     case 'toggle-right':
       toggleRightPanel();
       break;
+    case 'find-in-project': return findInProject(payload.guid);
     case 'show-trace': {
       const tab = document.querySelector('[data-reveal="trace-pane"]');
       if (tab) tab.click();
@@ -4702,6 +4739,13 @@ function bindEvents() {
         if (!event.repeat) copyDiagramImage(state.graph,cells);
         return;
       }
+    }
+    if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key.toLowerCase() === 'g' &&
+        !editing && !event.target.isContentEditable && !inspectorTarget && el('dialog-backdrop').hidden &&
+        state.selection?.kind === 'element' && diagramContains('element',state.selection.eaGuid)) {
+      event.preventDefault();
+      if (!event.repeat && !state.busy) findInProject(state.selection.eaGuid);
+      return;
     }
     if (event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'u' &&
         !editing && !event.target.isContentEditable && state.selection?.kind === 'element' &&

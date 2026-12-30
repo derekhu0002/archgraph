@@ -137,6 +137,8 @@
     #context-menu button { width:100%; background:transparent; border:0; text-align:left; padding:6px 8px; border-radius:6px; }
     #context-menu button:hover { background:#cce6fa; }
     #context-menu .ctx-head { padding:6px 8px; font-size:11px; color:var(--muted); border-bottom:1px solid var(--line); margin-bottom:4px; }
+    .ctx-find > button::after { content:'▶'; float:right; font-size:10px; }
+    .ctx-find > div { position:fixed; background:var(--panel); border:1px solid var(--line); padding:3px; box-shadow:0 3px 9px #0003; white-space:nowrap; z-index:1; }
     #context-menu .ctx-danger { color:var(--danger); }
 
     #readonly-banner { display:block; margin:0 0 10px; padding:8px 10px; border-radius:6px; background:#f4f0fa; border:1px solid #9781ba; color:#634988; font-size:12px; }

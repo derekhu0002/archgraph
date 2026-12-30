@@ -2501,3 +2501,26 @@ test('AT-modeler-t4-29 GIVEN visible and hidden relationships WHEN applying the 
     await page.keyboard.press('Escape');
     assert.equal(await dialog.isVisible(),false);
   }));
+
+test('AT-modeler-t4-30 GIVEN collapsed tree WHEN Alt+G or Find in Project Browser THEN reveal the exact element without changing diagram', t =>
+  connectorScenario(t, async ({page,sourceGuid,targetGuid,shape}) => {
+    const diagram = await page.inputValue('#diagram-quick-switch');
+    const check = async guid => {
+      const row = page.locator('#views .browser-node[data-id="' + guid + '"]');
+      await row.waitFor({ timeout:4000 });
+      assert.equal(await row.evaluate(node => node === document.activeElement),true);
+      assert.equal(await row.getAttribute('aria-pressed'),'true');
+      assert.equal(await page.inputValue('#diagram-quick-switch'),diagram);
+    };
+    await page.click('#browser-fold');
+    await page.click('#view-management');
+    await shape(sourceGuid).click();
+    await page.keyboard.press('Alt+g');
+    await check(sourceGuid);
+    await page.click('#browser-fold');
+    await page.click('#left .dock-pin');
+    await shape(targetGuid).click({button:'right'});
+    await page.locator('#context-menu').getByText('查找',{exact:true}).hover({timeout:4000});
+    await page.locator('#context-menu').getByText(/在项目浏览器/).click({timeout:4000});
+    await check(targetGuid);
+  }));
