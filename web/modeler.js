@@ -330,7 +330,36 @@ function toggleMenu(name) {
   const wasOpen = menu.classList.contains('open');
   closeMenus();
   if (!wasOpen) {
+    hideContextMenu();
+    closeSearchResults();
     menu.classList.add('open');
+    const panel = menu.querySelector('.menu-dropdown');
+    const rect = menu.getBoundingClientRect();
+    panel.style.top = rect.bottom + 'px';
+    panel.style.maxHeight = (innerHeight - rect.bottom - 5) + 'px';
+    panel.style.left = Math.max(2,Math.min(rect.left,innerWidth-panel.offsetWidth-4)) + 'px';
+    panel.scrollTop = 0;
+    const selected = state.selection;
+    const disabled = {
+      undo:el('btn-undo').disabled, redo:el('btn-redo').disabled,
+      'find-in-project':selected?.kind!=='element', 'find-usage':selected?.kind!=='element',
+      'delete-selected':!selected || (selected.kind==='element' ? findElement(selected.eaGuid) : findRelationship(selected.eaGuid))?.provenance==='canonical-projection',
+    };
+    const checked = {
+      'toggle-grid':state.gridVisible, 'toggle-guides':state.guidesEnabled, 'toggle-snap':state.snapToGrid,
+      'connect-mode':state.connectMode, 'toggle-left':!el('left').classList.contains('collapsed'),
+      'toggle-right':!el('right').classList.contains('collapsed'),
+    };
+    for (const button of panel.querySelectorAll('[data-action]')) {
+      const action = button.dataset.action;
+      if (action in disabled) button.disabled = disabled[action];
+      if (action in checked) {
+        button.setAttribute('role','menuitemcheckbox');
+        button.setAttribute('aria-checked',String(checked[action]));
+      }
+      if (['layout','route','refresh-auto','auto-all','connect-mode'].includes(action))
+        button.disabled = !state.currentDiagram || state.currentDiagram.provenance==='canonical-projection';
+    }
     const trigger = menu.querySelector('[data-menu-trigger]');
     if (trigger) trigger.setAttribute('aria-expanded', 'true');
   }
@@ -853,6 +882,8 @@ function browserMenu(event, owner) {
     menu.append(button);
   }
   if (owner.kind === 'element') {
+    menu.append(document.createElement('hr'));
+    addContextItem(menu,'在图中查找…','find-usage',owner,{key:'Ctrl+U'});
     const add = document.createElement('button');
     add.dataset.create = 'attribute';
     add.textContent = '新建属性 (Attribute)…';
@@ -3916,6 +3947,15 @@ function addContextItem(menu, label, action, payload, options = {}) {
   button.setAttribute('role', 'menuitem');
   button.dataset.contextAction = action;
   button.textContent = label;
+  if (options.key) {
+    const key = document.createElement('kbd');
+    key.textContent = options.key;
+    button.append(key);
+  }
+  if (options.checked!==undefined) {
+    button.setAttribute('role','menuitemcheckbox');
+    button.setAttribute('aria-checked',String(options.checked));
+  }
   if (options.danger) button.classList.add('ctx-danger');
   if (options.disabled) button.disabled = true;
   button.addEventListener('click', (event) => {
@@ -3938,12 +3978,14 @@ function openContextMenu(clientX, clientY, target) {
     head.textContent = `${target.kind === 'element' ? '元素' : '关系'}: ${(item && (item.name || item.ea_guid)) || target.guid}`;
     menu.appendChild(head);
     const canonical = Boolean(item && item.provenance === 'canonical-projection');
+    addContextItem(menu, '查看/编辑属性', 'focus-property', target, { disabled: canonical });
     if (target.kind === 'element') {
       const find = document.createElement('div');
       find.className = 'ctx-find';
       find.innerHTML = '<button role="menuitem" aria-haspopup="menu">查找</button><div role="menu" hidden></div>';
       const [trigger, sub] = find.children;
-      addContextItem(sub, '在项目浏览器(I)　　Alt+G', 'find-in-project', target);
+      addContextItem(sub, '在项目浏览器(I)', 'find-in-project', target, {key:'Alt+G'});
+      addContextItem(sub, '在图中查找…', 'find-usage', target, {key:'Ctrl+U'});
       const show = () => {
         sub.hidden = false;
         const rect = trigger.getBoundingClientRect();
@@ -3951,11 +3993,24 @@ function openContextMenu(clientX, clientY, target) {
         sub.style.top = Math.min(rect.top,innerHeight - sub.offsetHeight) + 'px';
       };
       trigger.onmouseenter = trigger.onclick = show;
+      trigger.onkeydown = event => {
+        if (event.key !== 'ArrowRight') return;
+        event.preventDefault();
+        show();
+        sub.firstElementChild.focus();
+      };
+      sub.onkeydown = event => {
+        if (event.key !== 'ArrowLeft' && event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        sub.hidden = true;
+        trigger.focus();
+      };
       find.onmouseleave = () => { sub.hidden = true; };
       menu.append(find);
     }
+    menu.append(document.createElement('hr'));
     if (target.kind === 'relationship') connectors.context(menu, target.guid, clientX, clientY);
-    addContextItem(menu, '查看/编辑属性', 'focus-property', target, { disabled: canonical });
     if (target.kind === 'element' && item && item.type !== 'Package' && !canonical) {
       addContextItem(menu, '新建属性 (Attribute)…', 'new-attribute', target);
       const button = document.createElement('button');
@@ -3973,42 +4028,44 @@ function openContextMenu(clientX, clientY, target) {
         else addContextItem(menu, target.kind === 'element' ? '从当前视图移除' : '在当前图隐藏关系', 'remove-from-view', target);
       }
     }
-    addContextItem(menu, target.kind === 'relationship' ? '从模型删除关系…' : '删除', 'delete-selected', target, { danger: true, disabled: canonical });
+    if (menu.lastElementChild.tagName!=='HR') menu.append(document.createElement('hr'));
+    addContextItem(menu, target.kind === 'relationship' ? '从模型删除关系…' : '从模型删除元素…', 'delete-selected', target, { danger: true, disabled: canonical });
   } else {
-    head.textContent = '画布';
-    menu.appendChild(head);
-    addContextItem(menu, '新建元素…', 'focus-new-element', null);
-    addContextItem(menu, '新建关系…', 'focus-new-relationship', null);
-    addContextItem(menu, '新建视图…', 'focus-new-diagram', null);
-    if (state.currentDiagram && state.currentDiagram.provenance !== 'canonical-projection') {
-      const hidden = state.currentDiagram.geometry.links.filter(l=>l.hidden && !l.unplaced);
-      if (hidden.length) {
-        addContextItem(menu,'显示隐藏的关系（' + hidden.length + '）','restore-links',hidden);
-        if (hidden.length>1) for (const link of hidden) {
-          const rel = findRelationship(link.ea_guid);
-          if (rel) addContextItem(menu,'显示 ' + (rel.name || rel.type) + ' · ' +
-            elementLabel(rel.source_id) + ' → ' + elementLabel(rel.target_id),'restore-links',[link]);
-        }
-      }
+    const diagram = state.currentDiagram;
+    const locked = !diagram || diagram.provenance==='canonical-projection';
+    head.textContent = '图 · ' + (diagram?.name || diagram?.view_name || '画布');
+    if (!locked) {
+      addContextItem(menu, '新建元素…', 'focus-new-element');
+      addContextItem(menu, '新建关系…', 'focus-new-relationship');
     }
-    addContextItem(menu, '设置可见的关系…  Ctrl+Shift+I', 'visible-relations', null);
-    addContextItem(menu, '自动布局与布线', 'layout', null);
-    addContextItem(menu, '全图自动布线…', 'route', null);
-    addContextItem(menu, '适应画布', 'fit', null);
-    addContextItem(menu, '显示/隐藏网格', 'toggle-grid', null);
-    addContextItem(menu, '显示/隐藏左栏', 'toggle-left', null);
-    addContextItem(menu, '显示/隐藏右栏', 'toggle-right', null);
+    addContextItem(menu, '新建图…', 'focus-new-diagram');
+    menu.append(document.createElement('hr'));
+    addContextItem(menu, '设置可见的关系…', 'visible-relations', null, {key:'Ctrl+Shift+I',disabled:!diagram});
+    if (!locked) {
+      const hidden = diagram.geometry.links.filter(l=>l.hidden && !l.unplaced);
+      if (hidden.length) addContextItem(menu,'显示隐藏的关系（全部 '+hidden.length+' 条）','restore-links',hidden);
+      menu.append(document.createElement('hr'));
+      addContextItem(menu, '自动布局与布线', 'layout');
+      addContextItem(menu, '全图自动布线…', 'route');
+    }
+    menu.append(document.createElement('hr'));
+    addContextItem(menu, '适应画布', 'fit');
+    addContextItem(menu, '显示网格', 'toggle-grid', null, {checked:state.gridVisible});
   }
   showContextMenu(menu, clientX, clientY);
 }
 
 function showContextMenu(menu, clientX, clientY) {
+  closeMenus();
   menu.hidden = false;
   const rect = menu.getBoundingClientRect();
   const maxLeft = Math.max(4, window.innerWidth - rect.width - 8);
   const maxTop = Math.max(4, window.innerHeight - rect.height - 8);
   menu.style.left = `${Math.max(4, Math.min(clientX, maxLeft))}px`;
   menu.style.top = `${Math.max(4, Math.min(clientY, maxTop))}px`;
+  menu.scrollTop = 0;
+  menu.tabIndex = -1;
+  menu.focus({preventScroll:true});
 }
 
 function handleAction(action, payload) {
@@ -4100,17 +4157,24 @@ function handleAction(action, payload) {
     case 'toggle-right':
       toggleRightPanel();
       break;
-    case 'find-in-project': return findInProject(payload.guid);
-    case 'show-trace': {
-      const tab = document.querySelector('[data-reveal="trace-pane"]');
-      if (tab) tab.click();
-      else el('trace-pane').classList.add('shown');
-      el('trace-pane').focus({ preventScroll:true });
-      break;
-    }
+    case 'find-in-project': return findInProject(payload?.guid || state.selection.eaGuid);
+    case 'find-usage': return openElementUsage(payload?.guid || state.selection.eaGuid);
+    case 'reset-docks': return el('reset-docks').click();
+    case 'show-toolbox':
+    case 'show-notes':
+    case 'show-overview':
     case 'show-attributes':
-      el('attributes-pane').classList.add('shown');
-      break;
+    case 'show-trace': {
+      const id = {'show-toolbox':'toolbox','show-notes':'notes-pane','show-overview':'overview-pane',
+        'show-attributes':'attributes-pane','show-trace':'trace-pane'}[action];
+      if (id==='toolbox') setToolboxOpen(true);
+      const pane = el(id);
+      pane.classList.add('shown');
+      document.querySelector('[data-reveal="'+id+'"]')?.click();
+      pane.tabIndex = -1;
+      pane.focus({preventScroll:true});
+      return;
+    }
     case 'manage-members':
       showModelAction('manage-members', '管理当前图', 'member-add-select');
       break;
@@ -4459,7 +4523,40 @@ function bindEvents() {
     }
   });
 
+  el('context-menu').onkeydown = event => {
+    if (!['ArrowDown','ArrowUp'].includes(event.key) || event.target.tagName==='SELECT') return;
+    event.preventDefault();
+    event.stopPropagation();
+    const panel = event.target.closest('[role=menu]');
+    const items = [...panel.querySelectorAll('button:enabled')].filter(b=>b.closest('[role=menu]')===panel);
+    const i = items.indexOf(event.target);
+    const next = event.key==='ArrowUp' ? (i<0 ? 0 : i)-1 : i+1;
+    items[(next+items.length)%items.length]?.focus();
+  };
+  el('menubar').onkeydown = event => {
+    const menu = event.target.closest('.menu');
+    if (!menu || !['ArrowLeft','ArrowRight','ArrowDown','ArrowUp','Escape'].includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const trigger = menu.querySelector('.menu-trigger');
+    if (event.key==='Escape') { closeMenus(); trigger.focus(); return; }
+    if (event.key==='ArrowLeft' || event.key==='ArrowRight') {
+      const tabs = [...el('menubar').querySelectorAll('.menu-trigger')];
+      const next = tabs[(tabs.indexOf(trigger)+(event.key==='ArrowLeft'?-1:1)+tabs.length)%tabs.length];
+      toggleMenu(next.dataset.menuTrigger);
+      next.focus();
+      return;
+    }
+    if (!menu.classList.contains('open')) toggleMenu(menu.dataset.menu);
+    const items = [...menu.querySelectorAll('li button:enabled')];
+    const i = items.indexOf(event.target);
+    items[((event.key==='ArrowUp' ? (i<0 ? 0 : i)-1 : i+1)+items.length)%items.length]?.focus();
+  };
   for (const trigger of document.querySelectorAll('[data-menu-trigger]')) {
+    trigger.onmouseenter = () => {
+      const open = document.querySelector('.menu.open');
+      if (open && !open.contains(trigger)) toggleMenu(trigger.dataset.menuTrigger);
+    };
     trigger.addEventListener('click', (event) => {
       event.stopPropagation();
       toggleMenu(trigger.dataset.menuTrigger);
@@ -4744,6 +4841,7 @@ function bindEvents() {
     }
     if ((!editing || event.target.id === 'connector-style') && connectors.keydown(event)) { event.preventDefault(); return; }
     if (event.key === 'Escape') {
+      if (document.querySelector('.menu.open')) { closeMenus(); return; }
       if (state.canvasGesture) { event.preventDefault(); cancelCanvasGesture(); return; }
       if (state.dragConnect || !relationshipMenu.hidden) { event.preventDefault(); cancelConnector(); return; }
       if (!el('dialog-backdrop').hidden) { event.preventDefault(); closeDialog(); return; }

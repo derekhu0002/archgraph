@@ -1190,7 +1190,7 @@ test('AT-modeler-t4-07：拖动连线端点不脱离，移动元素自动布线�
       }
     }
     // WHEN explicitly converting the sheet to Auto THEN undo restores the previous style.
-    await page.click('[data-menu-trigger="view"]');
+    await page.click('[data-menu-trigger="layout"]');
     page.once('dialog', dialog => dialog.accept());
     await save(() => page.click('[data-action="auto-all"]'));
     assert.equal(await style.inputValue(), 'auto');
@@ -2554,4 +2554,27 @@ test('AT-modeler-t4-31 GIVEN canonical element WHEN dragging and resizing in dra
         await attached('canonical bounds');
       }
     } finally { db.close(); }
+  }));
+
+test('AT-modeler-t4-32 GIVEN EA menus WHEN switching tasks THEN diagram, layout, windows and element navigation are scoped', t =>
+  connectorScenario(t,async ({page,shape,sourceGuid})=>{
+    await page.click('[data-menu-trigger="layout"]');
+    assert.ok(await page.isVisible('#menu-layout [data-action="route"]'));
+    await page.hover('[data-menu-trigger="window"]');
+    assert.ok(await page.isHidden('#menu-layout'));
+    await page.click('#menu-window [data-action="show-toolbox"]');
+    assert.ok(await page.isVisible('#toolbox'));
+    await page.click('[data-menu-trigger="view"]');
+    assert.ok(await page.isVisible('#menu-view [data-action="visible-relations"]'));
+    await page.keyboard.press('Escape');
+    await shape(sourceGuid).click({button:'right'});
+    await page.locator('.ctx-find > button').hover();
+    await page.click('[data-context-action="find-usage"]');
+    assert.ok(await page.isVisible('#usage-dialog'));
+    await page.keyboard.press('Escape');
+    await page.click('[data-menu-trigger="create"]');
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await page.evaluate(()=>document.activeElement.dataset.action),'focus-new-diagram');
+    await page.keyboard.press('Escape');
+    assert.ok(await page.isHidden('#menu-create'));
   }));
