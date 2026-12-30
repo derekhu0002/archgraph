@@ -2228,7 +2228,7 @@ test('AT-modeler-t4-23: Ctrl+C copies a cropped diagram selection as a PNG Clipb
     const single = await copy(1);
     assert.equal(single.type,'image/png');
     // THEN the exported image itself carries the active diagram name and full EA GUID above the content.
-    assert.deepEqual(single.header, ['Routing','GUID: ' + diagramGuid]);
+    assert.deepEqual(single.header, ['diagram: Routing','diagram guid:' + diagramGuid]);
     assert.ok(single.titleInk>50 && single.guidInk>100);
     assert.ok(single.width >= 352 && single.width < 600 && single.text > 40,JSON.stringify(single));
     await page.click('#btn-zoom-out');
@@ -2263,7 +2263,7 @@ test('AT-modeler-t4-23: Ctrl+C copies a cropped diagram selection as a PNG Clipb
     await page.selectOption('#diagram-quick-switch',second);
     await shape(sourceGuid).click();
     const other = await copy(3);
-    assert.equal(other.header.at(-1),'GUID: ' + second);
-    assert.equal(other.header.slice(0,-1).join(''),name);
+    assert.equal(other.header.at(-1),'diagram guid:' + second);
+    assert.equal(other.header.slice(0,-1).join(''),'diagram: ' + name);
     assert.ok(other.height > single.height);
   }));

@@ -3570,8 +3570,8 @@ function focusField(fieldId, side) {
 // Snapshot only MaxGraph's drawing cells, excluding handles, selection effects and the grid.
 async function selectionPng(graph, selection) {
   const diagram = state.currentDiagram;
-  const name = diagram.name || diagram.view_name || '未命名图';
-  const guid = 'GUID: ' + (diagram.ea_guid || '未分配');
+  const name = 'diagram: ' + (diagram.name || diagram.view_name || '未命名图');
+  const guid = 'diagram guid:' + (diagram.ea_guid || '未分配');
   const model = graph.getDataModel(), view = graph.getView();
   const cells = new Set(selection);
   for (const link of diagram.geometry.links) {
