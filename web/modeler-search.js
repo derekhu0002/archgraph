@@ -11,7 +11,7 @@ WHERE COALESCE(Name, '') LIKE '%<Search Term>%'
 ORDER BY Name`
 }));
 
-export function installSearch({api,renderSheets,navigate}) {
+export function installSearch({api,renderSheets,navigate,selectRow}) {
   const get = id => document.getElementById('sql-' + id);
   const panel = get('search'), group = get('group'), template = get('template');
   const term = get('term'), code = get('code'), name = get('name'), grid = get('grid');
@@ -21,7 +21,9 @@ export function installSearch({api,renderSheets,navigate}) {
     get('status').textContent = text;
     get('status').classList.toggle('error',error);
   }
+  let selectedGuid;
   function clear() {
+    selectedGuid = null;
     version++;
     grid.replaceChildren();
     status('Ctrl+Enter 执行查询 · 模板保存在本机浏览器');
@@ -98,8 +100,12 @@ export function installSearch({api,renderSheets,navigate}) {
     if (!original || group.value !== 'user' || !confirm('删除模板“'+original.name+'”？')) return;
     persist(saved.filter(v=>v!==original),-1);
   };
-  function results({columns,rows,truncated}) {
-    const guid = columns.findIndex(c=>/^(CLASSGUID|ea_guid)$/i.test(c));
+  function results({columns,rows,truncated,objectIndex,objectGuids}) {
+    const classGuid = columns.findIndex(c=>/^CLASSGUID$/i.test(c));
+    const guid = classGuid >= 0 ? classGuid : columns.findIndex(c=>/^ea_guid$/i.test(c));
+    const identifiable = guid>=0 || objectIndex>=0;
+    const rowGuid = row => guid>=0 ? row[guid] : objectGuids?.[row[objectIndex]];
+    let selectedRow;
     const visible = columns.map((_,i)=>i).filter(i=>guid<0 || !/^CLASS(GUID|TYPE)$/i.test(columns[i]));
     if (!visible.length) visible.push(guid);
     const head = grid.createTHead().insertRow(), body = grid.createTBody();
@@ -113,12 +119,15 @@ export function installSearch({api,renderSheets,navigate}) {
           if (row[i]===null) cell.className = 'null';
           if (cell.textContent.length>45) cell.title = cell.textContent;
         }
+        if (row === selectedRow) tr.setAttribute('aria-selected','true');
         tr.onclick = () => {
+          selectedRow = row;
+          selectedGuid = selectRow(rowGuid(row));
           body.querySelector('[aria-selected=true]')?.removeAttribute('aria-selected');
           tr.setAttribute('aria-selected','true');
         };
-        if (guid>=0) tr.ondblclick = () => {
-          if (!navigate(row[guid])) status('当前模型中没有可定位的对象',true);
+        if (identifiable) tr.ondblclick = () => {
+          if (!navigate(rowGuid(row))) status('当前模型中没有可定位的对象',true);
         };
       }
     }
@@ -136,7 +145,7 @@ export function installSearch({api,renderSheets,navigate}) {
       head.append(th);
     }
     draw();
-    status((truncated?'仅显示前 ':'')+rows.length+' 条结果'+(truncated?' · 达到显示上限，请缩小范围':'')+(guid>=0?' · 双击定位对象':''));
+    status((truncated?'仅显示前 ':'')+rows.length+' 条结果'+(truncated?' · 达到显示上限，请缩小范围':'')+(identifiable?' · 双击定位 · Ctrl+U 所在图 · Alt+G 浏览器':''));
   }
   async function run() {
     if (get('run').disabled) return;
@@ -157,7 +166,8 @@ export function installSearch({api,renderSheets,navigate}) {
     if (e.key==='Enter' && (e.ctrlKey || e.target===term)) { e.preventDefault(); run(); }
     if (e.ctrlKey && e.key.toLowerCase()==='s') { e.preventDefault(); get('save').click(); }
   };
-  function show() {
+  function show(collapse = false) {
+    if (collapse === true) editor(false);
     if (!dirty()) {
       try {
         const list = JSON.parse(localStorage.getItem(key) || '[]');
@@ -170,6 +180,7 @@ export function installSearch({api,renderSheets,navigate}) {
     opened = true;
     panel.hidden = false;
     renderSheets();
+    if (selectedGuid) selectRow(selectedGuid);
     term.focus();
     term.select();
   }
@@ -198,5 +209,5 @@ export function installSearch({api,renderSheets,navigate}) {
   try { saved = JSON.parse(localStorage.getItem(key) || '[]'); }
   catch { saved = []; }
   select('built',0);
-  return {show,tab};
+  return {show,tab,selectedGuid:()=>selectedGuid};
 }

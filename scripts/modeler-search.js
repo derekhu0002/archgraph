@@ -28,17 +28,25 @@ function query(file, sql, term) {
     stmt.setReturnArrays(true);
     stmt.setReadBigInts(true);
     stmt.setAllowUnknownNamedParameters(true);
-    const columns = stmt.columns().map(c => c.name);
+    const fields = stmt.columns();
+    const columns = fields.map(c => c.name);
+    const objectIndex = fields.findIndex(c => /^t_object$/i.test(c.table) && /^Object_ID$/i.test(c.column));
+    const objectGuids = Object.create(null);
+    const lookup = objectIndex >= 0 && !columns.some(c=>/^(CLASSGUID|ea_guid)$/i.test(c))
+      ? db.prepare('SELECT ea_guid FROM t_object WHERE Object_ID=?') : null;
     if (!columns.length) throw new Error('仅允许只读查询');
     const rows = [];
     let size = 0;
     for (const row of stmt.iterate({ ':term':term })) {
       const values = row.map(v => v instanceof Uint8Array ? '[BLOB ' + v.length + ' B]' : v === null ? null : String(v));
       size += JSON.stringify(values).length;
-      if (rows.length >= 5000 || size > 2000000) return { columns, rows, truncated:true };
+      if (rows.length >= 5000 || size > 2000000) return { columns, rows, objectIndex, objectGuids, truncated:true };
+      if (lookup && row[objectIndex] != null) {
+        objectGuids[values[objectIndex]] ??= lookup.get(row[objectIndex])?.ea_guid;
+      }
       rows.push(values);
     }
-    return { columns, rows, truncated:false };
+    return { columns, rows, objectIndex, objectGuids, truncated:false };
   } finally { db.close(); }
 }
 

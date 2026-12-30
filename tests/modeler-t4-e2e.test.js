@@ -1702,6 +1702,12 @@ test('AT-modeler-t4-15: diagram tabs and selection appearance persist independen
     const zoom = await page.innerText('#zoom-display');
     // WHEN switching via the dropdown and the tab strip THEN preserve zoom and avoid duplicate tabs
     await page.selectOption('#diagram-quick-switch', second);
+    const picker = page.locator('#open-diagrams');
+    assert.ok(await picker.isVisible());
+    assert.deepEqual(await picker.locator('option').evaluateAll(options=>options.map(o=>o.value)),[first,second]);
+    await picker.selectOption(first);
+    assert.equal(await tab(first).getAttribute('aria-selected'),'true');
+    await tab(second).click();
     await tab(first).click();
     assert.equal(await page.innerText('#zoom-display'), zoom);
     assert.equal(await tab(first).count(), 1);
@@ -2747,8 +2753,10 @@ test('AT-modeler-t4-37 GIVEN an open QEA WHEN searching by SQL THEN reuse templa
     await page.keyboard.press('Enter');
     await page.waitForSelector('#sql-grid tbody td');
     assert.equal(await page.locator('#sql-grid tbody tr').count(),1);
-    await page.click('#sql-edit');
     assert.equal(await page.isHidden('#sql-code'),true);
+    await page.click('#sql-edit');
+    assert.equal(await page.isVisible('#sql-code'),true);
+    await page.click('#sql-edit');
     await page.click('#sql-new');
     await page.fill('#sql-name','By GUID');
     await page.fill('#sql-code', "SELECT ea_guid AS CLASSGUID, Object_Type AS CLASSTYPE, Name FROM t_object WHERE ea_guid = '<Search Term>'");
@@ -2772,6 +2780,7 @@ test('AT-modeler-t4-37 GIVEN an open QEA WHEN searching by SQL THEN reuse templa
     await page.fill('#sql-term', "x' OR 1=1 --");
     assert.equal(await run(),200);
     await page.waitForSelector('#sql-grid tbody tr',{state:'detached'});
+    if (await page.isHidden('#sql-code')) await page.click('#sql-edit');
     for (const sql of ['DELETE FROM t_object', 'SELECT 1; SELECT 2', "ATTACH DATABASE ':memory:' AS other", 'PRAGMA user_version=7','WITH a AS (SELECT 1) UPDATE t_object SET Name=NULL']) {
       await page.fill('#sql-code',sql);
       assert.equal(await run(),400);
@@ -2783,4 +2792,41 @@ test('AT-modeler-t4-37 GIVEN an open QEA WHEN searching by SQL THEN reuse templa
     page.once('dialog', dialog => dialog.accept());
     await page.click('#sql-delete');
     assert.equal(await page.locator('#sql-template option').filter({hasText:'By GUID'}).count(),0);
+  }));
+
+test('AT-modeler-t4-38 GIVEN SQL results WHEN selecting a row THEN synchronize panes and navigate via Alt+G, Ctrl+U and the open diagram list', t =>
+  connectorScenario(t, async ({page,sourceGuid}) => {
+    const diagram = await page.inputValue('#diagram-quick-switch');
+    await page.keyboard.press('Control+f');
+    assert.ok(await page.isHidden('#sql-code'));
+    await page.click('#sql-run');
+    const row = page.locator('#sql-grid tbody tr').filter({hasText:'Source'}).first();
+    await row.click();
+    assert.equal(await page.inputValue('#prop-name'),'Source');
+    for (const id of ['notes-owner','trace-root','test-owner']) assert.match(await page.textContent('#'+id),/Source/);
+    await page.keyboard.press('Alt+g');
+    assert.equal(await page.locator('.browser-node:focus').getAttribute('data-id'),sourceGuid);
+    assert.ok(await page.isVisible('#sql-search'));
+    await page.keyboard.press('Control+u');
+    await page.waitForSelector('#usage-dialog');
+    assert.match(await page.textContent('#usage-element'), /Source/);
+    await page.selectOption('#usage-list',diagram);
+    await page.click('#usage-open');
+    assert.ok(await page.isHidden('#sql-search'));
+    assert.equal(await page.inputValue('#prop-name'),'Source');
+    await page.keyboard.press('Control+f');
+    assert.equal(await page.locator('#open-diagrams option').count(),1);
+    await page.selectOption('#open-diagrams',diagram);
+    assert.ok(await page.isHidden('#sql-search'));
+    await page.keyboard.press('Control+f');
+    await page.click('#sql-edit');
+    await page.fill('#sql-code',"SELECT Object_ID, Name FROM t_object WHERE Name='Target'");
+    await page.click('#sql-run');
+    await page.locator('#sql-grid tbody tr').first().click();
+    assert.equal(await page.inputValue('#prop-name'),'Target');
+    await page.fill('#sql-code','SELECT 42 AS total');
+    await page.click('#sql-run');
+    await page.locator('#sql-grid tbody tr').first().click();
+    await page.keyboard.press('Control+u');
+    assert.ok(await page.isHidden('#usage-dialog'));
   }));

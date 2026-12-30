@@ -626,6 +626,25 @@ function closeSheet(id) {
 }
 
 let projectSearch;
+function selectSearchRow(guid) {
+  const element = guid && state.model.elements.find(item => item.ea_guid?.toLowerCase() === guid.toLowerCase());
+  if (!element) {
+    clearSelection();
+    return null;
+  }
+  const id = element.ea_guid;
+  selectOwner(browserEntries.get(id));
+  selectObject('element', id, {selectCell:true});
+  return id;
+}
+
+function showDiagramTab(id) {
+  if (id !== diagramLocator(state.currentDiagram)) return chooseDiagram(id);
+  el('sql-search').hidden = true;
+  renderSheets();
+  return true;
+}
+
 function navigateSearchRow(guid) {
   if (!guid) return false;
   for (const [kind,items] of [['package',state.model.packages],['diagram',state.model.diagrams],['element',state.model.elements],['relationship',state.model.relationships]]) {
@@ -650,6 +669,9 @@ function renderSheets() {
   const active = diagramLocator(state.currentDiagram);
   if (active && !openSheets.has(active)) openSheets.set(active, null);
   strip.replaceChildren();
+  const picker = el('open-diagrams');
+  picker.replaceChildren();
+  picker.onchange = () => showDiagramTab(picker.value);
   for (const id of openSheets.keys()) {
     const diagram = findDiagram(id);
     if (!diagram) { openSheets.delete(id); continue; }
@@ -663,7 +685,8 @@ function renderSheets() {
     if (id === active) tab.id = 'sheet-title';
     tab.textContent = diagram.name || diagram.view_name || id;
     tab.title = tab.textContent + ' · ' + diagramLabel(diagram);
-    tab.onclick = () => { if (!el('sql-search').hidden) { el('sql-search').hidden = true; renderSheets(); } if (id !== active) chooseDiagram(id); };
+    tab.onclick = () => showDiagramTab(id);
+    picker.add(new Option(tab.title, id));
     const close = document.createElement('button');
     close.className = 'close-sheet';
     close.textContent = '×';
@@ -683,6 +706,9 @@ function renderSheets() {
   try {
     sessionStorage.setItem(sheetStorageKey(), JSON.stringify({ ids:[...openSheets.keys()], active }));
   } catch { /* tabs still work in memory */ }
+  el('canvas-wrap').inert = !el('sql-search').hidden;
+  picker.disabled = !picker.length;
+  picker.value = el('sql-search').hidden ? active : '';
   projectSearch?.tab(strip);
   strip.onwheel = event => {
     if (strip.scrollWidth <= strip.clientWidth) return;
@@ -752,7 +778,7 @@ function openElementUsage(guid) {
   const open = () => {
     if (!list.value) return;
     dialog.close();
-    if (list.value !== current && !chooseDiagram(list.value)) return;
+    if (!showDiagramTab(list.value)) return;
     selectObject('element', guid, { selectCell:true });
     const graph = state.graph;
     const view = graph.getView();
@@ -4291,7 +4317,7 @@ function handleAction(action, payload) {
       break;
     case 'search':
       closeSearchResults();
-      projectSearch.show();
+      projectSearch.show(true);
       break;
     case 'escape':
       closeMenus();
@@ -5011,6 +5037,17 @@ function bindEvents() {
     const editing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag);
     if (el('env-dialog').open || el('test-dialog').open || el('visibility-dialog').open || el('mdg-dialog').open || el('project-dialog').open || el('model-action').open || el('usage-dialog').open || el('appearance-dialog').open || el('route-dialog').open || el('attribute-dialog').open || el('browser-dialog').open || (!relationshipMenu.hidden && event.key !== 'Escape')) return;
     if (!el('sql-search').hidden && !((event.ctrlKey || event.metaKey) && event.key.toLowerCase()==='f')) {
+      const key = event.key.toLowerCase();
+      const usage = event.ctrlKey && !event.altKey && key==='u';
+      const reveal = event.altKey && !event.ctrlKey && key==='g';
+      if (!event.shiftKey && (usage || reveal) && el('dialog-backdrop').hidden) {
+        event.preventDefault();
+        const guid = projectSearch.selectedGuid();
+        if (guid && !state.busy && !event.repeat) {
+          if (usage) openElementUsage(guid);
+          else findInProject(guid);
+        }
+      }
       if (event.key==='Escape') { closeMenus(); closeSearchResults(); hideContextMenu(); }
       return;
     }
@@ -5817,7 +5854,7 @@ async function initModeler() {
     if (typeof gridPrefs.guidesEnabled === 'boolean') state.guidesEnabled = gridPrefs.guidesEnabled;
   } catch { /* ignore */ }
   resetGridState();
-  projectSearch = installSearch({api,renderSheets,navigate:navigateSearchRow});
+  projectSearch = installSearch({api,renderSheets,navigate:navigateSearchRow,selectRow:selectSearchRow});
   bindEvents();
   setSaveState('saved');
   showLoading(true, '加载模型中…');
