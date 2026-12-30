@@ -4583,6 +4583,13 @@ function bindSplitter(splitterId, side) {
 }
 
 function bindMenus() {
+  window.bindModelerSkins(el('skin-heading'),closeMenus,()=>{
+    if (state.graph) requestAnimationFrame(()=>{
+      state.graph?.sizeDidChange();
+      updateCanvasChrome();
+      updateResizeOutline();
+    });
+  });
   el('menubar').onkeydown = event => {
     const menu = event.target.closest('.menu');
     if (!menu || !['ArrowLeft','ArrowRight','ArrowDown','ArrowUp','Escape'].includes(event.key)) return;

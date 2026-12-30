@@ -2692,3 +2692,31 @@ test('AT-modeler-t4-35 GIVEN a styled element WHEN switching drawing modes THEN 
     await page.waitForSelector('#btn-redo:enabled');
     assert.equal(await fill(),'#ffffff');
   }));
+
+test('AT-modeler-t4-36 GIVEN a diagram WHEN switching application skins THEN keep selection and QEA, sync windows and remember preference',t=>
+  connectorScenario(t,async({page,file,shape,sourceGuid})=>{
+    const before=fs.readFileSync(file);
+    const node=shape(sourceGuid);
+    const bar=()=>page.locator('#topbar').evaluate(n=>getComputedStyle(n).backgroundColor);
+    const fill=()=>node.locator('rect').first().getAttribute('fill');
+    const classic=await bar(),color=await fill();
+    const theme=async id=>{
+      await page.click('[data-menu-trigger="window"]');
+      await page.click('#menu-window [data-skin-id="'+id+'"]');
+    };
+    await node.click();
+    await theme('codex');
+    assert.notEqual(await bar(),classic);
+    assert.equal(await fill(),color);
+    assert.equal(await node.getAttribute('data-modeler-selected'),'true');
+    const [other]=await Promise.all([page.waitForEvent('popup'),page.evaluate(()=>{window.open(location.href,'_blank');})]);
+    await waitLoaded(other);
+    assert.equal(await other.locator('html').getAttribute('data-skin'),'codex');
+    await page.reload();await waitLoaded(page);
+    assert.notEqual(await bar(),classic);
+    await theme('classic');
+    await other.waitForSelector('html[data-skin="classic"]',{timeout:3000});
+    assert.equal(await bar(),classic);
+    assert.ok(before.equals(fs.readFileSync(file)));
+    await other.close();
+  }));

@@ -541,7 +541,7 @@ function createModelerService(options = {}) {
       res.setHeader('X-Frame-Options','DENY');
       return serveStatic(res, path.join(staticDir, 'modeler.html'), staticDir);
     }
-    if (req.method === 'GET' && (pathname === '/modeler.js' || pathname === '/modeler-routes.js' || pathname === '/modeler-sketch.js' || pathname === '/modeler-connectors.js' || pathname === '/app.js' || pathname === '/style.css')) {
+    if (req.method === 'GET' && (pathname === '/modeler.js' || pathname === '/modeler-routes.js' || pathname === '/modeler-skins.js' || pathname === '/modeler-skins.css' || pathname === '/modeler-sketch.js' || pathname === '/modeler-connectors.js' || pathname === '/app.js' || pathname === '/style.css')) {
       const targetName = pathname === '/modeler.js' ? 'modeler.js' : pathname.slice(1);
       return serveStatic(res, path.join(staticDir, targetName), staticDir);
     }
