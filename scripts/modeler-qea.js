@@ -1694,7 +1694,7 @@ async function applyModelerMutations(options = {}) {
   const dryRun = options.dryRun === true;
 
   const execute = () => withDb(qeaPath, (db) => {
-    const finish = !dryRun && require('../argo/scripts/qea-audit').begin(db,'modeler',{
+    const finish = !dryRun && require('../argo/scripts/qea-audit').begin(db,options.agentAudit?'agent':'modeler',options.agentAudit||{
       reason: mutations.map(m=>m?.type).join(', ')
     },options.expectedRevision);
     const results = [];

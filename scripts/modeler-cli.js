@@ -96,6 +96,7 @@ function openBrowser(url) {
 
 async function startModeler(argv = [], options = {}) {
   const parsed = parseModelerArgs(argv);
+  if (!argv.length && !options.qea && !options.workspaceRoot) parsed.choose = true;
   if (parsed.help) return { help: true, usage: USAGE };
   const workspaceRoot = path.resolve(options.workspaceRoot || parsed.workspace);
   if (parsed.choose && parsed.qea) throw new Error('--choose cannot be combined with --qea');

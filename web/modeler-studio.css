@@ -1,0 +1,46 @@
+#studio-pane[hidden],#studio-pane [hidden],.choosing-project #studio-toggle { display:none!important }
+#studio-toggle {flex:none;border-radius:7px;padding:4px 10px;font-weight:600}
+#studio-pane {display:flex;flex-direction:column;min-width:0;min-height:0;overflow:auto;gap:7px;padding:0 10px 10px;color:var(--text);background:var(--panel);font-size:12px}
+#studio-pane.floating {border-radius:12px;box-shadow:0 10px 40px #10243b26}
+#studio-pane h2 {margin:0 -10px;padding:8px 12px;font-size:13px}
+#studio-close {float:right}
+#studio-pane :is(button,input,select),#studio-dialog button {font:inherit;min-height:26px;height:auto;border:1px solid var(--line);border-radius:6px;padding:4px 7px;background:var(--panel);color:var(--text);width:auto;min-width:0}
+#studio-pane :is(button:hover,button[aria-pressed=true]),#studio-dialog button:hover {background:#e3edfa;color:#164880}
+#studio-pane button:disabled {opacity:.53}
+#studio-pane .studio-bar,#studio-actions,#studio-refs {display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+#studio-pane #studio-model {flex:1;width:82px}
+#studio-pane #studio-status {margin-left:auto;font-weight:600}
+#studio-pane #studio-refs button {font-size:11px;color:#215181;background:#eff5fd;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#studio-refs {max-height:76px;overflow:auto;flex:none}
+#studio-log {flex:1 0 125px;overflow:auto;user-select:text;line-height:1.65;overflow-wrap:anywhere;padding:8px 3px;border-block:1px solid var(--line)}
+#studio-log article {white-space:pre-wrap;padding:7px 9px;margin:0 0 12px}
+#studio-log article.user {border-radius:12px 12px 3px 12px;background:#e9eef5;color:#263951;margin-left:14%}
+#studio-log article.tool,#studio-log small,#studio-hint {color:var(--muted);font-size:11px}
+#studio-log article.tool {margin:0;font-family:monospace}
+#studio-log small {display:block;font-weight:600}
+#studio-compose {border:1px solid var(--line);border-radius:12px;padding:7px}
+#studio-pane #studio-input {background:transparent;color:inherit;resize:vertical;padding:6px;border:none;outline:none;width:100%;min-height:52px;max-height:28vh;font:inherit;line-height:1.5}
+#studio-compose:focus-within {border-color:#6f99c6}
+#studio-hint {flex:1;line-height:1.45}
+#studio-pane :is(#studio-send,#studio-apply,#studio-accept) {background:#224e83;color:white;border:none;padding:6px 12px}
+#studio-error {color:#b43d25;white-space:pre-wrap;overflow-wrap:anywhere}
+#studio-error:empty,#studio-actions:empty {display:none}
+#studio-approval {background:#fff4db;color:#573a09;padding:10px;border-radius:8px}
+#studio-approval pre {white-space:pre-wrap;max-height:130px;overflow:auto;overflow-wrap:anywhere}
+#studio-library {max-height:175px;overflow:auto;flex:none}
+#studio-library :is(button,input) {display:block;text-align:left;white-space:normal;width:100%;margin:3px 0;overflow-wrap:anywhere}
+#studio-dialog {width:min(720px,92vw);background:var(--panel);color:var(--text);padding:18px;border:1px solid var(--line);border-radius:12px}
+#studio-dialog>div {overflow:auto;max-height:62vh;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+#studio-dialog>div button {display:block;width:100%;text-align:left}
+#studio-dialog::backdrop {background:#17283b55}
+#graph-container [data-studio-status] {filter:drop-shadow(0 0 5px var(--task-color))}
+body.choosing-project #project-dialog {background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:16px;box-shadow:0 14px 55px #10243b12;padding:30px;width:min(690px,94vw)}
+.choosing-project #project-title {font-size:23px;letter-spacing:-.6px}
+#project-dialog p {color:var(--muted)}
+.choosing-project #project-dialog .project-list {border-radius:9px;border-color:var(--line)}
+.choosing-project #project-dialog .project-list button {padding:9px 12px}
+@media(max-width:900px) {#studio-pane {position:absolute;inset:0 0 0 auto;z-index:65;width:min(420px,96vw)}}
+
+#studio-pane .dock-title {display:flex;align-items:center;gap:4px;flex:none;cursor:move;white-space:nowrap;user-select:none;touch-action:none}
+#studio-pane .dock-title button {flex:none}
+#studio-log h4 {margin:.7em 0 .3em}

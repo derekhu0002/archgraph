@@ -210,14 +210,14 @@ function createProject(options) {
     };
   }
 
-  async function mutate(mutations, dryRun, expectedRevision) {
+  async function mutate(mutations, dryRun, expectedRevision, agentAudit) {
     refreshTechnology();
     if (context.blocked) throw new HttpError(409,'缺少必需的 MDG 技术，请先在文件菜单中配置');
     return applyModelerMutations({
       qeaPath,
       workspaceRoot,
       mutations,
-      expectedRevision,
+      expectedRevision,agentAudit,
       dryRun,
       context,
       lockOptions: options.lockOptions,
@@ -532,7 +532,7 @@ function createProject(options) {
     }
   }
 
-  return { identity, handle, info, mutate, qeaPath, workspaceRoot, get context() { return context; } };
+  return { identity, handle, info, readModel, mutate, qeaPath, workspaceRoot, get context() { return context; } };
 }
 
 function localManagementRequest(req) {
@@ -557,6 +557,7 @@ function createModelerService(options = {}) {
     : process.env.MODELER_PORT ? Number(process.env.MODELER_PORT) : DEFAULT_PORT;
   const staticDir = path.resolve(options.staticDir || path.join(REPO_ROOT, 'web'));
   const primary = options.choose ? null : createProject(options);
+  const studios=new Map();
   const projects = new Map(primary ? [[primary.identity.projectId, primary]] : []);
   async function handle(req, res) {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
@@ -571,7 +572,7 @@ function createModelerService(options = {}) {
       return serveStatic(res, path.join(staticDir, 'modeler.html'), staticDir);
     }
     if (req.method === 'GET' && (pathname === '/modeler.js' || pathname === '/modeler-search.js' ||
-        ['/modeler-nested.js','/modeler-audit.js','/modeler-audit.css','/modeler-audit-visual.js'].includes(pathname) || pathname === '/modeler-routes.js' || pathname === '/modeler-skins.js' || pathname === '/modeler-skins.css' || pathname === '/modeler-sketch.js' || pathname === '/modeler-connectors.js' || pathname === '/app.js' || pathname === '/style.css')) {
+        ['/modeler-studio.js','/modeler-studio.css','/modeler-nested.js','/modeler-audit.js','/modeler-audit.css','/modeler-audit-visual.js'].includes(pathname) || pathname === '/modeler-routes.js' || pathname === '/modeler-skins.js' || pathname === '/modeler-skins.css' || pathname === '/modeler-sketch.js' || pathname === '/modeler-connectors.js' || pathname === '/app.js' || pathname === '/style.css')) {
       const targetName = pathname === '/modeler.js' ? 'modeler.js' : pathname.slice(1);
       return serveStatic(res, path.join(staticDir, targetName), staticDir);
     }
@@ -600,7 +601,7 @@ function createModelerService(options = {}) {
         return sendJson(res,400,{error:'无法读取或保存配置，请检查文件格式与权限。'});
       }
     }
-    if (route === '/api/modeler/projects/open' || route === '/api/modeler/projects/browse') {
+    if (['open','browse','inspect','initialize'].some(op=>route==='/api/modeler/projects/'+op)) {
       if (!localManagementRequest(req)) {
         return sendJson(res, 403, { error:'仅允许本机建模工具打开项目' });
       }
@@ -608,6 +609,9 @@ function createModelerService(options = {}) {
         const body = await readJsonBody(req, 16384);
         const target = localPath(body.path);
         const stat = fs.statSync(target);
+        const workspace=require('./modeler-workspace');
+        if (route.endsWith('/inspect')) return sendJson(res,200,workspace.inspect(target));
+        if (route.endsWith('/initialize')) await workspace.initialize(target,options.initializeWorkspace);
         if (route.endsWith('/browse')) {
           const dir = stat.isDirectory() ? target : path.dirname(target);
           const entries = fs.readdirSync(dir, { withFileTypes:true })
@@ -636,6 +640,19 @@ function createModelerService(options = {}) {
     }
     if (!project) return sendJson(res, 409, { error:'项目未打开，请重新打开项目' });
     if (route === '/api/modeler/projects/current') return sendJson(res, 200, project.identity);
+    if(route==='/api/modeler/studio') {
+      res.setHeader('Cache-Control','no-store');
+      if(!localManagementRequest(req)) return sendJson(res,403,{error:'仅允许本机访问助手'});
+      try {
+        const body=await readJsonBody(req,128*1024);
+        const key=project.identity.projectId;
+        if(!studios.has(key)) {
+          const dir=path.join(options.settingsDir||path.join(require('node:os').homedir(),'.argo','modeler'),'studio');
+          studios.set(key,require('./modeler-studio').createStudio(project,dir,options.runEngine));
+        }
+        return sendJson(res,200,await studios.get(key).request(body));
+      } catch(e) {return sendJson(res,400,{error:e.message});}
+    }
     return project.handle(req, res, url, pathname);
   }
 
@@ -656,6 +673,8 @@ function createModelerService(options = {}) {
   }
 
   function stop() {
+    for(const studio of studios.values()) studio.close();
+    studios.clear();
     return new Promise((resolve) => {
       server.close(() => resolve());
       if (typeof server.closeAllConnections === 'function') server.closeAllConnections();

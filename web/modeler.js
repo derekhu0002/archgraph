@@ -1,3 +1,5 @@
+import {installStudio} from './modeler-studio.js';
+let studio;
 import { installAudit } from './modeler-audit.js';
 import { installSearch } from './modeler-search.js';
 import '/vendor/maxgraph/maxgraph.js';
@@ -973,6 +975,8 @@ function browserMenu(event, owner) {
   head.className = 'ctx-head';
   head.textContent = owner.name + (owner.readonly ? ' · 只读' : '');
   menu.append(head);
+  addContextItem(menu,'与 AI 讨论','studio-ask',owner);
+  addContextItem(menu,'派发开发任务…','studio-build',owner);
   for (const kind of owner.kind === 'package' ? ['package', 'element', 'diagram'] : ['diagram']) {
     const button = document.createElement('button');
     button.dataset.create = kind;
@@ -4246,6 +4250,8 @@ function openContextMenu(clientX, clientY, target) {
     head.textContent = `${target.kind === 'element' ? '元素' : '关系'}: ${(item && (item.name || item.ea_guid)) || target.guid}`;
     menu.appendChild(head);
     const canonical = Boolean(item && item.provenance === 'canonical-projection');
+    addContextItem(menu,'与 AI 讨论','studio-ask',target);
+    addContextItem(menu,'派发开发任务…','studio-build',target);
     addContextItem(menu, '对象历史', 'show-history', target);
     addContextItem(menu, '查看/编辑属性', 'focus-property', target, { disabled: canonical });
     if (target.kind === 'element') {
@@ -4460,6 +4466,11 @@ function handleAction(action, payload) {
       pane.tabIndex = -1;
       pane.focus({preventScroll:true});
       return;
+    }
+    case 'studio-ask':
+    case 'studio-build': {
+      const refs=state.multiSelection.map(s=>s.eaGuid);
+      return studio?.open(action==='studio-ask'?'ask':'build',refs.includes(payload.guid)?refs:[payload.guid]);
     }
     case 'manage-members':
       showModelAction('manage-members', '管理当前图', 'member-add-select');
@@ -5098,7 +5109,7 @@ function bindEvents() {
   window.addEventListener('keydown', (event) => {
     const tag = (event.target && event.target.tagName) || '';
     const editing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag);
-    if (el('env-dialog').open || el('test-dialog').open || el('visibility-dialog').open || el('mdg-dialog').open || el('project-dialog').open || el('model-action').open || el('usage-dialog').open || el('appearance-dialog').open || el('nested-dialog').open || el('route-dialog').open || el('attribute-dialog').open || el('browser-dialog').open || (!relationshipMenu.hidden && event.key !== 'Escape')) return;
+    if (el('studio-dialog').open || event.target.closest?.('#studio-pane') || el('env-dialog').open || el('test-dialog').open || el('visibility-dialog').open || el('mdg-dialog').open || el('project-dialog').open || el('model-action').open || el('usage-dialog').open || el('appearance-dialog').open || el('nested-dialog').open || el('route-dialog').open || el('attribute-dialog').open || el('browser-dialog').open || (!relationshipMenu.hidden && event.key !== 'Escape')) return;
     if (document.querySelector('.audit-dialog[open], #audit-visual-dialog[open]')) return;
     if ((!el('sql-search').hidden || !el('audit-page').hidden) && !((event.ctrlKey || event.metaKey) && event.key.toLowerCase()==='f')) {
       const key = event.key.toLowerCase();
@@ -5196,6 +5207,7 @@ function installDocks() {
     ['left', '浏览器', 'left'], ['right', '特性', 'right'],
     ['trace-pane', '追溯', 'right', true],
     ['history-pane', '历史', 'right', true],
+    ['studio-pane','AI 助手','right'],
     ['attributes-pane', '特征', 'bottom'],
     ['tests-pane', '测试', 'bottom', true],
     ['overview-pane', 'Pan & Zoom', 'right'],
@@ -5421,6 +5433,7 @@ function installDocks() {
       auto: saved?.[id]?.auto ?? autoHide,
     };
     const prior = saved?.[id];
+    if (!prior && id==='studio-pane') item.float={x:root.clientWidth-428,y:8,w:414,h:Math.max(400,root.clientHeight-18)};
     if (!prior && id === 'attributes-pane') Object.assign(item, { target:'document', ratio:.21, order:0 });
     if (prior?.float && ['x','y','w','h'].every(k => Number.isFinite(prior.float[k]))) item.float = prior.float;
     else if (prior?.target === 'document' || panels.some(p => p[0] === prior?.target && p[0] !== id)) {
@@ -5701,7 +5714,24 @@ function showProjects(message = '') {
     if (blocked()) { error.textContent = warning; return; }
     pending = submit.disabled = true;
     try {
-      const project = await projectRequest('open', target, root);
+      let action='open';
+      if (!/\.qea$/i.test(target)) {
+        const check=await projectRequest('inspect',target);
+        if(check.state==='multiple') {
+          files.replaceChildren();
+          for (const file of check.files) row(files,file,()=>open(file,target));
+          error.textContent='请选择要打开的模型。';
+          return;
+        }
+        if(check.state==='partial') throw Error('已有架构或旧版模型，未自动重建。请检查初始化报告或选择已有 QEA。');
+        if(check.state==='new') {
+          const schema=check.custom?'工作区本体':'默认本体';
+          if(!confirm('初始化 '+target+' ？\n使用'+schema+'生成 QEA、MDG，初始化架构图谱及已配置的检索服务。')) return;
+          action='initialize';
+          error.textContent='初始化中 · 正在建立模型并校验图谱，请稍候…';
+        }
+      }
+      const project = await projectRequest(action, target, root);
       if (!dialog.open || dialog.onsubmit !== onSubmit) return;
       if (blocked()) { error.textContent = warning; return; }
       const url = '/?project=' + project.projectId;
@@ -5877,7 +5907,7 @@ async function initModeler() {
       if (!previous) throw error;
       return projectRequest('open',previous.qeaPath,previous.workspaceRoot);
     });
-    if (current.choose) {
+    if (current.choose || new URLSearchParams(location.search).has('choose')) {
       document.body.classList.add('choosing-project');
       state.info = current;
       showProjects();
@@ -5940,6 +5970,14 @@ async function initModeler() {
     },
     navigate:change=>navigateSearchRow(auditTarget(change)),restore:applyAuditRestore
   });
+  studio=installStudio({api,state,syncDocks,navigate:navigateSearchRow,
+    selection:()=>inspectorTarget?.guid?[inspectorTarget.guid]:state.multiSelection.length?state.multiSelection.map(s=>s.eaGuid):[state.selection?.eaGuid||state.currentDiagram?.ea_guid].filter(Boolean),
+    canApply:()=>!state.busy&&!state.dirty&&!noteDrafts.size,
+    reload:async()=>{
+      await refresh({showLoading:false,fromAudit:true});
+      state.history.undo.length=state.history.redo.length=0;
+      updateHistoryButtons();audit.schedule();
+    }});
   bindEvents();
   setSaveState('saved');
   showLoading(true, '加载模型中…');
