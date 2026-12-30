@@ -475,13 +475,42 @@
       #workspace .flyout[data-side=right] { left:auto; width:min(35vw,360px) }
       #workspace .flyout[data-side=top] { bottom:auto; height:32% }
       #workspace .flyout[data-side=bottom] { top:auto; height:32% }
-      .dock-preview { position:absolute; inset:0; background:#438ed433; border:2px solid #448bcc; color:#164f83; pointer-events:none; z-index:99; font-size:15px }
+      #workspace .floating {
+        position:absolute; grid-area:auto; margin:0; min-width:0; min-height:0; overflow:auto;
+        background:#f5f6f7; border:1px solid #7396b7; box-shadow:0 5px 18px #24394f42;
+        padding-bottom:9px; z-index:40;
+      }
+      #workspace .floating .dock-title { background:#cee4f8; color:#183f63; cursor:move }
+      :not(.floating) > .dock-resize { display:none }
+      .floating .dock-resize { position:absolute; right:0; bottom:0; width:14px; height:14px; z-index:4;
+        background:repeating-linear-gradient(135deg,transparent 0 3px,#6f89a2 3px 4px);
+        clip-path:polygon(100% 0,100% 100%,0 100%); cursor:nwse-resize; touch-action:none }
+      .dock-split { display:grid; min-width:0; min-height:0; overflow:hidden; background:#e0e5ea }
+      #workspace > .dock-split { grid-area:2/3 }
+      .dock-stack > .dock-split { flex:1 1 0 }
+      #workspace .dock-split > * { grid-area:auto; min-width:0; min-height:0; width:auto; margin:0 }
+      .dock-split > .dock-divider { cursor:col-resize; touch-action:none; background:#d1d8df }
+      .dock-split.vertical > .dock-divider { cursor:row-resize }
+      .dock-divider:hover,.dock-divider:active { background:#74a9da }
+      .dock-preview,.dock-compass,.dock-outer { position:absolute; pointer-events:none; z-index:101 }
+      .dock-preview { background:#438ed439; border:2px solid #448bcc; color:#164f83; font-size:14px; z-index:100 }
       .dock-preview:not([hidden]) { display:grid; place-items:center }
-      .dock-preview.left { right:72% }
-      .dock-preview.right { left:72% }
-      .dock-preview.top { bottom:74% }
-      .dock-preview.bottom { top:74% }
-      .dock-preview.center { inset:44% 37%; background:#eef7ff }
+      .dock-preview.free { background:#eaf4ffbd; align-items:start; padding:6px; box-shadow:0 5px 16px #2343 }
+      .dock-compass { transform:translate(-50%,-50%); filter:drop-shadow(0 2px 4px #18375545) }
+      .dock-compass:not([hidden]) { display:grid; grid-template:repeat(3,28px)/repeat(3,28px) }
+      .dock-compass:before { content:""; grid-area:2/2; background:#e4edf5; border:5px solid #bbcfe1 }
+      .dock-compass span,.dock-outer { width:28px; height:28px; border:1px solid #537da5; background:#f4f9ff;
+        color:#275d93; font:17px/26px "Segoe UI Symbol"; text-align:center; border-radius:3px }
+      .dock-compass [data-direction=left] { grid-area:2/1 }
+      .dock-compass [data-direction=right] { grid-area:2/3 }
+      .dock-compass [data-direction=top] { grid-area:1/2 }
+      .dock-compass [data-direction=bottom] { grid-area:3/2 }
+      .dock-outer[data-direction=left] { left:8px; top:calc(50% - 14px) }
+      .dock-outer[data-direction=right] { right:8px; top:calc(50% - 14px) }
+      .dock-outer[data-direction=top] { top:8px; left:calc(50% - 14px) }
+      .dock-outer[data-direction=bottom] { bottom:8px; left:calc(50% - 14px) }
+      .dock-compass .hot,.dock-outer.hot { background:#ffdc94; border-color:#b77917 }
+
     }
   </style>
 </head>

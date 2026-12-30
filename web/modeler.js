@@ -4365,28 +4365,162 @@ function installDocks() {
     }, 320);
   }
   function save() {
-    safeStorageSet(key, JSON.stringify(layout));
+    remember();
     syncDocks();
   }
-  function drag(title, item) {
+  const compass = make(root, 'div', 'dock-compass');
+  compass.hidden = true;
+  function guides(parent, cls) {
+    return sides.map((side, i) => {
+      const node = make(parent, 'span', cls);
+      node.dataset.direction = side;
+      node.textContent = ['◀','▶','▲','▼'][i];
+      node.hidden = true;
+      return node;
+    });
+  }
+  const inner = guides(compass, 'dock-inner'), outer = guides(root, 'dock-outer');
+  const clamp = (n, min, max) => Math.max(min, Math.min(n, max));
+  function remember() { safeStorageSet(key, JSON.stringify(layout)); }
+  const directions = { left:'左侧', right:'右侧', top:'顶部', bottom:'底部' };
+  let level = 40;
+  function raise(pane) {
+    if (level >= 90) {
+      level = 40;
+      [...root.querySelectorAll('.floating')].sort((a,b) => a.style.zIndex - b.style.zIndex)
+        .forEach(p => { p.style.zIndex = ++level; });
+    }
+    pane.style.zIndex = ++level;
+  }
+  function bounded(rect) {
+    const w = clamp(rect.w, 190, root.clientWidth), h = clamp(rect.h, 105, root.clientHeight);
+    return { w, h, x:clamp(rect.x,0,root.clientWidth-w), y:clamp(rect.y,0,root.clientHeight-h) };
+  }
+  function position(node, rect) {
+    Object.assign(node.style, { left:rect.x+'px', top:rect.y+'px', width:rect.w+'px', height:rect.h+'px' });
+  }
+  function resize(handle, start, move, rollback) {
+    handle.onpointerdown = e => {
+      if (e.button) return;
+      e.preventDefault();
+      const initial = start();
+      handle.setPointerCapture(e.pointerId);
+      handle.onpointermove = ev => move(initial, ev.clientX-e.clientX, ev.clientY-e.clientY);
+      function stop(commit) {
+        handle.onpointerup = handle.onpointermove = handle.onlostpointercapture = null;
+        window.removeEventListener('keydown', cancel);
+        if (commit) remember();
+        else rollback(initial);
+      }
+      function cancel(ev) { if (ev.key === 'Escape') stop(false); }
+      window.addEventListener('keydown', cancel);
+      handle.onpointerup = () => stop(true);
+      handle.onlostpointercapture = () => stop(false);
+    };
+  }
+  // Each local split belongs to the inserted pane. Detaching its anchor promotes
+  // the oldest sibling so remaining panes stay in the original region.
+  function detach(id) {
+    const item = layout[id];
+    const children = Object.keys(layout).filter(k => layout[k].target === id)
+      .sort((a,b) => layout[a].order-layout[b].order);
+    const next = children.shift();
+    if (next) {
+      Object.assign(layout[next], { side:item.side, target:item.target, order:item.order, ratio:item.ratio });
+      for (const child of children) layout[child].target = next;
+    }
+    delete item.target;
+    delete item.float;
+  }
+  function split(anchor, pane, item) {
+    const vertical = ['top','bottom'].includes(item.side);
+    const before = ['top','left'].includes(item.side);
+    const frame = document.createElement('div');
+    frame.className = 'dock-split' + (vertical ? ' vertical' : '');
+    if (anchor.parentElement.classList.contains('dock-stack')) {
+      const style = getComputedStyle(anchor);
+      frame.style.order = style.order;
+      frame.style.flexGrow = style.flexGrow;
+    }
+    anchor.before(frame);
+    const divider = make(frame,'div','dock-divider');
+    frame.prepend(before ? pane : anchor);
+    frame.append(before ? anchor : pane);
+    const update = ratio => {
+      item.ratio = clamp(ratio,.14,.86);
+      const first = before ? item.ratio : 1-item.ratio;
+      frame.style[vertical ? 'gridTemplateRows' : 'gridTemplateColumns'] =
+        first+'fr 5px '+(1-first)+'fr';
+    };
+    update(item.ratio);
+    resize(divider, () => item.ratio, (value,dx,dy) => {
+      const delta = vertical ? dy/frame.clientHeight : dx/frame.clientWidth;
+      update(value + (before ? delta : -delta));
+    }, update);
+  }
+  function drag(title, item, pane) {
     title.onpointerdown = e => {
       if (e.button || e.target.closest('button') || !desktop.matches) return;
-      const start = root.getBoundingClientRect();
-      let side;
+      const start = root.getBoundingClientRect(), box = pane.getBoundingClientRect();
+      const w = item.float?.w || clamp(box.width,280,420);
+      const h = item.float?.h || clamp(box.height,220,360);
+      const offset = clamp(e.clientX-box.left, 12, w-25);
+      let drop;
       title.setPointerCapture(e.pointerId);
       title.onpointermove = ev => {
-        if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 6) return;
-        const x = (ev.clientX - start.left) / start.width;
-        const y = (ev.clientY - start.top) / start.height;
-        const distances = [x, 1 - x, y, 1 - y];
-        const nearest = Math.min(...distances);
-        side = nearest >= 0 && nearest <= .31 ? sides[distances.indexOf(nearest)] : null;
+        if (!drop && Math.hypot(ev.clientX-e.clientX,ev.clientY-e.clientY)<6) return;
+        clearTimeout(timer);
+        const x = ev.clientX-start.left, y = ev.clientY-start.top;
+        const distances = [x,start.width-x,y,start.height-y];
+        const near = Math.min(...distances);
+        const edge = near >= 0 && near <= 36 ? sides[distances.indexOf(near)] : null;
+        const target = [ ...items.map(i => i.pane), el('document') ].find(p => {
+          if (p === pane || p.classList.contains('floating') || p.classList.contains('flyout') ||
+              (p.id === 'toolbox' && p.parentElement.id === 'document')) return false;
+          const r = p.getBoundingClientRect();
+          return r.width && r.height && ev.clientX>=r.left && ev.clientX<r.right && ev.clientY>=r.top && ev.clientY<r.bottom;
+        });
+        const r = target?.getBoundingClientRect() || start;
+        const cx = r.left-start.left+r.width/2, cy = r.top-start.top+r.height/2;
+        compass.hidden = !target || !!edge;
+        compass.style.left = cx+'px';
+        compass.style.top = cy+'px';
+        const hit = inner.find(node => {
+          const dx = x-cx, dy = y-cy;
+          const [u,v] = ['top','bottom'].includes(node.dataset.direction) ? [dy,dx] : [dx,dy];
+          const sign = ['top','left'].includes(node.dataset.direction) ? -1 : 1;
+          return Math.abs(v)<=14 && Math.abs(u*sign-28)<=14;
+        });
+        const local = !compass.hidden && hit?.dataset.direction;
+        const side = edge || local;
+        for (const node of [...inner,...outer]) {
+          node.hidden = false;
+          node.classList.toggle('hot', node.dataset.direction === side && (edge ? outer : inner).includes(node));
+        }
         preview.hidden = false;
-        preview.className = 'dock-preview ' + (side || 'center');
-        preview.textContent = side ? '停靠到' + ({ left:'左侧', right:'右侧', top:'顶部', bottom:'底部' })[side] : '拖到工作区边缘停靠';
+        preview.classList.toggle('free', !side);
+        preview.dataset.target = local ? target.id : edge ? 'workspace' : '';
+        const rect = bounded({ x:x-offset, y:y-12, w, h });
+        if (!side) {
+          drop = { float:rect };
+          position(preview,rect);
+          preview.textContent = '悬浮窗口';
+          return;
+        }
+        const region = edge ? start : r;
+        const horizontal = side === 'left' || side === 'right';
+        const ratio = local ? (target.id === 'document' ? .32 : .5) : .26;
+        const width = region.width*(horizontal ? ratio : 1);
+        const height = region.height*(horizontal ? 1 : ratio);
+        position(preview, { w:width, h:height,
+          x:region.left-start.left+(side==='right' ? region.width-width : 0),
+          y:region.top-start.top+(side==='bottom' ? region.height-height : 0) });
+        preview.textContent = (local ? (target.id === 'document' ? '画布' : panels.find(p => p[0]===target.id)[1]) : '工作区') + ' · ' + directions[side];
+        drop = { side, target:local ? target.id : undefined, ratio, order:Date.now() };
       };
       function cancel() {
-        preview.hidden = true;
+        compass.hidden = preview.hidden = true;
+        outer.forEach(node => { node.hidden = true; });
         title.onpointermove = title.onpointerup = title.onlostpointercapture = null;
         window.removeEventListener('keydown', escape);
       }
@@ -4395,11 +4529,11 @@ function installDocks() {
       title.onlostpointercapture = cancel;
       title.onpointerup = () => {
         cancel();
-        if (side) {
-          item.side = side;
-          item.auto = false;
-          save();
-        }
+        if (!drop) return;
+        detach(pane.id);
+        Object.assign(item,drop,{ auto:false });
+        save();
+        if (item.float) raise(pane);
       };
     };
   }
@@ -4410,7 +4544,7 @@ function installDocks() {
     const title = pane.querySelector('h2.dock, header');
     if (id === 'right') pane.prepend(title);
     title.classList.add('dock-title');
-    title.title = '拖动标题栏到工作区边缘停靠';
+    title.title = '拖动悬浮，移至蓝色方向键停靠，Esc 取消';
     const pin = make(title, 'button', 'dock-pin');
     pin.innerHTML = '<svg width="15" height="15" viewBox="0 0 16 16" stroke="currentColor" fill="none"><path d="M4 2h8M5 2v6l-2 2h10l-2-2V2M8 10v5"/></svg>';
     const tab = make(root, 'button', 'dock-tab');
@@ -4420,6 +4554,16 @@ function installDocks() {
       side: sides.includes(saved?.[id]?.side) ? saved[id].side : home,
       auto: saved?.[id]?.auto ?? autoHide,
     };
+    const prior = saved?.[id];
+    if (prior?.float && ['x','y','w','h'].every(k => Number.isFinite(prior.float[k]))) item.float = prior.float;
+    else if (prior?.target === 'document' || panels.some(p => p[0] === prior?.target && p[0] !== id)) {
+      Object.assign(item, { target:prior.target, order:Number(prior.order)||0, ratio:Number(prior.ratio)||.5 });
+    }
+    const grip = make(pane,'div','dock-resize');
+    const resizeFloat = rect => { item.float = bounded(rect); position(pane,item.float); };
+    resize(grip, () => item.float, (rect,dx,dy) => resizeFloat({ ...rect,
+      w:Math.min(rect.w+dx,root.clientWidth-rect.x), h:Math.min(rect.h+dy,root.clientHeight-rect.y) }), resizeFloat);
+    pane.addEventListener('pointerdown', () => { if (item.float) raise(pane); },true);
     pin.onclick = () => {
       item.auto = !item.auto;
       if (item.auto && item.side === 'home') item.side = 'left';
@@ -4432,7 +4576,7 @@ function installDocks() {
     };
     tab.onmouseleave = pane.onmouseleave = pane.onfocusout = later;
     pane.onmouseenter = () => clearTimeout(timer);
-    drag(title, item);
+    drag(title, item, pane);
     return { id, pane, marker, pin, tab, item, home, autoHide };
   });
   document.addEventListener('pointerdown', e => {
@@ -4441,22 +4585,43 @@ function installDocks() {
   document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
   syncDocks = () => {
     close();
+    for (const frame of [...root.querySelectorAll('.dock-split')].reverse()) {
+      frame.replaceWith(...[...frame.children].filter(n => !n.classList.contains('dock-divider')));
+    }
     root.classList.toggle('docking', desktop.matches);
     for (const { pane, marker, pin, tab, item } of items) {
       const { side, auto } = item;
-      const home = !desktop.matches || side === 'home';
+      const floating = desktop.matches && item.float && !auto;
+      const home = !desktop.matches || (side === 'home' && !floating && !item.target);
+      if (pane.classList.contains('floating') && !floating) {
+        for (const prop of ['width','height','left','top','z-index']) pane.style.removeProperty(prop);
+      }
+      pane.classList.toggle('floating', Boolean(floating));
       const visible = !pane.hidden && !pane.classList.contains('collapsed');
       tab.remove();
       pane.classList.toggle('flyout', !home && auto);
       pane.dataset.side = side;
       pin.title = pin.ariaLabel = auto ? '固定' : '取消固定（自动隐藏）';
       pin.setAttribute('aria-pressed', String(!auto));
-      if (home) {
+      if (floating) {
+        if (pane.parentNode !== root) root.append(pane);
+        position(pane,bounded(item.float));
+      } else if (home) {
         if (marker.nextSibling !== pane) marker.after(pane);
       } else if (auto) {
         if (pane.parentNode !== root) root.append(pane);
         if (visible) rails[side].append(tab);
       } else if (pane.parentNode !== slots[side]) slots[side].append(pane);
+    }
+    if (desktop.matches) {
+      const local = items.filter(({ item }) => item.target && !item.auto).sort((a,b) => a.item.order-b.item.order);
+      for (const { pane, item } of local) {
+        if (pane.hidden || pane.classList.contains('collapsed')) continue;
+        const anchor = el(item.target);
+        if (anchor.hidden || anchor.classList.contains('collapsed') || anchor.classList.contains('flyout') ||
+            anchor.classList.contains('floating') || anchor.contains(pane) || pane.contains(anchor)) continue;
+        split(anchor,pane,item);
+      }
     }
     for (const side of sides) {
       const used = [...slots[side].children].some(p => !p.hidden && !p.classList.contains('collapsed'));
@@ -4465,8 +4630,14 @@ function installDocks() {
     }
     requestAnimationFrame(() => state.graph?.sizeDidChange());
   };
+  new ResizeObserver(() => {
+    for (const { item, pane } of items) if (pane.classList.contains('floating')) position(pane,bounded(item.float));
+  }).observe(root);
   el('reset-docks').onclick = () => {
-    for (const { item, home, autoHide } of items) Object.assign(item, { side: home, auto: autoHide });
+    for (const { item, home, autoHide } of items) {
+      for (const field of Object.keys(item)) delete item[field];
+      Object.assign(item, { side: home, auto: autoHide });
+    }
     for (const side of ['left','right']) document.documentElement.style.removeProperty('--' + side + '-width');
     safeStorageSet('archgraph.modeler.sizes', '{}');
     applyPanelState({ leftCollapsed: false, rightCollapsed: false });

@@ -2028,3 +2028,76 @@ test('AT-modeler-t4-20: trace incoming and outgoing QEA relationships across dia
     assert.match(await branch(tree,sourceGuid).innerText(), /←.*uses/);
     assert.deepEqual(route(),before);
   }));
+
+test('AT-modeler-t4-21: float, resize and split docks relative to a diagram or another pane', t =>
+  connectorScenario(t, async ({ page, route }) => {
+    // GIVEN an open diagram and independent pinned panes
+    const box = id => page.locator('#' + id).boundingBox();
+    const before = route(), browser = await box('left');
+    const move = async (id,target,side,cancel = false) => {
+      const handle = await page.locator('#' + id + ' .dock-title').boundingBox();
+      const area = await box(target);
+      await page.mouse.move(handle.x+16,handle.y+12);
+      await page.mouse.down();
+      await page.mouse.move(area.x+area.width*(side ? .61 : .41),area.y+area.height*.36,{steps:8});
+      if (side) {
+        const guide = page.locator('.dock-compass [data-direction="' + side + '"]');
+        assert.ok(await guide.isVisible());
+        const g = await guide.boundingBox();
+        await page.mouse.move(g.x+g.width/2,g.y+g.height/2,{steps:4});
+        assert.equal(await page.locator('.dock-preview').getAttribute('data-target'), target);
+      }
+      if (cancel) await page.keyboard.press('Escape');
+      await page.mouse.up();
+    };
+    // WHEN dropping off the guides THEN float above the diagram and remember the resized frame
+    await move('notes-pane','document');
+    const floating = page.locator('#notes-pane.floating');
+    assert.ok(await floating.isVisible());
+    const start = await box('notes-pane');
+    await page.mouse.move(start.x+start.width-5,start.y+start.height-5);
+    await page.mouse.down();
+    await page.mouse.move(start.x+start.width+35,start.y+start.height+30,{steps:6});
+    await page.mouse.up();
+    const resized = await box('notes-pane');
+    assert.ok(resized.width > start.width+20 && resized.height > start.height+20);
+    await page.reload();
+    await waitLoaded(page);
+    assert.deepEqual(await box('notes-pane'),resized);
+    await move('notes-pane','document','right',true);
+    assert.deepEqual(await box('notes-pane'),resized);
+    // WHEN using document guides THEN only the middle area splits
+    await move('notes-pane','document','bottom');
+    const notes = await box('notes-pane'), doc = await box('document');
+    assert.ok(notes.y >= doc.y+doc.height-1 && Math.abs(notes.width-doc.width)<2);
+    assert.deepEqual(await box('left'),browser);
+    // WHEN splitting the new region THEN only that region is subdivided
+    await move('overview-pane','notes-pane','left');
+    const map = await box('overview-pane'), after = await box('notes-pane');
+    assert.ok(map.x+map.width <= after.x+1 && Math.abs(after.height-map.height)<2);
+    assert.deepEqual(await box('document'),doc);
+    await page.reload();
+    await waitLoaded(page);
+    assert.deepEqual(await box('overview-pane'),map);
+    await page.click('#overview-pane .dock-pin');
+    assert.ok(await page.isHidden('#overview-pane'));
+    await page.locator('[data-reveal="overview-pane"]').hover();
+    await page.click('#overview-pane .dock-pin');
+    assert.deepEqual(await box('overview-pane'),map);
+    const divider = await page.locator('#workspace > .dock-split > .dock-divider').boundingBox();
+    await page.mouse.move(divider.x+20,divider.y+2);
+    await page.mouse.down();
+    await page.mouse.move(divider.x+20,divider.y-52,{steps:6});
+    await page.mouse.up();
+    assert.ok((await box('document')).height < doc.height-40);
+    // WHEN the target itself moves THEN the remaining pane takes its old region.
+    await move('notes-pane','left','top');
+    const moved = await box('notes-pane'), left = await box('left');
+    assert.ok(moved.y+moved.height <= left.y+1 && Math.abs(moved.width-left.width)<2);
+    assert.ok(Math.abs((await box('overview-pane')).width-doc.width)<2);
+    await move('notes-pane','document','right');
+    assert.ok((await box('notes-pane')).x > (await box('document')).x);
+    await page.click('#reset-docks');
+    assert.equal(await page.locator('.dock-split,.floating').count(),0);
+    assert.deepEqual(route(),before);
+  }));
