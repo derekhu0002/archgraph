@@ -579,3 +579,44 @@ test('T3 service API: tree, diagram CRUD, switchable layout and route endpoints 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('AT-modeler-t3-04 GIVEN existing connectors WHEN placing both ends THEN infer once, persist edits lazily and hide per diagram',async t=>{
+  const {dir,file,context,pkg,diagramGuid}=await createViewFixture('implicit-ea-');
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const apply=(...mutations)=>modeler.applyModelerMutations({qeaPath:file,workspaceRoot:dir,context,mutations});
+  const nodes=await apply(...['a','b'].map(name=>({type:'addElement',packageGuid:pkg,element:{name,type:'Application Component'}})));
+  const [sourceGuid,targetGuid]=nodes.results.map(r=>r.element.ea_guid);
+  const result=await apply({type:'addDiagram',packageGuid:pkg,diagram:{name:'other'}},
+    {type:'addRelationship',relationship:{name:'rel',type:'Association',sourceGuid,targetGuid}});
+  const other=result.results[0].diagram.ea_guid, guid=result.results[1].relationship.ea_guid;
+  const place=(diagramGuid,guid,x)=>({type:'addExistingElementToDiagram',diagramGuid,guid,geometry:{left:x,right:x+120,top:-x,bottom:-x-60}});
+  const read=(id=diagramGuid)=>modeler.readModelerModel(file,{typeMapping:context.typeMapping}).diagrams.find(d=>d.ea_guid===id).geometry.links;
+  const rows=()=>{
+    const db=new DatabaseSync(file,{readOnly:true});
+    try {return db.prepare('SELECT Hidden,Path,Style,Geometry FROM t_diagramlinks ORDER BY DiagramID').all();}
+    finally {db.close();}
+  };
+  await apply(place(diagramGuid,sourceGuid,20));
+  assert.equal(read().length,0);
+  await apply(place(diagramGuid,targetGuid,300),place(other,sourceGuid,20),place(other,targetGuid,300));
+  const hash=sha256File(file);
+  assert.equal(read()[0]?.ea_guid,guid);
+  assert.equal(read(other)[0].implicit,true);
+  assert.equal(sha256File(file),hash);
+  assert.equal(rows().length,0);
+  const hide={type:'removeExistingRelationshipFromDiagram',diagramGuid,guid};
+  const show={type:'addExistingRelationshipToDiagram',diagramGuid,guid};
+  await apply(hide,{type:'routeDiagram',diagramGuid:other,reroute:true});
+  assert.equal(read()[0].hidden,true);
+  assert.ok(read(other)[0].path);
+  assert.equal(rows().length,2);
+  await apply(show,{type:'setRelationshipGeometry',diagramGuid,guid,mode:3,path:'95:-55;135:-88',geometry:'EDGE=2;'});
+  const original=rows()[0];
+  await apply(hide,{type:'layoutDiagram',diagramGuid,mode:'relayout',route:true});
+  assert.deepEqual({...rows()[0]},{...original,Hidden:1});
+  await apply(show,show);
+  assert.deepEqual(rows()[0],original);
+  assert.equal(read().length,1);
+  await apply({type:'removeRelationship',guid});
+  assert.equal(read().length+read(other).length+rows().length,0);
+});

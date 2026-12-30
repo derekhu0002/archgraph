@@ -270,7 +270,7 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
     finishLabel(false);
     drag = slide = null;
     layer.replaceChildren();
-    links = new Map(diagram.geometry.links.filter(link => !link.hidden && !link.composition?.nested).map(link => [edgeCellId(link.ea_guid), link]));
+    links = new Map(diagram.geometry.links.filter(link => !link.unplaced && !link.hidden && !link.composition?.nested).map(link => [edgeCellId(link.ea_guid), link]));
     groupParallelLinks();
     const boxes = new Map(diagram.geometry.elements.map(e => {
       const r = e.geometry;
@@ -701,7 +701,7 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
 
   function autoAll() {
     if (!state.currentDiagram || state.busy) return;
-    const changed = state.currentDiagram.geometry.links.filter(link => writable(link) && modeOf(link) !== 'auto');
+    const changed = state.currentDiagram.geometry.links.filter(link => !link.unplaced && !link.hidden && !link.composition?.nested && writable(link) && modeOf(link) !== 'auto');
     if (!changed.length) return toast('当前图没有需要切换的可编辑连线', 'info');
     if (!window.confirm('将当前图的 ' + changed.length + ' 条连线改为自动路由？手动拐点将被替换，可一次撤销。')) return;
     const diagramGuid = diagramLocator(state.currentDiagram);

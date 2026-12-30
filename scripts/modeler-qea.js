@@ -213,29 +213,8 @@ function readModelerModel(qeaPath, options = {}) {
           },
         };
       });
-      const linkRows = db.prepare(
-        'SELECT c.ea_guid AS ea_guid, c.Name AS name, dl.Path AS Path, dl.Geometry AS Geometry, '
-        + 'dl.Style AS Style, dl.Hidden AS Hidden, c.SourceIsAggregate, c.DestIsAggregate, '
-        + 'src.ea_guid AS sourceGuid, dst.ea_guid AS targetGuid '
-        + 'FROM t_diagramlinks dl JOIN t_connector c ON c.Connector_ID=dl.ConnectorID '
-        + 'LEFT JOIN t_object src ON src.Object_ID=c.Start_Object_ID '
-        + 'LEFT JOIN t_object dst ON dst.Object_ID=c.End_Object_ID '
-        + 'WHERE dl.DiagramID=? ORDER BY dl.ConnectorID',
-      ).all(diagramId);
-      const bounds = new Map(elements.map(e => [e.ea_guid, e.geometry]));
-      const links = linkRows.map((row) => {
-        // EA marks the whole with aggregation kind 2. Do not persist this
-        // derived suppression as an explicit hide on the diagram link.
-        const reverse = Number(row.DestIsAggregate) === 2;
-        let composition;
-        if (reverse || Number(row.SourceIsAggregate) === 2) {
-          const whole = reverse ? row.targetGuid : row.sourceGuid;
-          const part = reverse ? row.sourceGuid : row.targetGuid;
-          const w = bounds.get(whole), p = bounds.get(part);
-          const nested = Boolean(w && p && whole !== part && w.left <= p.left && w.right >= p.right &&
-            w.top >= p.top && w.bottom <= p.bottom && (w.right - w.left > p.right - p.left || w.top - w.bottom > p.top - p.bottom));
-          composition = { whole, part, nested, reverse };
-        }
+      const links = diagramConnectors(db,diagramId).map(row => {
+        const {composition} = row;
         const routePath = text(row.Path);
         const geometry = text(row.Geometry);
         return {
@@ -246,18 +225,23 @@ function readModelerModel(qeaPath, options = {}) {
           geometry,
           edge: syncLib.parseEdgeToken(geometry),
           ...linkStyle(row.Style),
-          hidden: Number(row.Hidden) === 1,
+          implicit: row.row_id == null,
+          unplaced: !row.placed,
+          hidden: Boolean(row.Hidden),
           ...(composition ? { composition } : {}),
         };
       });
       geometryByDiagramGuid.set(text(diagramRow.ea_guid), { elements, links });
     }
 
+    const relationshipIds = new Map(doc.relationships.map(r=>[r.ea_guid,r.id || r.ea_guid]));
     const diagrams = doc.views.map((view) => {
       const geometry = geometryByDiagramGuid.get(text(view.ea_guid)) || { elements: [], links: [] };
       const meta = diagramMetaByGuid.get(text(view.ea_guid)) || {};
+      const relationships = geometry.links.filter(visibleLink).map(l=>relationshipIds.get(l.ea_guid) || l.ea_guid);
       return {
         ...view,
+        included_relationships: relationships,
         name: meta.name || text(view.view_name),
         type: meta.type || 'Logical',
         description: meta.description !== undefined ? meta.description : text(view.description),
@@ -267,7 +251,7 @@ function readModelerModel(qeaPath, options = {}) {
         geometry,
         members: {
           elements: [...(view.included_elements || [])],
-          relationships: [...(view.included_relationships || [])],
+          relationships: [...relationships],
         },
       };
     });
@@ -777,10 +761,69 @@ function insertDiagramObject(db, diagramId, objectId, geometry, objectStyle = nu
   ).run(diagramId, objectId, rect.left, rect.top, rect.right, rect.bottom, nextSequence(db, diagramId), objectStyle);
 }
 
-function insertDiagramLink(db, diagramId, connectorId, routePath, linkGeometry, style) {
+// EA stores per-diagram overrides, not a complete membership list. Both endpoints
+// must be present. Match by connector ID so parallel relationships remain distinct.
+function diagramConnectors(db, diagramId) {
+  const rows = db.prepare(`
+    WITH members AS (
+      SELECT DISTINCT Object_ID FROM t_diagramobjects WHERE Diagram_ID=?
+    ), overrides AS (
+      SELECT ConnectorID, min(rowid) AS rid, max(Hidden<>0) AS hiddenFlag
+      FROM t_diagramlinks WHERE DiagramID=? GROUP BY ConnectorID
+    )
+    SELECT c.Connector_ID,c.ea_guid,c.Name AS name,c.SourceIsAggregate,c.DestIsAggregate,
+      src.ea_guid AS sourceGuid,dst.ea_guid AS targetGuid,
+      (c.Start_Object_ID IN members AND c.End_Object_ID IN members) AS placed,
+      dl.rowid AS row_id,dl.Path,dl.Style,dl.Geometry,o.hiddenFlag AS Hidden
+    FROM t_connector c
+    JOIN t_object src ON src.Object_ID=c.Start_Object_ID
+    JOIN t_object dst ON dst.Object_ID=c.End_Object_ID
+    LEFT JOIN overrides o ON o.ConnectorID=c.Connector_ID
+    LEFT JOIN t_diagramlinks dl ON dl.rowid=o.rid
+    WHERE o.rid IS NOT NULL OR placed
+    ORDER BY c.Connector_ID`).all(diagramId,diagramId);
+  if (!rows.some(r=>r.SourceIsAggregate===2 || r.DestIsAggregate===2)) return rows;
+  const bounds = new Map(db.prepare(`SELECT o.ea_guid,d.RectLeft,d.RectRight,d.RectTop,d.RectBottom
+    FROM t_diagramobjects d JOIN t_object o ON o.Object_ID=d.Object_ID WHERE d.Diagram_ID=?`)
+    .all(diagramId).map(r=>[r.ea_guid,rectFromColumns(r)]));
+  for (const row of rows) {
+    // EA marks the whole with aggregation kind 2. Do not persist this
+    // derived suppression as an explicit hide on the diagram link.
+    const reverse = Number(row.DestIsAggregate) === 2;
+    let composition;
+    if (reverse || Number(row.SourceIsAggregate) === 2) {
+      const whole = reverse ? row.targetGuid : row.sourceGuid;
+      const part = reverse ? row.sourceGuid : row.targetGuid;
+      const w = bounds.get(whole), p = bounds.get(part);
+      const nested = Boolean(w && p && whole !== part && w.left <= p.left && w.right >= p.right &&
+        w.top >= p.top && w.bottom <= p.bottom && (w.right - w.left > p.right - p.left || w.top - w.bottom > p.top - p.bottom));
+      composition = { whole, part, nested, reverse };
+    }
+    row.composition = composition;
+  }
+  return rows;
+}
+
+function visibleLink(link) {
+  return !link.unplaced && !link.hidden && !link.composition?.nested;
+}
+
+function ensureDiagramLink(db,diagramId,connector) {
+  const find = db.prepare('SELECT rowid AS rowid,* FROM t_diagramlinks WHERE DiagramID=? AND ConnectorID=?');
+  const existing = find.get(diagramId,connector.Connector_ID);
+  if (existing) return existing;
+  const contains = db.prepare('SELECT 1 FROM t_diagramobjects WHERE Diagram_ID=? AND Object_ID=?');
+  if (!contains.get(diagramId,connector.Start_Object_ID) || !contains.get(diagramId,connector.End_Object_ID)) {
+    throw new Error('relationship is not shown on this diagram: '+connector.ea_guid);
+  }
+  insertDiagramLink(db,diagramId,connector.Connector_ID,'','','Mode=2;');
+  return find.get(diagramId,connector.Connector_ID);
+}
+
+function insertDiagramLink(db, diagramId, connectorId, routePath, linkGeometry, style, hidden=false) {
   db.prepare(
-    'INSERT INTO t_diagramlinks (DiagramID,ConnectorID,Geometry,Style,Hidden,Path) VALUES (?,?,?,?,0,?)',
-  ).run(diagramId, connectorId, linkGeometry || '', style, routePath || '');
+    'INSERT INTO t_diagramlinks (DiagramID,ConnectorID,Geometry,Style,Hidden,Path) VALUES (?,?,?,?,?,?)',
+  ).run(diagramId, connectorId, linkGeometry || '', style, hidden ? 1 : 0, routePath || '');
 }
 
 function diagramRoutingBoxes(db, diagramId) {
@@ -811,30 +854,24 @@ function autoPath(a, b, obstacles, geometry) {
 function routeDiagramLinks(db, diagramId, options = {}) {
   const boxes = diagramRoutingBoxes(db, diagramId);
   const obstacles = [...boxes.values()];
-  const linkRows = db.prepare(
-    'SELECT dl.rowid AS row_id, dl.Path AS Path, dl.Geometry AS Geometry, dl.Style, '
-    + 'c.ea_guid AS connector_guid, s.ea_guid AS source_guid, t.ea_guid AS target_guid '
-    + 'FROM t_diagramlinks dl '
-    + 'JOIN t_connector c ON c.Connector_ID=dl.ConnectorID '
-    + 'JOIN t_object s ON s.Object_ID=c.Start_Object_ID '
-    + 'JOIN t_object t ON t.Object_ID=c.End_Object_ID '
-    + 'WHERE dl.DiagramID=? ORDER BY c.Connector_ID',
-  ).all(diagramId);
+  const linkRows = diagramConnectors(db,diagramId);
   const onlyGuid = options.connectorGuid ? text(options.connectorGuid) : null;
   const routes = {};
   const saveRoute = db.prepare('UPDATE t_diagramlinks SET Path=?,Geometry=? WHERE rowid=?');
   for (const link of linkRows) {
-    const connectorGuid = text(link.connector_guid);
+    if (!link.placed || link.Hidden || link.composition?.nested) continue;
+    const connectorGuid = text(link.ea_guid);
     if (onlyGuid && connectorGuid !== onlyGuid) continue;
-    if (options.movedGuid && link.source_guid !== options.movedGuid && link.target_guid !== options.movedGuid) continue;
+    if (options.movedGuid && link.sourceGuid !== options.movedGuid && link.targetGuid !== options.movedGuid) continue;
     // Custom/Bezier Path holds user bends. Direct links have no bends to recompute.
     if (linkStyle(link.Style).mode !== 2) continue;
     if (!options.reroute && text(link.Path).trim() !== '') continue;
-    const points = autoPath(boxes.get(link.source_guid), boxes.get(link.target_guid), obstacles, link.Geometry);
+    const points = autoPath(boxes.get(link.sourceGuid), boxes.get(link.targetGuid), obstacles, link.Geometry);
     if (!points.length) continue;
     const path = layoutLib.serializeRoutePoints(points);
     const geometry = text(link.Geometry).trim() ? text(link.Geometry) : 'EDGE=1;';
-    saveRoute.run(path, geometry, link.row_id);
+    if (link.row_id == null) insertDiagramLink(db,diagramId,link.Connector_ID,path,geometry,'Mode=2;');
+    else saveRoute.run(path, geometry, link.row_id);
     routes[connectorGuid] = {
       path,
       points: syncLib.parseRoutePoints(path),
@@ -1134,7 +1171,7 @@ function addRelationship(db, mutation, context) {
   let autoRoute = null;
   if (mutation.diagramGuid) {
     const diagram = resolveDiagramRow(db, { diagramGuid: mutation.diagramGuid });
-    insertDiagramLink(db, diagram.Diagram_ID, connectorRow.Connector_ID, routePath, linkGeometry, style);
+    insertDiagramLink(db, diagram.Diagram_ID, connectorRow.Connector_ID, routePath, linkGeometry, style,mutation.hidden===true);
     if (routePath === null) {
       const routes = routeDiagramLinks(db, diagram.Diagram_ID, { connectorGuid: eaGuid, reroute: true });
       autoRoute = routes[eaGuid] || null;
@@ -1329,6 +1366,13 @@ function addExistingRelationshipToDiagram(db, mutation, context) {
   const row = resolveConnectorRow(db, { guid: mutation.guid, id: mutation.id });
   const existing = db.prepare('SELECT * FROM t_diagramlinks WHERE DiagramID=? AND ConnectorID=?').get(diagram.Diagram_ID, row.Connector_ID);
   if (existing) {
+    if (existing.Hidden && mutation.hidden!==true) {
+      db.prepare('UPDATE t_diagramlinks SET Hidden=0 WHERE DiagramID=? AND ConnectorID=?')
+        .run(diagram.Diagram_ID,row.Connector_ID);
+      if (['style','geometry','mode','path','points','tree','edge'].some(k=>mutation[k]!==undefined)) {
+        setRelationshipGeometry(db,mutation,context);
+      }
+    }
     return {
       diagram: { ea_guid: text(diagram.ea_guid), name: text(diagram.Name) },
       relationship: relationshipOut(db, row, context),
@@ -1338,7 +1382,7 @@ function addExistingRelationshipToDiagram(db, mutation, context) {
   const style = normalizeLinkStyle(mutation, 'Mode=2;');
   const routePathInput = mutation.mode === 1 ? '' : normalizeRouteInput(mutation);
   const linkGeometry = normalizeLinkGeometry(mutation);
-  insertDiagramLink(db, diagram.Diagram_ID, row.Connector_ID, routePathInput, linkGeometry, style);
+  insertDiagramLink(db, diagram.Diagram_ID, row.Connector_ID, routePathInput, linkGeometry, style,mutation.hidden===true);
   let routePath = routePathInput || '';
   let finalGeometry = linkGeometry || '';
   if (routePathInput === null) {
@@ -1365,9 +1409,9 @@ function removeExistingRelationshipFromDiagram(db, mutation, context) {
   const diagram = resolveDiagramRow(db, mutation);
   assertDraftDiagram(db, diagram);
   const row = resolveConnectorRow(db, { guid: mutation.guid, id: mutation.id });
-  const existing = db.prepare('SELECT rowid AS row_id FROM t_diagramlinks WHERE DiagramID=? AND ConnectorID=?').get(diagram.Diagram_ID, row.Connector_ID);
-  if (!existing) throw new Error('relationship is not shown on this diagram: ' + (mutation.guid || mutation.id));
-  db.prepare('DELETE FROM t_diagramlinks WHERE rowid=?').run(existing.row_id);
+  ensureDiagramLink(db,diagram.Diagram_ID,row);
+  db.prepare('UPDATE t_diagramlinks SET Hidden=1 WHERE DiagramID=? AND ConnectorID=?')
+    .run(diagram.Diagram_ID,row.Connector_ID);
   return {
     diagram: { ea_guid: text(diagram.ea_guid), name: text(diagram.Name) },
     deleted: relationshipOut(db, row, context),
@@ -1422,8 +1466,7 @@ function setRelationshipGeometry(db, mutation, context) {
   assertDraftDiagram(db, diagram);
   const row = resolveConnectorRow(db, { guid: mutation.guid, id: mutation.id });
   assertDraftRelationship(db, row);
-  const link = db.prepare('SELECT rowid AS rowid, * FROM t_diagramlinks WHERE DiagramID=? AND ConnectorID=?').get(diagram.Diagram_ID, row.Connector_ID);
-  if (!link) throw new Error('relationship is not shown on this diagram: ' + (mutation.guid || mutation.id));
+  const link = ensureDiagramLink(db,diagram.Diagram_ID,row);
   const routePath = normalizeRouteInput(mutation);
   const linkGeometry = normalizeLinkGeometry(mutation, text(link.Geometry));
   const style = normalizeLinkStyle(mutation, text(link.Style));
@@ -1467,12 +1510,9 @@ function layoutDiagram(db, mutation, context) {
     + 'FROM t_diagramobjects d JOIN t_object o ON o.Object_ID=d.Object_ID WHERE d.Diagram_ID=?',
   ).all(diagram.Diagram_ID);
   const nodes = members.map((row) => ({ id: text(row.ea_guid) }));
-  const links = db.prepare(
-    'SELECT s.ea_guid AS source, t.ea_guid AS target FROM t_diagramlinks dl '
-    + 'JOIN t_connector c ON c.Connector_ID=dl.ConnectorID '
-    + 'JOIN t_object s ON s.Object_ID=c.Start_Object_ID '
-    + 'JOIN t_object t ON t.Object_ID=c.End_Object_ID WHERE dl.DiagramID=?',
-  ).all(diagram.Diagram_ID);
+  const links = diagramConnectors(db,diagram.Diagram_ID)
+    .filter(r=>r.placed && !r.Hidden && !r.composition?.nested)
+    .map(r=>({source:r.sourceGuid,target:r.targetGuid}));
   const pinned = {};
   for (const row of members) {
     const rect = rectFromColumns(row);

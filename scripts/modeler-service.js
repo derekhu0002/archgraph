@@ -302,7 +302,7 @@ function createProject(options) {
             provenance: diagram.provenance,
             parentElementGuid: diagram.parentElementGuid,
             memberCount: (diagram.geometry && diagram.geometry.elements ? diagram.geometry.elements.length : 0),
-            linkCount: (diagram.geometry && diagram.geometry.links ? diagram.geometry.links.length : 0),
+            linkCount: (diagram.geometry && diagram.geometry.links ? diagram.geometry.links.filter(l=>!l.unplaced && !l.hidden && !l.composition?.nested).length : 0),
           });
         }
         return sendJson(res, 200, {

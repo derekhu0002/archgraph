@@ -264,7 +264,7 @@ function updateStatusBar() {
     if (state.connectMode) {
       el('canvas-hint').textContent = modeText + ' · 从起点拖至终点 · Esc 退出';
     } else {
-      el('canvas-hint').textContent = `${diagram.name || diagram.view_name} · ${diagram.geometry.elements.length} 元素 / ${diagram.geometry.links.length} 关系 · ${diagram.provenance}${state.gridVisible ? ' · 网格' : ''}${state.snapToGrid ? ' · 吸附' : ''}`;
+      el('canvas-hint').textContent = `${diagram.name || diagram.view_name} · ${diagram.geometry.elements.length} 元素 / ${diagram.geometry.links.filter(isVisibleLink).length} 关系 · ${diagram.provenance}${state.gridVisible ? ' · 网格' : ''}${state.snapToGrid ? ' · 吸附' : ''}`;
     }
   }
 }
@@ -1459,7 +1459,7 @@ function renderMembers() {
     return;
   }
   const placed = new Set(diagram.geometry.elements.map((entry) => entry.ea_guid));
-  const linked = new Set(diagram.geometry.links.map((entry) => entry.ea_guid));
+  const linked = new Set(diagram.geometry.links.filter(isVisibleLink).map((entry) => entry.ea_guid));
   populateSelect(
     el('member-add-select'),
     state.model.elements.filter((element) => !placed.has(element.ea_guid)).map((element) => ({ value: element.ea_guid, label: `${element.name} (${element.type})` })),
@@ -1488,7 +1488,7 @@ function renderMembers() {
     item.appendChild(remove);
     memberList.appendChild(item);
   }
-  for (const link of diagram.geometry.links) {
+  for (const link of diagram.geometry.links.filter(isVisibleLink)) {
     const item = document.createElement('li');
     if (state.selection && state.selection.kind === 'relationship' && state.selection.eaGuid === link.ea_guid) item.classList.add('selected');
     const label = document.createElement('span');
@@ -1505,7 +1505,7 @@ function renderMembers() {
     linkList.appendChild(item);
   }
   if (!diagram.geometry.elements.length) memberList.innerHTML = '<li class="muted">暂无成员</li>';
-  if (!diagram.geometry.links.length) linkList.innerHTML = '<li class="muted">暂无连线</li>';
+  if (!diagram.geometry.links.some(isVisibleLink)) linkList.innerHTML = '<li class="muted">暂无连线</li>';
 }
 
 function treeItem(kind, item, extra) {
@@ -1540,7 +1540,7 @@ function renderTree() {
     const placed = diagram.geometry.elements.map((entry) => findElement(entry.ea_guid)).filter(Boolean);
     list.appendChild(treeHead(`当前视图元素 (${placed.length})`));
     for (const element of placed) list.appendChild(treeItem('element', element));
-    const linked = diagram.geometry.links.map((entry) => findRelationship(entry.ea_guid)).filter(Boolean);
+    const linked = diagram.geometry.links.filter(isVisibleLink).map((entry) => findRelationship(entry.ea_guid)).filter(Boolean);
     if (linked.length) {
       list.appendChild(treeHead(`当前视图关系 (${linked.length})`));
       for (const rel of linked) list.appendChild(treeItem('relationship', rel, `${rel.name || rel.type} · ${rel.type}`));
@@ -1589,11 +1589,15 @@ function parseTags(raw) {
   return map;
 }
 
+function isVisibleLink(link) {
+  return !link.unplaced && !link.hidden && !link.composition?.nested;
+}
+
 function diagramContains(kind, eaGuid) {
   const diagram = state.currentDiagram;
   if (!diagram) return false;
   if (kind === 'element') return (diagram.geometry.elements || []).some((entry) => entry.ea_guid === eaGuid);
-  return (diagram.geometry.links || []).some((entry) => entry.ea_guid === eaGuid);
+  return (diagram.geometry.links || []).some((entry) => entry.ea_guid === eaGuid && isVisibleLink(entry));
 }
 
 function attributeLabel(attr) {
@@ -2154,6 +2158,8 @@ function renderProperties() {
 
   const diagramEditable = Boolean(state.currentDiagram && state.currentDiagram.provenance !== 'canonical-projection');
   const member = diagramContains(sel.kind, item.ea_guid);
+  el('btn-remove-from-view').textContent = sel.kind === 'relationship' ? '在当前图隐藏' : '从当前视图移除';
+  el('btn-delete-prop').textContent = sel.kind === 'relationship' ? '从模型删除' : '删除';
   const membershipActions = el('membership-actions');
   membershipActions.hidden = readonly;
   el('btn-add-to-view').hidden = !diagramEditable || member;
@@ -2580,7 +2586,7 @@ function renderCanvas() {
       });
     }
     for (const link of diagram.geometry.links) {
-      if (link.hidden || link.composition?.nested) continue;
+      if (!isVisibleLink(link)) continue;
       const rel = findRelationship(link.ea_guid);
       if (!rel) continue;
       const sourceGuid = rel.source_id || (rel.source && rel.source.ea_guid);
@@ -2765,7 +2771,7 @@ async function saveElementBounds(resizedGuid) {
   }
   if (!forward.length) return;
   const movedIds = new Set(forward.map(m => m.guid));
-  for (const link of diagram.geometry.links) {
+  for (const link of diagram.geometry.links.filter(isVisibleLink)) {
     const rel = findRelationship(link.ea_guid);
     if (!movedIds.has(rel?.source_id) && !movedIds.has(rel?.target_id)) continue;
     const stripEndpoints = connectors.legacyMove(link);
@@ -2783,8 +2789,8 @@ function diagramLinksForRelationship(guid) {
   const links = [];
   for (const diagram of state.model.diagrams) {
     for (const link of (diagram.geometry && diagram.geometry.links) || []) {
-      if (link.ea_guid === guid) {
-        links.push({ diagramGuid: diagramLocator(diagram), path: link.path, geometry: link.geometry, style: link.style });
+      if (link.ea_guid === guid && !link.implicit) {
+        links.push({ hidden: link.hidden, diagramGuid: diagramLocator(diagram), path: link.path, geometry: link.geometry, style: link.style });
       }
     }
   }
@@ -2808,12 +2814,14 @@ function relationshipRestoreMutations(rel, links) {
   if (list.length) {
     const first = list[0];
     const mutation = { type: 'addRelationship', diagramGuid: first.diagramGuid, relationship: base };
+    mutation.hidden = first.hidden;
     mutation.style = first.style || '';
     if (first.path !== undefined && first.path !== null) mutation.path = first.path;
     if (first.geometry !== undefined && first.geometry !== null) mutation.geometry = first.geometry;
     mutations.push(mutation);
     for (const link of list.slice(1)) {
       const extra = { type: 'addExistingRelationshipToDiagram', diagramGuid: link.diagramGuid, guid: rel.ea_guid };
+      extra.hidden = link.hidden;
       extra.style = link.style || '';
       if (link.path !== undefined && link.path !== null) extra.path = link.path;
       if (link.geometry !== undefined && link.geometry !== null) extra.geometry = link.geometry;
@@ -2898,7 +2906,8 @@ function buildDeleteDiagramCommand(diagram) {
     inverse.push({ type: 'addExistingElementToDiagram', diagramGuid: locator, guid: placed.ea_guid, geometry: placed.geometry, objectStyle: placed.objectStyle });
   }
   for (const link of diagram.geometry.links || []) {
-    const entry = { type: 'addExistingRelationshipToDiagram', diagramGuid: locator, guid: link.ea_guid };
+    if (link.implicit) continue;
+    const entry = { type: 'addExistingRelationshipToDiagram', diagramGuid: locator, guid: link.ea_guid, hidden:link.hidden };
     Object.assign(entry, { path: link.path || '', style: link.style || '' });
     if (link.geometry) entry.geometry = link.geometry;
     inverse.push(entry);
@@ -3093,7 +3102,8 @@ async function removeElementFromView(guid) {
     const sourceGuid = rel.source_id || (rel.source && rel.source.ea_guid);
     const targetGuid = rel.target_id || (rel.target && rel.target.ea_guid);
     if (sourceGuid !== guid && targetGuid !== guid) continue;
-    const entry = { type: 'addExistingRelationshipToDiagram', diagramGuid: locator, guid: link.ea_guid };
+    if (link.implicit) continue;
+    const entry = { type: 'addExistingRelationshipToDiagram', diagramGuid: locator, guid: link.ea_guid, hidden:link.hidden };
     Object.assign(entry, { path: link.path || '', style: link.style || '' });
     if (link.geometry) entry.geometry = link.geometry;
     inverse.push(entry);
@@ -3110,12 +3120,10 @@ async function removeRelationshipFromView(guid) {
   const diagram = state.currentDiagram;
   const locator = diagramLocator(diagram);
   const link = (diagram.geometry.links || []).find((entry) => entry.ea_guid === guid);
-  if (!link) return;
+  if (!link || link.hidden) return;
   const inverse = { type: 'addExistingRelationshipToDiagram', diagramGuid: locator, guid };
-  Object.assign(inverse, { path: link.path || '', style: link.style || '' });
-  if (link.geometry) inverse.geometry = link.geometry;
   await runCommand({
-    label: '从视图移除连线',
+    label: '在当前图隐藏关系',
     forward: [{ type: 'removeExistingRelationshipFromDiagram', diagramGuid: locator, guid }],
     inverse: [inverse],
   });
@@ -3224,7 +3232,7 @@ function deleteSelected() {
   const label = item.name || item.ea_guid;
   const message = sel.kind === 'element'
     ? `确定删除元素“${label}”及其所有关系与视图成员吗？（可撤销）`
-    : `确定删除关系“${label}”吗？（可撤销）`;
+    : `确定从模型中删除关系“${label}”吗？所有图中的这条关系都会删除。（可撤销）`;
   if (typeof window.confirm === 'function' && !window.confirm(message)) return;
   const command = sel.kind === 'element' ? buildDeleteElementCommand(sel.eaGuid) : buildDeleteRelationshipCommand(sel.eaGuid);
   state.selection = null;
@@ -3562,7 +3570,7 @@ function runAutoLayout() {
     layout: el('layout-algo').value,
     route: true,
   }];
-  before.push(...state.currentDiagram.geometry.links.map(connectors.snapshot));
+  before.push(...state.currentDiagram.geometry.links.filter(isVisibleLink).map(connectors.snapshot));
   state.needFit = true;
   runCommand({ label: `自动布局 (${el('layout-algo').value})`, forward, inverse: before });
 }
@@ -3570,7 +3578,7 @@ function runAutoLayout() {
 function runReroute() {
   const diagram = state.currentDiagram;
   if (!diagram || state.busy) return feedback('请先打开图并等待加载完成', 'error');
-  const count = diagram.geometry.links.length;
+  const count = diagram.geometry.links.filter(isVisibleLink).length;
   if (!count) return feedback('当前图没有连线', 'info');
   const dialog = el('route-dialog');
   el('route-count').textContent = '范围：当前整张图（共 ' + count + ' 条连线），不受选区限制。';
@@ -3596,7 +3604,7 @@ function refreshAutoRoutes() {
   const locator = diagramLocator(state.currentDiagram);
   const inverse = [];
   for (const link of state.currentDiagram.geometry.links || []) {
-    inverse.push(connectors.snapshot(link));
+    if (isVisibleLink(link)) inverse.push(connectors.snapshot(link));
   }
   runCommand({ label: '重新布线', forward: [{ type: 'routeDiagram', diagramGuid: locator, reroute: true }], inverse });
 }
@@ -3773,7 +3781,8 @@ function openShortcutsDialog() {
     '<tr><td>Ctrl + 单击</td><td>在自定义或正交线上添加拐点，单击已有拐点移除</td></tr>',
     '<tr><td>Ctrl+Z</td><td>撤销上一步建模操作（写入 .qea 的原子反向变更）</td></tr>',
     '<tr><td>Ctrl+Y / Ctrl+Shift+Z</td><td>重做</td></tr>',
-    '<tr><td>Delete / Backspace</td><td>删除选中元素或关系（可撤销）</td></tr>',
+    '<tr><td>Delete / Backspace</td><td>在当前图隐藏选中的关系，或删除选中的元素</td></tr>',
+    '<tr><td>Ctrl + Delete</td><td>从模型删除选中的关系（影响所有图，需确认）</td></tr>',
     '<tr><td>Esc</td><td>关闭菜单/对话框、退出连线模式、取消选择</td></tr>',
     '<tr><td>Ctrl+F</td><td>搜索元素 / 关系 / 视图并定位</td></tr>',
     '<tr><td>F</td><td>适应画布</td></tr>',
@@ -3841,16 +3850,27 @@ function openContextMenu(clientX, clientY, target) {
       const diagramEditable = state.currentDiagram.provenance !== 'canonical-projection';
       if (diagramEditable && !canonical) {
         if (!member) addContextItem(menu, '添加到当前视图', 'add-to-view', target);
-        else addContextItem(menu, target.kind === 'element' ? '从当前视图移除' : '移除当前视图连线', 'remove-from-view', target);
+        else addContextItem(menu, target.kind === 'element' ? '从当前视图移除' : '在当前图隐藏关系', 'remove-from-view', target);
       }
     }
-    addContextItem(menu, '删除', 'delete-selected', target, { danger: true, disabled: canonical });
+    addContextItem(menu, target.kind === 'relationship' ? '从模型删除关系…' : '删除', 'delete-selected', target, { danger: true, disabled: canonical });
   } else {
     head.textContent = '画布';
     menu.appendChild(head);
     addContextItem(menu, '新建元素…', 'focus-new-element', null);
     addContextItem(menu, '新建关系…', 'focus-new-relationship', null);
     addContextItem(menu, '新建视图…', 'focus-new-diagram', null);
+    if (state.currentDiagram && state.currentDiagram.provenance !== 'canonical-projection') {
+      const hidden = state.currentDiagram.geometry.links.filter(l=>l.hidden && !l.unplaced);
+      if (hidden.length) {
+        addContextItem(menu,'显示隐藏的关系（' + hidden.length + '）','restore-links',hidden);
+        if (hidden.length>1) for (const link of hidden) {
+          const rel = findRelationship(link.ea_guid);
+          if (rel) addContextItem(menu,'显示 ' + (rel.name || rel.type) + ' · ' +
+            elementLabel(rel.source_id) + ' → ' + elementLabel(rel.target_id),'restore-links',[link]);
+        }
+      }
+    }
     addContextItem(menu, '自动布局与布线', 'layout', null);
     addContextItem(menu, '全图自动布线…', 'route', null);
     addContextItem(menu, '适应画布', 'fit', null);
@@ -4000,6 +4020,12 @@ function handleAction(action, payload) {
         addSelectedToView();
       }
       break;
+    case 'restore-links': {
+      const diagramGuid = diagramLocator(state.currentDiagram);
+      const changes = type => payload.map(link=>({type,diagramGuid,guid:link.ea_guid}));
+      return runCommand({label:'显示隐藏的关系',forward:changes('addExistingRelationshipToDiagram'),
+        inverse:changes('removeExistingRelationshipFromDiagram')});
+    }
     case 'remove-from-view':
       if (payload) {
         selectObject(payload.kind, payload.guid, { focus: false });
@@ -4608,7 +4634,17 @@ function bindEvents() {
       else if (event.key.toLowerCase() === 'y' || (event.key.toLowerCase() === 'z' && event.shiftKey)) { event.preventDefault(); redo(); }
       return;
     }
-    if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); deleteSelected(); return; }
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault();
+      const sel = state.selection;
+      if (!event.ctrlKey && !event.metaKey && sel?.kind==='relationship') {
+        if (!diagramContains('relationship',sel.eaGuid)) return;
+        if (state.currentDiagram.provenance==='canonical-projection') return feedback('当前图只读','info');
+        return removeRelationshipFromView(sel.eaGuid);
+      }
+      deleteSelected();
+      return;
+    }
     if (event.key === '?') { event.preventDefault(); handleAction('shortcuts'); return; }
     if (event.key.toLowerCase() === 'f') { event.preventDefault(); fitCanvas(); return; }
   });

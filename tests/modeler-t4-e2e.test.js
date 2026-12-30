@@ -2420,3 +2420,27 @@ test('AT-modeler-t4-27 GIVEN a projected connector WHEN model ids differ from EA
       assert.equal(await line.count(),0);
     } finally { db.close(); }
   }));
+
+test('AT-modeler-t4-28 GIVEN an implicit edge WHEN hiding, restoring and undoing THEN only this occurrence changes',t=>
+  connectorScenario(t,async ({page,file,line,selectLine})=>{
+    const db=new (require('node:sqlite').DatabaseSync)(file);
+    db.exec('DELETE FROM t_diagramlinks');
+    db.close();
+    await page.reload();
+    await waitLoaded(page);
+    await line.waitFor({state:'attached'});
+    await selectLine();
+    await page.keyboard.press('Delete');
+    await line.waitFor({state:'detached'});
+    await page.reload();
+    await waitLoaded(page);
+    assert.equal(await line.count(),0);
+    await page.locator('#graph-container').click({button:'right',position:{x:15,y:15}});
+    await page.locator('#context-menu button').filter({hasText:'显示隐藏的关系'}).click();
+    await line.waitFor({state:'attached'});
+    await page.click('#btn-undo');
+    await line.waitFor({state:'detached'});
+    await page.click('#btn-redo');
+    await line.waitFor({state:'attached'});
+    assert.equal(queryDb(file,d=>d.prepare('SELECT count(*) n FROM t_connector').get().n),1);
+  }));
