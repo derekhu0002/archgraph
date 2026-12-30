@@ -10,12 +10,13 @@
       radius:'7px', shadow:'0 6px 22px #17171714, 0 2px 5px #17171709'
     }},
   ];
+  const defaultSkin=skins.find(s=>s.id==='codex');
   const key='archgraph.modeler.skin';
   const root=document.documentElement;
   const tokens=new Set(skins.flatMap(s=>Object.keys(s.tokens || {})));
   const buttons=new Map();
   function apply(id) {
-    const skin=skins.find(s=>s.id===id) || skins[0];
+    const skin=skins.find(s=>s.id===id) || defaultSkin;
     for (const token of tokens) {
       const value=skin.tokens?.[token];
       if (value==null) root.style.removeProperty('--'+token);
