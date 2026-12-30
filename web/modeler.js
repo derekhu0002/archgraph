@@ -1849,6 +1849,83 @@ function bindNotes() {
   });
 }
 
+// Build the adjacency list once per QEA snapshot, independent of diagram visibility.
+let traceIndex;
+function renderTrace(element) {
+  const tree = el('trace-tree');
+  const root = el('trace-root');
+  if (!element) {
+    root.textContent = '请选择元素';
+    root.title = '';
+    tree.replaceChildren();
+    delete tree.dataset.root;
+    return;
+  }
+  const guid = element.ea_guid;
+  if (traceIndex?.model === state.model && tree.dataset.root === guid) return;
+  if (traceIndex?.model !== state.model) {
+    const nodes = new Map(state.model.elements.map(item => [item.ea_guid, { item, edges:[] }]));
+    for (const rel of state.model.relationships) {
+      const source = rel.source_id || rel.source?.ea_guid;
+      const target = rel.target_id || rel.target?.ea_guid;
+      if (!nodes.has(source) || !nodes.has(target)) continue;
+      nodes.get(source).edges.push({ rel, peer:target, arrow:source === target ? '↻' : '→' });
+      if (source !== target) nodes.get(target).edges.push({ rel, peer:source, arrow:'←' });
+    }
+    traceIndex = { model:state.model, nodes };
+  }
+  const nodes = traceIndex.nodes;
+  tree.dataset.root = guid;
+  tree.replaceChildren();
+  tree.scrollTop = tree.scrollLeft = 0;
+  root.textContent = root.title = (element.name || element.type) + '  (' + nodes.get(guid).edges.length + ')';
+
+  function expand(list, id, path, previous) {
+    for (const { rel, peer, arrow } of nodes.get(id).edges) {
+      // Skip only the connector we arrived on, retaining parallel links and alternative paths.
+      if (rel === previous) continue;
+      const { item, edges } = nodes.get(peer);
+      const cycle = path.has(peer);
+      const expandable = !cycle && edges.some(edge => edge.rel !== rel);
+      const li = document.createElement('li');
+      li.dataset.guid = peer;
+      const row = document.createElement('div');
+      row.className = 'trace-row';
+      const label = document.createElement(expandable ? 'button' : 'span');
+      const marker = document.createTextNode(expandable ? '▸' : '·');
+      const detail = document.createElement('small');
+      detail.textContent = [arrow, relationLabels.get(rel.type) || rel.type, rel.name, cycle ? '↻ 循环' : '']
+        .filter(Boolean).join(' ');
+      label.append(marker, toolboxIcon(item.type), item.name || item.type, detail);
+      label.title = [item.name, item.type, rel.type, rel.name].filter(Boolean).join(' · ');
+      row.append(label);
+      const go = document.createElement('button');
+      go.className = 'trace-go';
+      go.title = go.ariaLabel = '定位并追溯 ' + (item.name || item.type);
+      go.textContent = '↗';
+      go.onclick = () => navigateToObject('element', peer);
+      row.append(go);
+      li.append(row);
+      if (expandable) {
+        const children = document.createElement('ul');
+        children.hidden = true;
+        label.className = 'trace-toggle';
+        label.setAttribute('aria-expanded', 'false');
+        label.onclick = () => {
+          if (!children.childElementCount) expand(children, peer, new Set(path).add(peer), rel);
+          children.hidden = !children.hidden;
+          marker.data = children.hidden ? '▸' : '▾';
+          label.setAttribute('aria-expanded', String(!children.hidden));
+        };
+        li.append(children);
+      }
+      list.append(li);
+    }
+  }
+  expand(tree, guid, new Set([guid]), null);
+  if (!tree.childElementCount) tree.textContent = '暂无关联元素';
+}
+
 function renderAttributes(item) {
   const list = el('attribute-list');
   list.replaceChildren();
@@ -1884,7 +1961,9 @@ function renderAttributes(item) {
 }
 
 function renderProperties() {
-  renderAttributes(state.selection?.kind === 'element' ? findElement(state.selection.eaGuid) : null);
+  const selectedElement = state.selection?.kind === 'element' ? findElement(state.selection.eaGuid) : null;
+  renderTrace(selectedElement);
+  renderAttributes(selectedElement);
   renderNotes();
   el('prop-type').pendingFilter = null;
   const form = el('props-form');
@@ -3598,6 +3677,13 @@ function handleAction(action, payload) {
     case 'toggle-right':
       toggleRightPanel();
       break;
+    case 'show-trace': {
+      const tab = document.querySelector('[data-reveal="trace-pane"]');
+      if (tab) tab.click();
+      else el('trace-pane').classList.add('shown');
+      el('trace-pane').focus({ preventScroll:true });
+      break;
+    }
     case 'show-attributes':
       el('attributes-pane').classList.add('shown');
       break;
@@ -4050,6 +4136,7 @@ function bindEvents() {
     }).then(() => { state.pendingSelection = null; });
   });
 
+  el('close-trace').onclick = () => el('trace-pane').classList.remove('shown');
   el('close-attributes').onclick = () => el('attributes-pane').classList.remove('shown');
   el('action-close').onclick = () => el('model-action').close();
   el('create-element-form').addEventListener('submit', async (event) => {
@@ -4243,6 +4330,7 @@ function installDocks() {
   const sides = ['left', 'right', 'top', 'bottom'];
   const panels = [
     ['left', '浏览器', 'left'], ['right', '特性', 'right'],
+    ['trace-pane', '追溯', 'right', true],
     ['attributes-pane', '属性', 'left'],
     ['overview-pane', 'Pan & Zoom', 'right'],
     ['notes-pane', '注释', 'right'], ['toolbox', '工具箱', 'home'],
@@ -4315,7 +4403,7 @@ function installDocks() {
       };
     };
   }
-  const items = panels.map(([id, name, home]) => {
+  const items = panels.map(([id, name, home, autoHide = false]) => {
     const pane = el(id);
     const marker = document.createComment(id);
     pane.before(marker);
@@ -4330,7 +4418,7 @@ function installDocks() {
     tab.textContent = name;
     const item = layout[id] = {
       side: sides.includes(saved?.[id]?.side) ? saved[id].side : home,
-      auto: saved?.[id]?.auto === true,
+      auto: saved?.[id]?.auto ?? autoHide,
     };
     pin.onclick = () => {
       item.auto = !item.auto;
@@ -4345,7 +4433,7 @@ function installDocks() {
     tab.onmouseleave = pane.onmouseleave = pane.onfocusout = later;
     pane.onmouseenter = () => clearTimeout(timer);
     drag(title, item);
-    return { id, pane, marker, pin, tab, item, home };
+    return { id, pane, marker, pin, tab, item, home, autoHide };
   });
   document.addEventListener('pointerdown', e => {
     if (open && !open.contains(e.target) && !e.target.closest('.dock-tab')) close();
@@ -4378,7 +4466,7 @@ function installDocks() {
     requestAnimationFrame(() => state.graph?.sizeDidChange());
   };
   el('reset-docks').onclick = () => {
-    for (const { item, home } of items) Object.assign(item, { side: home, auto: false });
+    for (const { item, home, autoHide } of items) Object.assign(item, { side: home, auto: autoHide });
     for (const side of ['left','right']) document.documentElement.style.removeProperty('--' + side + '-width');
     safeStorageSet('archgraph.modeler.sizes', '{}');
     applyPanelState({ leftCollapsed: false, rightCollapsed: false });

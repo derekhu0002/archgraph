@@ -379,13 +379,25 @@
     @media (max-width:510px) {
       #attribute-dialog .attribute-fields { grid-template-columns:auto minmax(0,1fr); }
     }
-    #attributes-pane { display:flex; flex-direction:column; min-height:0; background:#f1f1f1; padding:0 5px 2px; overflow:auto }
+    #trace-pane, #attributes-pane { display:flex; flex-direction:column; min-height:0; background:#f1f1f1; padding:0 5px 2px; overflow:auto }
+    #trace-root { padding:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:none; color:#253e59 }
+    #trace-tree { flex:1; min-height:40px; overflow:auto; border:1px solid #c5cad0; background:white; padding:3px; margin:0; font-size:12px }
+    #trace-tree ul { margin:0 0 0 8px; padding-left:9px; border-left:1px dotted #a5b4c4 }
+    #trace-tree li { list-style:none; padding:0; width:max-content; min-width:100% }
+    .trace-row { display:flex; align-items:center; white-space:nowrap; gap:2px }
+    .trace-row:hover,.trace-row:focus-within { background:#e1f0ff }
+    .trace-row button,.trace-row span { display:flex; align-items:center; gap:4px; padding:3px; background:transparent; border:0; font:inherit; color:#1e344c }
+    .trace-row button:hover { background:#c9e6ff }
+    .trace-row svg { width:15px; height:15px }
+    .trace-row small { color:#596b80; font-size:11px }
+    .trace-row .trace-go { margin-left:auto; color:#195c96; padding-inline:6px }
+    #trace-tree [hidden] { display:none }
     #attributes-owner { flex:1; min-width:0; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; font-weight:500; }
     #add-attribute { flex:none; }
     @media(max-width:900px) {
-      #attributes-pane:not(.shown) { display:none }
-      #attributes-pane.shown { position:absolute; right:0; bottom:0; z-index:40; height:45%; width:min(340px,95vw); border:1px solid #7992aa; }
-      #close-attributes { float:right }
+      :is(#trace-pane,#attributes-pane):not(.shown) { display:none }
+      :is(#trace-pane,#attributes-pane).shown { position:absolute; right:0; bottom:0; z-index:40; height:45%; width:min(340px,95vw); border:1px solid #7992aa; }
+      #close-trace, #close-attributes { float:right }
     }
     #attribute-list { flex:1; min-height:30px; overflow:auto; margin:4px 0; border:1px solid #c5cad0; background:white; }
     #attribute-list details { padding:4px; border-bottom:1px solid #eee; overflow-wrap:anywhere; }
@@ -416,10 +428,11 @@
       .dock-stack.right { grid-area:2/5; flex-direction:column }
       .dock-stack.top { grid-area:1/1/2/6 }
       .dock-stack.bottom { grid-area:3/1/4/6 }
-      .dock-stack > :is(#left,#right,#toolbox,#notes-pane,#overview-pane,#attributes-pane) { flex:1 1 0; min-width:0; width:auto; margin:0; border:1px solid #bfc5cb }
+      .dock-stack > :is(#left,#right,#toolbox,#notes-pane,#overview-pane,#attributes-pane,#trace-pane) { flex:1 1 0; min-width:0; width:auto; margin:0; border:1px solid #bfc5cb }
       .dock-stack > #attributes-pane { order:5 }
+      .dock-stack > #trace-pane { order:6 }
       .dock-stack:is(.left,.right) > #attributes-pane { flex-grow:.42 }
-      #close-attributes, #menu-view .compact-attributes { display:none }
+      #close-trace, #close-attributes, #menu-view .compact-attributes { display:none }
       .dock-stack > #right { order:1 }
       .dock-stack > #notes-pane { order:2 }
       .dock-stack > #toolbox { order:3 }
@@ -434,7 +447,7 @@
       .docking #notes-pane { background:#f1f1f1; padding:0 5px 4px }
       .docking #notes-pane:not(.flyout),.docking #notes-pane.peek { display:flex; flex-direction:column }
       .docking #shared-notes { flex:1; min-height:40px; max-height:none; resize:none }
-      .docking :is(#left,#right,#notes-pane,#toolbox,#overview-pane,#attributes-pane) .dock-title {
+      .docking :is(#left,#right,#notes-pane,#toolbox,#overview-pane,#attributes-pane,#trace-pane) .dock-title {
         display:flex; align-items:center; gap:3px; flex:none; margin:0 -5px 3px; padding:2px 5px;
         background:#e2e5e8; color:#37414b; font:16px/24px "Segoe UI","Microsoft YaHei UI",sans-serif;
         cursor:move; user-select:none; touch-action:none; position:sticky; top:0; z-index:2
@@ -498,6 +511,7 @@
       <div class="menu" data-menu="view">
         <button type="button" class="menu-trigger" data-menu-trigger="view" aria-haspopup="menu" aria-expanded="false">视图</button>
         <ul class="menu-dropdown" id="menu-view" role="menu" aria-label="视图">
+          <li><button type="button" role="menuitem" data-action="show-trace">追溯 (Traceability)</button></li>
           <li><button type="button" role="menuitem" data-action="manage-members">视图成员与图上连线…</button></li>
           <li class="compact-attributes"><button type="button" role="menuitem" data-action="show-attributes">属性 (Attributes)</button></li>
           <li><button type="button" role="menuitem" data-action="fit">适应画布</button></li>
@@ -580,6 +594,11 @@
   </div>
 
   <main id="workspace">
+    <section id="trace-pane" tabindex="-1" aria-label="追溯 Traceability">
+      <h2 class="dock">追溯 (Traceability)<button id="close-trace" title="关闭追溯窗口">×</button></h2>
+      <strong id="trace-root"></strong>
+      <ul id="trace-tree" aria-label="关联元素"></ul>
+    </section>
     <section id="attributes-pane" aria-label="属性 Attributes">
       <h2 class="dock">属性 (Attributes)<button id="close-attributes" title="关闭属性窗口">×</button></h2>
       <div class="row"><strong id="attributes-owner">请选择元素</strong><button type="button" id="add-attribute" disabled>＋ 新建属性</button></div>

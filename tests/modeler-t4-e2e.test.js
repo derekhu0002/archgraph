@@ -1968,3 +1968,63 @@ test('AT-modeler-t4-19: attributes independently follow browser and canvas selec
     assert.ok(await pane.locator('#add-attribute').isDisabled());
     assert.equal(await row.count(), 0);
   }));
+
+test('AT-modeler-t4-20: trace incoming and outgoing QEA relationships across diagrams in an independent dock', t =>
+  connectorScenario(t, async ({ page, sourceGuid, targetGuid, shape, route }) => {
+    // GIVEN Source → Target on the canvas and a branching cycle outside the diagram
+    const model = await fetchModel(new URL(page.url()).origin);
+    const packageGuid = model.packages.find(p => !p.parentGuid).ea_guid;
+    const guid = () => '{' + require('node:crypto').randomUUID().toUpperCase() + '}';
+    const [c,d,isolated] = [guid(), guid(), guid()];
+    const node = (ea_guid,name) => ({ type:'addElement', packageGuid, element:{ ea_guid, name, type:'Application Component' } });
+    const link = (sourceGuid,targetGuid,name) => ({ type:'addRelationship',
+      relationship:{ sourceGuid, targetGuid, type:'Association', name } });
+    const result = await page.request.post(new URL('/api/modeler/mutations', page.url()).href, { data:{ mutations:[
+      node(c,'Third'), node(d,'Fourth'), node(isolated,'Alone'),
+      link(targetGuid,c,'next'), link(c,d,'continues'), link(d,targetGuid,'returns'),
+    ] } });
+    assert.equal(result.status(), 200, await result.text());
+    await page.reload();
+    await waitLoaded(page);
+    const before = route();
+    const pane = page.locator('#trace-pane');
+    const tree = pane.locator('#trace-tree');
+    const branch = (parent,id) => parent.locator(':scope > li[data-guid="' + id + '"]');
+    const first = branch(tree,targetGuid);
+    // WHEN selecting on canvas and pinning Trace THEN only direct neighbors appear
+    await shape(sourceGuid).click();
+    await page.locator('[data-reveal="trace-pane"]').hover();
+    await pane.locator('.dock-pin').click();
+    assert.match(await pane.locator('#trace-root').innerText(), /Source/);
+    assert.equal(await tree.locator('li').count(),1);
+    assert.match(await first.innerText(),/Target/);
+    assert.match(await first.innerText(),/uses/);
+    const toggle = parent => parent.locator(':scope > .trace-row > .trace-toggle');
+    await toggle(first).click();
+    const children = parent => parent.locator(':scope > ul');
+    const third = branch(children(first),c);
+    const fourth = branch(children(third),d);
+    assert.match(await branch(children(first),d).innerText(), /←.*returns/);
+    assert.match(await third.innerText(), /→.*next/);
+    await toggle(third).click();
+    await toggle(fourth).click();
+    const cycle = branch(children(fourth),targetGuid);
+    assert.match(await cycle.innerText(), /循环/);
+    assert.equal(await cycle.locator('button.trace-toggle').count(),0);
+    await toggle(first).click();
+    assert.ok(await third.isHidden());
+    await toggle(first).click();
+    assert.ok(await third.isVisible());
+    // THEN navigating changes the root, and browser selection clears unrelated branches.
+    await third.locator(':scope > .trace-row > .trace-go').click();
+    assert.match(await pane.locator('#trace-root').innerText(), /Third/);
+    assert.equal(await page.inputValue('#prop-name'), 'Third');
+    await page.locator('.browser-node[data-id="' + isolated + '"]').click();
+    assert.match(await tree.innerText(), /暂无关联/);
+    await page.reload();
+    await waitLoaded(page);
+    assert.ok(await pane.isVisible());
+    await page.locator('.browser-node[data-id="' + targetGuid + '"]').click();
+    assert.match(await branch(tree,sourceGuid).innerText(), /←.*uses/);
+    assert.deepEqual(route(),before);
+  }));
