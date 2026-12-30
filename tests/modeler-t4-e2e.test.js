@@ -1068,7 +1068,7 @@ async function connectorScenario(t, run, targetY = 340, type = 'Association') {
       + 'JOIN t_connector c ON c.Connector_ID=l.ConnectorID JOIN t_object s ON s.Object_ID=c.Start_Object_ID '
       + 'JOIN t_object t ON t.Object_ID=c.End_Object_ID WHERE c.ea_guid=?',
     ).get(relationshipGuid));
-    await run({ page, line, shape, style, bends, point, center, attached, drag, save, selectLine, route, sourceGuid, targetGuid });
+    await run({ page, file, line, shape, style, bends, point, center, attached, drag, save, selectLine, route, sourceGuid, targetGuid });
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
@@ -2399,3 +2399,24 @@ test('AT-modeler-t4-26 GIVEN a project WHEN registering a second MDG THEN the to
     assert.ok(!(await page.locator('#toolbox-list').innerHTML()).includes(other.mapping.profileName));
   } finally {await browser.close();await service.stop();fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('AT-modeler-t4-27 GIVEN a projected connector WHEN model ids differ from EA GUIDs THEN show the edge unless explicitly hidden',t =>
+  connectorScenario(t,async ({page,file,line,sourceGuid,targetGuid})=>{
+    const db = new (require('node:sqlite').DatabaseSync)(file);
+    try {
+      const tag = db.prepare("INSERT INTO t_objectproperties(Object_ID,Property,Value) SELECT Object_ID,'schema_id',? FROM t_object WHERE ea_guid=?");
+      tag.run('1249',sourceGuid);
+      tag.run('1240',targetGuid);
+      db.exec("INSERT INTO t_connectortag(ElementID,Property,VALUE) SELECT Connector_ID,'schema_id','projected-link' FROM t_connector WHERE Name='uses'");
+      await page.reload();
+      await waitLoaded(page);
+      const model=await fetchModel(new URL(page.url()).origin);
+      const rel=model.relationships.find(r=>r.name==='uses');
+      assert.deepEqual([rel.source_id,rel.target_id],[sourceGuid,targetGuid]);
+      await line.locator('..').locator('path[stroke]:not([visibility=hidden])').first().waitFor({state:'visible',timeout:4000});
+      db.exec('UPDATE t_diagramlinks SET Hidden=1');
+      await page.reload();
+      await waitLoaded(page);
+      assert.equal(await line.count(),0);
+    } finally { db.close(); }
+  }));

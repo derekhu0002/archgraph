@@ -282,6 +282,13 @@ function readModelerModel(qeaPath, options = {}) {
       if (!elementProps.has(guid)) elementProps.set(guid, {});
       elementProps.get(guid)[text(row.property)] = text(row.value);
     }
+    // Projected relationships carry schema IDs, but Modeler vertices use EA GUIDs.
+    // Resolve both endpoints from the connector itself, even for mixed draft/projection diagrams.
+    const endpoints = new Map(db.prepare(
+      'SELECT c.ea_guid, src.ea_guid AS source_id, dst.ea_guid AS target_id '
+      + 'FROM t_connector c JOIN t_object src ON src.Object_ID=c.Start_Object_ID '
+      + 'JOIN t_object dst ON dst.Object_ID=c.End_Object_ID',
+    ).all().map(({ea_guid,source_id,target_id}) => [ea_guid,{source_id,target_id}]));
     const relationshipProps = new Map();
     for (const row of db.prepare(
       "SELECT c.ea_guid AS guid, t.Property AS property, t.VALUE AS value "
@@ -320,6 +327,7 @@ function readModelerModel(qeaPath, options = {}) {
       })),
       relationships: doc.relationships.map((relationship) => ({
         ...relationship,
+        ...endpoints.get(relationship.ea_guid),
         type:qualifiedType(typeMapping,'relationships',refs.get(relationship.ea_guid),relationship.type),
         properties: { ...(relationshipProps.get(text(relationship.ea_guid)) || {}) },
       })),
