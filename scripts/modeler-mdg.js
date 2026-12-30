@@ -31,6 +31,11 @@ const stereotypes = profile => all(one(one(profile, 'Content'), 'Stereotypes'), 
 const apply = node => one(one(node, 'AppliesTo'), 'Apply');
 const props = node => Object.fromEntries(all(apply(node), 'Property').map(({ attrs }) => [attrs.name, attrs.value]));
 
+function relationshipBase(node,base) {
+  return node.attrs.notes?.startsWith('ArchGraph relationship type:') ||
+          /^(Association|Aggregation|Dependency|Generalization|Realisation|Realization|Connector|Abstraction|ControlFlow|ObjectFlow|InformationFlow|Usage|Trace|Include|Extend|Transition|Message|CommunicationPath)$/i.test(base);
+}
+
 function interpret(root, mapping) {
   const doc = one(root, 'Documentation').attrs;
   const profiles = all(one(root, 'UMLProfiles'), 'UMLProfile').filter(p=>mapping || all(one(p,'Content'),'Stereotypes').length);
@@ -65,8 +70,7 @@ function interpret(root, mapping) {
         const stereotype = node.attrs.name;
         if (!name || !stereotype || /[;@]/.test(name+stereotype)) throw new Error('Invalid stereotype');
         const base = apply(node).attrs.type;
-        const relation = node.attrs.notes?.startsWith('ArchGraph relationship type:') ||
-          /^(Association|Aggregation|Dependency|Generalization|Realisation|Realization|Connector|Abstraction|ControlFlow|ObjectFlow|InformationFlow|Usage|Trace|Include|Extend|Transition|Message|CommunicationPath)$/i.test(base);
+        const relation = relationshipBase(node,base);
         const type = name + '::' + stereotype;
         mapping[relation ? 'relationships' : 'elements'][type] = { stereotype, profile:name, fq:type };
       }
@@ -184,19 +188,117 @@ function readExtension(file) {
   return loadTechnology({technologyPath:file});
 }
 
-function references(file) {
-  const db = new (require('node:sqlite').DatabaseSync)(file,{readOnly:true});
-  const used = new Set(), diagrams = new Set();
+// Read names independently of the toolbox interpreter. A valid reference may
+// belong to a profile whose scripts or diagram pages we cannot execute.
+const definitionCache = new Map();
+function definitions(file) {
+  const stat = fs.statSync(file);
+  if (!stat.isFile() || stat.size > 64 * 1024 * 1024) return [];
+  const stamp = [stat.size,stat.mtimeMs,stat.ctimeMs].join('/');
+  const cached = definitionCache.get(file);
+  if (cached?.stamp === stamp) return cached.entries;
+  const entries = [];
   try {
-    for (const {Description} of db.prepare("SELECT Description FROM t_xref WHERE Name='Stereotypes'").iterate()) {
-      for (const m of String(Description).matchAll(/FQName=([^;:]+)::/g)) used.add(m[1]);
+    const root = parse(fs.readFileSync(file,'utf8'));
+    const technology = one(root,'Documentation').attrs.id;
+    if (!technology) return [];
+    const profiles = section => all(root,section).flatMap(s=>all(s,'UMLProfile'));
+    const namespace = p=>one(p,'Documentation').attrs.name;
+    const nodes = p=>all(p,'Content').flatMap(c=>all(c,'Stereotypes')).flatMap(s=>all(s,'Stereotype'));
+    const uml = profiles('UMLProfiles').filter(p=>nodes(p).length && namespace(p));
+    for (const p of uml) {
+      const profile = namespace(p);
+      for (const node of nodes(p)) {
+        for (const a of all(node,'AppliesTo').flatMap(s=>all(s,'Apply'))) {
+          if (!a.attrs.type || ['Attribute','Operation','Property'].includes(a.attrs.type)) continue;
+          const kind = relationshipBase(node,a.attrs.type) ? 'relationships' : 'elements';
+          entries.push({technology,profile,kind,name:node.attrs.name});
+        }
+      }
     }
-    for (const {StyleEx} of db.prepare('SELECT StyleEx FROM t_diagram').iterate()) {
-      const id = /(?:^|;)MDGDgm=([^;:]+)/.exec(StyleEx)?.[1];
-      if (id) diagrams.add(id);
+    for (const p of profiles('DiagramProfile')) {
+      const diagramProfile = namespace(p);
+      // A diagram alone cannot select among unrelated UML profiles.
+      const profile = uml.length===1 ? namespace(uml[0]) : diagramProfile;
+      for (const node of nodes(p)) {
+        for (const a of all(node,'AppliesTo').flatMap(s=>all(s,'Apply'))) {
+          const id = all(a,'Property').find(x=>x.attrs.name==='diagramID')?.attrs.value;
+          entries.push({technology,profile,diagramProfile,kind:'diagrams',name:node.attrs.name,id});
+        }
+      }
     }
-    return { used:[...used], diagrams:[...diagrams] };
+  } catch { entries.length = 0; } // Unreadable definitions are never proof of usage.
+  if (definitionCache.size >= 256) definitionCache.delete(definitionCache.keys().next().value);
+  definitionCache.set(file,{stamp,entries});
+  return entries;
+}
+
+function references(file, files = new Map()) {
+  const db = new (require('node:sqlite').DatabaseSync)(file,{readOnly:true});
+  const explicit = new Set(), diagrams = new Set(), qualified = new Set();
+  const pending = new Map();
+  function add(kind,raw,namespace='') {
+    const name = raw?.trim();
+    if (!name) return;
+    const key = JSON.stringify([kind,name,namespace]);
+    if (!pending.has(key)) pending.set(key,{kind,name,namespace,count:0});
+    pending.get(key).count++;
+  }
+  try {
+    for (const {Client,Description} of db.prepare("SELECT Client,Description FROM t_xref WHERE Name='Stereotypes'").iterate()) {
+      for (const m of String(Description).matchAll(/FQName=([^;:]+)::([^;]+)/g)) {
+        explicit.add(m[1]);
+        if (Client) qualified.add(Client);
+      }
+    }
+    for (const [table,kind] of [['t_object','elements'],['t_connector','relationships']]) {
+      for (const row of db.prepare(`SELECT ea_guid,Stereotype FROM ${table} WHERE Stereotype<>''`).iterate()) {
+        if (qualified.has(row.ea_guid)) continue;
+        for (const name of row.Stereotype.split(',')) {
+          if (name.includes('::')) explicit.add(name.split('::')[0].trim());
+          else add(kind,name);
+        }
+      }
+    }
+    for (const {StyleEx,Stereotype} of db.prepare('SELECT StyleEx,Stereotype FROM t_diagram').iterate()) {
+      const token = /(?:^|;)MDGDgm=([^;]+)/.exec(StyleEx)?.[1] || Stereotype;
+      if (!token) continue;
+      const [first,second] = token.split('::');
+      if (second) diagrams.add(first);
+      add('diagrams',second || first,second ? first : '');
+    }
   } finally { db.close(); }
+
+  const index = new Map();
+  if (pending.size) for (const [id,path] of files) {
+    let entries;
+    try { entries = definitions(path); } catch { continue; }
+    for (const entry of entries) {
+      if (entry.technology!==id) continue;
+      for (const name of [entry.name,entry.id].filter(Boolean)) {
+        const key = entry.kind+'::'+name;
+        if (!index.has(key)) index.set(key,[]);
+        index.get(key).push(entry);
+      }
+    }
+  }
+  const inferred = new Map(), ambiguous = [];
+  for (const item of pending.values()) {
+    const candidates = new Map();
+    for (const entry of index.get(item.kind+'::'+item.name) || []) {
+      const {technology,profile,diagramProfile} = entry;
+      if (!profile || (item.namespace && ![technology,profile,diagramProfile].includes(item.namespace))) continue;
+      candidates.set(JSON.stringify([technology,profile]),{technology,profile});
+    }
+    if (candidates.size>1) ambiguous.push({...item,candidates:[...candidates.values()]});
+    if (candidates.size!==1) continue;
+    const [[key,match]] = candidates;
+    if (!inferred.has(key)) inferred.set(key,{...match,elements:0,relationships:0,diagrams:0});
+    inferred.get(key)[item.kind]+=item.count;
+  }
+  const used = new Set(explicit);
+  for (const {profile} of inferred.values()) used.add(profile);
+  return {used:[...used], diagrams:[...diagrams], explicit:[...explicit], inferred:[...inferred.values()], ambiguous};
 }
 
 // Local installation paths are preferences. Only model semantics belong in SQLite.

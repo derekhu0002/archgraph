@@ -2342,7 +2342,11 @@ test('AT-modeler-t4-25 GIVEN an empty launch directory WHEN choosing a project T
 test('AT-modeler-t4-26 GIVEN a project WHEN registering a second MDG THEN the toolbox can switch profiles',async t=>{
   const probe=probeBrowser();
   if(!probe.ok) return t.skip(probe.reason);
-  const {service,dir,base}=await startFixture('modeler-browser-');
+  const {service,dir,base,file,context}=await startFixture('modeler-browser-');
+  const db=new (require('node:sqlite').DatabaseSync)(file);
+  db.prepare("INSERT INTO t_object(Object_Type,Name,Stereotype,ea_guid) VALUES ('Class','Legacy',?,?)")
+    .run(context.typeMapping.elements['Business Actor'].stereotype,'{11111111-1111-1111-1111-111111111111}');
+  db.close();
   const other=require('../argo/scripts/ea-mdg').writeMdgTechnology(path.join(dir,'other'));
   // Keep identical stereotype short names, but give the fixture a distinct ID and Profile.
   const mapping = other.mapping;
@@ -2357,9 +2361,14 @@ test('AT-modeler-t4-26 GIVEN a project WHEN registering a second MDG THEN the to
     await page.click('#toolbox-tab');
     await page.click('#toolbox-pages');
     await page.click('#mdg-tools [data-manage]');
+    await page.waitForSelector('#mdg-usage:not(:empty)');
+    assert.ok((await page.textContent('#mdg-usage')).includes(context.typeMapping.profileName));
     await page.fill('#mdg-path',other.technologyPath);
     await page.click('#mdg-add');
     await page.waitForFunction(()=>document.querySelectorAll('#mdg-list select').length===2);
+    await page.waitForSelector('#mdg-usage select');
+    await page.selectOption('#mdg-usage select',{index:1});
+    assert.match(await page.textContent('#mdg-usage'),/已确认/);
     for (const width of [1280,390]) {
       await page.setViewportSize({width,height:760});
       const layout = await page.locator('#mdg-list').evaluate(list=>({

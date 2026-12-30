@@ -107,7 +107,7 @@ const DELIVERABLE_GUARDS = [
   ['FEATURE: QEA draft performance evaluation harness (token/duration scenarios, recall guards, Paperclip process/session model)', 'tests/qea-draft-perf-eval.test.js'],
   ['FEATURE: Modeler generated EA MDG profiles, toolbox and connector restrictions', 'tests/modeler-mdg.test.js'],
   ['FEATURE: archgraph-argo modeler (.qea single source, EA-compatible working-model read/write, canonical read-only, dual schema, packaging)', 'tests/modeler-qea.test.js'],
-  ['FEATURE: archgraph-argo modeler HTTP service (multi-MDG registry and required technology write protection, isolated multi-project routing, .qea-backed API + local UI)', 'tests/modeler-service.test.js'],
+  ['FEATURE: archgraph-argo modeler HTTP service (legacy stereotype detection, multi-MDG registry and required technology write protection, isolated multi-project routing, .qea-backed API + local UI)', 'tests/modeler-service.test.js'],
   ['FEATURE: archgraph-argo modeler CLI + npm pack artifact self-check', 'tests/modeler-cli-package.test.js'],
   ['FEATURE: archgraph-argo modeler T3 view management + auto layout/routing (.qea geometry only)', 'tests/modeler-view-layout.test.js'],
   ['FEATURE: archgraph-argo modeler T2 element/relationship modeling API (explicit EA GUID, cascade delete + snapshot restore, tagged values, dual schema)', 'tests/modeler-t2-api.test.js'],

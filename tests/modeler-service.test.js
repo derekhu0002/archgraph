@@ -264,3 +264,46 @@ test('AT-modeler-t1-05 GIVEN two MDGs WHEN switching tools and disabling a profi
   assert.equal(native.blocked,true);
   assert.equal((await configure({id:a.mapping.technologyId,mode:'disabled'})).status,400);
 });
+
+test('AT-modeler-t1-07 GIVEN legacy QEA names WHEN matching installed MDGs THEN separate declarations, explicit usage and ambiguous short names',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'mdg-legacy-'));
+  const file=path.join(dir,'legacy.qea');
+  fs.copyFileSync(TEMPLATE,file);
+  const folder=path.join(dir,'.argo','ea');
+  fs.mkdirSync(folder,{recursive:true});
+  const xml=id=>`<MDG.Technology><Documentation id="${id}"/><UMLProfiles><UMLProfile>
+    <Documentation name="${id}Profile"/><Content><Stereotypes>
+    <Stereotype name="LegacyThing"><AppliesTo><Apply type="Class"/></AppliesTo></Stereotype>
+    <Stereotype name="LegacyLink"><AppliesTo><Apply type="Association"/></AppliesTo></Stereotype>
+    </Stereotypes></Content></UMLProfile></UMLProfiles>
+    <DiagramProfile><UMLProfile><Documentation name="${id}Views"/><Content><Stereotypes>
+    <Stereotype name="${id}Canvas"><AppliesTo><Apply type="Diagram_Logical"/></AppliesTo></Stereotype>
+    </Stereotypes></Content></UMLProfile></DiagramProfile></MDG.Technology>`;
+  fs.writeFileSync(path.join(folder,'first.xml'),xml('First'));
+  const db=new DatabaseSync(file);
+  db.exec(`INSERT INTO t_object(Object_Type,Name,Stereotype,ea_guid) VALUES ('Class','x','LegacyThing','obj');
+    INSERT INTO t_connector(Connector_Type,Stereotype,ea_guid) VALUES ('Association','LegacyLink','link');
+    INSERT INTO t_diagram(Diagram_Type,Stereotype,ea_guid) VALUES ('Logical','FirstCanvas','view');
+    INSERT INTO t_genopt(AppliesTo,"Option") VALUES ('MDGRequire','DeclaredOnly');`);
+  const service=createModelerService({workspaceRoot:dir,port:0,settingsDir:dir});
+  t.after(async()=>{await service.stop();db.close();fs.rmSync(dir,{recursive:true,force:true});});
+  const url='http://127.0.0.1:'+(await service.start()).port+'/api/modeler/technologies';
+  const status=async()=> (await jsonFetch(url)).payload;
+  const before=fs.readFileSync(file);
+  const first=await status();
+  assert.deepEqual(first.used,['FirstProfile']);
+  assert.deepEqual(first.inferred[0],{profile:'FirstProfile',technology:'First',elements:1,relationships:1,diagrams:1});
+  assert.deepEqual(first.required,['DeclaredOnly']);
+  assert.deepEqual(first.missing,[],'a short name is evidence, not a missing dependency');
+  assert.ok(fs.readFileSync(file).equals(before));
+  fs.writeFileSync(path.join(folder,'second.xml'),xml('Second'));
+  db.exec("INSERT INTO t_xref(XrefID,Name,Client,Description) VALUES ('xref1','Stereotypes','obj','@STEREO;FQName=Explicit::LegacyThing;@ENDSTEREO;')");
+  const next=await status();
+  assert.deepEqual(next.explicit,['Explicit']);
+  assert.equal(next.inferred[0].diagrams,1);
+  assert.equal(next.inferred[0].elements,0);
+  assert.equal(next.ambiguous.length,1);
+  assert.equal(next.ambiguous[0].name,'LegacyLink');
+  assert.equal(next.ambiguous[0].candidates.length,2);
+  assert.ok(!next.used.includes('SecondProfile'));
+});

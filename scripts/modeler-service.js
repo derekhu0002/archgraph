@@ -140,12 +140,16 @@ function createProject(options) {
     stamp = technologyStamp();
   }
   function technologyStatus() {
-    const refs = technologies.references(qeaPath);
+    const files = technologies.installed(base);
+    for (const row of context.rows) if (row.path && !row.error) files.set(row.id,row.path);
+    const refs = technologies.references(qeaPath,files);
+    const required = [...policy].filter(([,mode])=>mode==='required').map(([id])=>id);
     const enabled = context.rows.filter(r=>!r.error && r.mode!=='disabled');
-    const missing = refs.used.filter(p=>!enabled.some(r=>r.profiles.includes(p)));
+    // Only explicit references warrant a missing-technology alert on startup.
+    const missing = refs.explicit.filter(p=>!enabled.some(r=>r.profiles.includes(p)));
     const unknownDiagrams = refs.diagrams.filter(id=>!context.mdg?.diagrams.some(d=>d.diagramID===id || d.technology===id || d.diagramProfile===id));
-    const available = [...technologies.installed(base)].filter(([id])=>!context.rows.some(r=>r.id===id && !r.error));
-    return {...refs,rows:context.rows,available,missing,unknownDiagrams,blocked:context.blocked};
+    const available = [...files].filter(([id])=>!context.rows.some(r=>r.id===id && !r.error));
+    return {...refs,required,rows:context.rows,available,missing,unknownDiagrams,blocked:context.blocked};
   }
   function configure(body) {
     const next = settings.slice();

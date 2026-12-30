@@ -4910,6 +4910,50 @@ function missingMessage(data) {
     missing.length ? '未加载的 Profile 或图类型：' + missing.join('、') : ''].filter(Boolean).join('\n');
 }
 
+function renderProfileUsage(data) {
+  const usage = el('mdg-usage');
+  usage.replaceChildren();
+  function line(label) {
+    const node = document.createElement('div');
+    node.textContent = label;
+    usage.append(node);
+    return node;
+  }
+  if (data.required.length) line('项目要求的技术 · ' + data.required.join('、'));
+  if (data.explicit.length) line('模型明确引用的 Profile · ' + data.explicit.join('、'));
+  for (const match of data.inferred) {
+    const active = data.rows.some(r=>r.id===match.technology && r.mode!=='disabled' && !r.error);
+    const row = line('匹配到的 Profile · ' + match.profile + (active ? '' : '（未启用）'));
+    const counts = document.createElement('small');
+    counts.textContent = [match.elements + ' 个元素',match.relationships + ' 条关系',match.diagrams + ' 张图'].join(' · ');
+    counts.title = '按构造型和图类型匹配 · ' + match.technology;
+    row.append(counts);
+  }
+  if (!data.used.length && !data.ambiguous.length) line('模型中暂无可识别的 Profile 引用');
+  if (!data.ambiguous.length) return;
+  line('以下名称对应多个 Profile，请确认归属。选择仅用于本机识别，不修改 QEA。');
+  const kinds = {elements:'元素',relationships:'关系',diagrams:'图'};
+  for (const item of data.ambiguous) {
+    const row = line(kinds[item.kind] + ' · ' + item.name + ' × ' + item.count);
+    const choice = document.createElement('select');
+    choice.setAttribute('aria-label','确认 ' + item.name + ' 的 Profile');
+    choice.add(new Option('待确认',''));
+    for (const {technology,profile} of item.candidates) {
+      choice.add(new Option(profile + ' · ' + technology,JSON.stringify([technology,profile])));
+    }
+    const key = 'mdg.usage.' + JSON.stringify([item.kind,item.namespace,item.name]);
+    choice.value = safeStorageGet(key) || '';
+    if (choice.selectedIndex < 0) choice.selectedIndex = 0;
+    const status = document.createElement('small');
+    function update() {
+      status.textContent = choice.value ? '已确认 · ' + JSON.parse(choice.value)[1] : '';
+    }
+    choice.onchange = () => { safeStorageSet(key,choice.value); update(); };
+    update();
+    row.append(choice,status);
+  }
+}
+
 async function manageTechnologies() {
   const dialog = el('mdg-dialog');
   const list = el('mdg-list');
@@ -4935,7 +4979,7 @@ async function manageTechnologies() {
         toolboxOverride = null;
         await refresh();
       }
-      el('mdg-usage').textContent = '模型引用的 Profile · ' + (data.used.join('、') || '未检测到');
+      renderProfileUsage(data);
       el('mdg-warning').textContent = missingMessage(data);
       const installed = el('mdg-installed');
       installed.replaceChildren(new Option('从工作区或 EA 目录选择技术…',''));

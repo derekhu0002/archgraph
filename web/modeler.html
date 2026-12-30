@@ -542,7 +542,10 @@
     #mdg-list .mdg-row { display:grid; grid-template-columns:minmax(0,1fr) 100px; }
     #mdg-list select { min-width:0; width:100%; }
     #mdg-list small { overflow-wrap:anywhere; }
-    #mdg-usage { overflow-wrap:anywhere; }
+    #mdg-usage { overflow-wrap:anywhere; max-height:26vh; overflow:auto; }
+    #mdg-usage > div { padding:3px 0; }
+    #mdg-usage small { display:block; margin-top:3px; color:#526476; }
+    #mdg-usage select { margin-top:3px; max-width:100%; }
     #mdg-add { flex-shrink:0; }
     #mdg-tools { position:fixed; inset:auto; margin:0; padding:3px; width:min(304px,95vw); max-height:65vh; overflow:auto; background:white; color:#233442; border:1px solid #9ba9b5; box-shadow:2px 4px 12px #12283d29; font-size:12px; }
     #mdg-tools button { display:block; width:100%; text-align:left; padding:5px 8px; border:none; background:white; white-space:normal; overflow-wrap:anywhere; }
