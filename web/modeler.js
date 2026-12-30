@@ -3569,9 +3569,12 @@ function focusField(fieldId, side) {
 
 // Snapshot only MaxGraph's drawing cells, excluding handles, selection effects and the grid.
 async function selectionPng(graph, selection) {
+  const diagram = state.currentDiagram;
+  const name = diagram.name || diagram.view_name || '未命名图';
+  const guid = 'GUID: ' + (diagram.ea_guid || '未分配');
   const model = graph.getDataModel(), view = graph.getView();
   const cells = new Set(selection);
-  for (const link of state.currentDiagram.geometry.links) {
+  for (const link of diagram.geometry.links) {
     const edge = model.getCell(edgeCellId(link.ea_guid));
     if (edge && cells.has(edge.getTerminal(true)) && cells.has(edge.getTerminal(false))) cells.add(edge);
   }
@@ -3616,12 +3619,41 @@ async function selectionPng(graph, selection) {
   image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg));
   await image.decode();
   const canvas = document.createElement('canvas');
-  canvas.width = image.naturalWidth;
-  canvas.height = image.naturalHeight;
   const ctx = canvas.getContext('2d');
+  const titleFont = '600 26px "Segoe UI", "Microsoft YaHei UI", sans-serif';
+  const guidFont = '18px Consolas, monospace';
+  const margin = 20;
+  ctx.font = guidFont;
+  const guidWidth = Math.ceil(ctx.measureText(guid).width);
+  ctx.font = titleFont;
+  const width = Math.max(image.naturalWidth, guidWidth + 2*margin, 520);
+  const lines = [];
+  let line = '';
+  for (const char of name) {
+    if (line && ctx.measureText(line + char).width > width - 2*margin) {
+      lines.push(line);
+      line = '';
+    }
+    line += char;
+  }
+  lines.push(line);
+  const header = 92 + (lines.length-1)*34;
+  const height = header + image.naturalHeight;
+  const factor = Math.min(1,8192/height,Math.sqrt(16000000/(width*height)));
+  canvas.width = Math.floor(width*factor);
+  canvas.height = Math.floor(height*factor);
+  ctx.scale(factor,factor);
   ctx.fillStyle = '#fff';
-  ctx.fillRect(0,0,canvas.width,canvas.height);
-  ctx.drawImage(image,0,0);
+  ctx.fillRect(0,0,width,height);
+  ctx.fillStyle = '#192f46';
+  ctx.font = titleFont;
+  lines.forEach((text,i) => ctx.fillText(text,margin,37+i*34));
+  ctx.fillStyle = '#495e73';
+  ctx.font = guidFont;
+  ctx.fillText(guid,margin,header-24);
+  ctx.fillStyle = '#cbd5df';
+  ctx.fillRect(margin,header-7,width-2*margin,2);
+  ctx.drawImage(image,Math.round((width-image.naturalWidth)/2),header);
   return new Promise((resolve,reject) => canvas.toBlob(blob =>
     blob ? resolve(blob) : reject(new Error('生成图片失败')), 'image/png'));
 }

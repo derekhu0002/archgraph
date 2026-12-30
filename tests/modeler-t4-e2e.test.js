@@ -2180,8 +2180,21 @@ test('AT-modeler-t4-22: toolbar relationship filter highlights one hop only on s
 test('AT-modeler-t4-23: Ctrl+C copies a cropped diagram selection as a PNG ClipboardItem', t =>
   connectorScenario(t, async ({ page, shape, sourceGuid, targetGuid, route }) => {
     // GIVEN a real browser with an isolated clipboard sink so tests never replace the desktop clipboard
+    const diagramGuid = await page.inputValue('#diagram-quick-switch');
     await page.evaluate(() => {
       window.images = [];
+      const drawn = new WeakMap();
+      const fillText = CanvasRenderingContext2D.prototype.fillText;
+      CanvasRenderingContext2D.prototype.fillText = function(text,...args) {
+        if (!drawn.has(this.canvas)) drawn.set(this.canvas,[]);
+        drawn.get(this.canvas).push(text);
+        return fillText.call(this,text,...args);
+      };
+      const toBlob = HTMLCanvasElement.prototype.toBlob;
+      HTMLCanvasElement.prototype.toBlob = function(...args) {
+        window.header = drawn.get(this) || [];
+        return toBlob.apply(this,args);
+      };
       navigator.clipboard.write = async ([item]) => {
         const blob = await item.getType('image/png');
         const bitmap = await createImageBitmap(blob);
@@ -2197,8 +2210,9 @@ test('AT-modeler-t4-23: Ctrl+C copies a cropped diagram selection as a PNG Clipb
           return n;
         };
         window.images.push({ width:c.width, height:c.height, type:blob.type,
-          text:dark(c.width*.25,c.height*.13,c.width*.5,c.height*.55),
-          middle:dark(c.width*.39,0,c.width*.22,c.height) });
+          header:window.header, titleInk:dark(0,0,c.width,48), guidInk:dark(0,48,c.width,38),
+          text:dark(c.width/2-100,120,200,85),
+          middle:dark(c.width*.39,100,c.width*.22,c.height-100) });
         bitmap.close();
       };
     });
@@ -2213,7 +2227,10 @@ test('AT-modeler-t4-23: Ctrl+C copies a cropped diagram selection as a PNG Clipb
     await shape(sourceGuid).click();
     const single = await copy(1);
     assert.equal(single.type,'image/png');
-    assert.ok(single.width >= 160 && single.width < 400 && single.text > 40,JSON.stringify(single));
+    // THEN the exported image itself carries the active diagram name and full EA GUID above the content.
+    assert.deepEqual(single.header, ['Routing','GUID: ' + diagramGuid]);
+    assert.ok(single.titleInk>50 && single.guidInk>100);
+    assert.ok(single.width >= 352 && single.width < 600 && single.text > 40,JSON.stringify(single));
     await page.click('#btn-zoom-out');
     const a = await shape(sourceGuid).boundingBox(), b = await shape(targetGuid).boundingBox();
     await page.mouse.move(a.x-10,a.y-10);
@@ -2222,7 +2239,8 @@ test('AT-modeler-t4-23: Ctrl+C copies a cropped diagram selection as a PNG Clipb
     await page.mouse.up();
     // WHEN copying a marquee THEN both elements and the connecting stroke appear
     const group = await copy(2);
-    assert.ok(group.width > single.width*3 && group.height > single.height*3 && group.middle>30,JSON.stringify(group));
+    assert.deepEqual(group.header,single.header);
+    assert.ok(group.width >= 1200 && group.height >= 640 && group.middle>30,JSON.stringify(group));
     assert.equal(await page.locator('#graph-container [data-modeler-selected=true]').count(),3);
     // THEN normal text copying is not intercepted and geometry is unchanged
     assert.ok(await page.locator('#shared-notes').evaluate(n => {
@@ -2230,4 +2248,22 @@ test('AT-modeler-t4-23: Ctrl+C copies a cropped diagram selection as a PNG Clipb
       return n.dispatchEvent(new KeyboardEvent('keydown',{ bubbles:true,cancelable:true,key:'c',ctrlKey:true }));
     }));
     assert.deepEqual(route(),before);
+    // WHEN the same element is copied from another diagram THEN long titles wrap and use that diagram's GUID.
+    const second = '{' + require('node:crypto').randomUUID().toUpperCase() + '}';
+    const name = '应用架构与跨系统依赖关系（研发评审版）'.repeat(3);
+    const model = await fetchModel(new URL(page.url()).origin);
+    const packageGuid = model.packages.find(p => !p.parentGuid).ea_guid;
+    const result = await page.request.post(new URL('/api/modeler/mutations', page.url()).href, { data:{ mutations:[
+      { type:'addDiagram', packageGuid, diagram:{ ea_guid:second, name } },
+      { type:'addExistingElementToDiagram', diagramGuid:second, guid:sourceGuid,
+        geometry:{ left:30, top:-40, right:190, bottom:-120 } },
+    ] } });
+    assert.equal(result.status(),200,await result.text());
+    await page.click('#btn-refresh');
+    await page.selectOption('#diagram-quick-switch',second);
+    await shape(sourceGuid).click();
+    const other = await copy(3);
+    assert.equal(other.header.at(-1),'GUID: ' + second);
+    assert.equal(other.header.slice(0,-1).join(''),name);
+    assert.ok(other.height > single.height);
   }));
