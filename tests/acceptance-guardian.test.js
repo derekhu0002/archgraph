@@ -108,6 +108,7 @@ const DELIVERABLE_GUARDS = [
   ['FEATURE: QEA transaction audit journal, EA import, external changes and guarded restoration', 'tests/qea-audit.test.js'],
   ['FEATURE: Modeler visual audit comparison', 'tests/modeler-audit-visual.test.js'],
   ['FEATURE: QEA agent audit retrieval and change set review', 'tests/qea-audit-mcp.test.js'],
+  ['FEATURE: Modeler audit time range, filtered selection and net changes', 'tests/modeler-t4-e2e.test.js'],
   ['FEATURE: Modeler audit workspace, history and review', 'tests/modeler-t4-e2e.test.js'],
   ['FEATURE: Modeler generated EA MDG profiles, toolbox and connector restrictions', 'tests/modeler-mdg.test.js'],
   ['FEATURE: archgraph-argo modeler (.qea single source, EA-compatible working-model read/write, canonical read-only, dual schema, packaging)', 'tests/modeler-qea.test.js'],

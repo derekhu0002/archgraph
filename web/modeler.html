@@ -921,8 +921,10 @@
           <option value="">全部操作</option><option value="add">新增</option><option value="update">修改</option><option value="remove">删除</option>
         </select>
         <select id="audit-period" aria-label="时间范围">
-          <option value="">全部时间</option><option value="1">今天</option><option value="7">近 7 天</option><option value="30">近 30 天</option>
+          <option value="">全部时间</option><option value="1">今天</option><option value="7">近 7 天</option><option value="30">近 30 天</option><option value="custom">自定义时间</option>
         </select>
+        <label id="audit-range" hidden>从 <input id="audit-from" type="datetime-local" aria-label="开始时间"> 至 <input id="audit-to" type="datetime-local" aria-label="结束时间">（含结束分钟）</label>
+        <span id="audit-range-error" role="alert" hidden>开始时间不能晚于结束时间</span>
         <select id="audit-order" aria-label="排序"><option value="desc">最新在前</option><option value="asc">最早在前</option></select>
       </div>
       <div id="audit-notice" role="status"></div>
@@ -934,7 +936,10 @@
       <div class="audit-bar audit-divider">
         <span id="audit-count"></span>
         <button id="audit-back" aria-label="上一页">‹</button><button id="audit-next" aria-label="下一页">›</button>
+        <button id="audit-select-results" title="用所有页匹配的已归档事务替换当前勾选">全选筛选结果</button>
+        <button id="audit-clear">清空勾选</button>
         <span class="audit-spacer"></span>
+        <button id="audit-net" hidden>整组最终差异</button>
         <button id="audit-locate" disabled>定位对象</button>
         <button id="audit-visual" disabled>图形对比</button>
         <button id="audit-preview" disabled>预览恢复…</button>

@@ -20,6 +20,42 @@ const involves = (change,guid) => guid && [change.guid,change.ownerGuid,change.d
 const printable = value => value === undefined ? '—' : value === null ? 'NULL' :
   typeof value === 'object' ? JSON.stringify(value) : String(value) || '（空）';
 
+// The journal is newest first, independent of the table sort. Only fold
+// continuous edits. A gap can represent another author's excluded work.
+export function netChanges(events) {
+  const groups = new Map(), result = [];
+  for (const event of [...events].reverse()) for (const c of event.changes) {
+    const key = JSON.stringify([c.kind,c.guid,c.ownerGuid,c.diagramGuid]);
+    if (c.op!=='update' || !c.guid || !c.before || !c.after) {
+      groups.delete(key);
+      result.push(c);
+      continue;
+    }
+    if (!groups.has(key)) groups.set(key,new Map());
+    const parts = groups.get(key);
+    let part = parts.get(c.category);
+    const fields = new Set([...Object.keys(c.before),...Object.keys(c.after)]);
+    if (!part || [...fields].some(k=>Object.hasOwn(part.after,k) && part.after[k]!==c.before[k])) {
+      part = {...c,before:Object.create(null),after:Object.create(null)};
+      result.push(part);
+      parts.set(c.category,part);
+    }
+    part.name = c.name;
+    for (const k of fields) {
+      if (!Object.hasOwn(part.before,k)) part.before[k] = c.before[k];
+      part.after[k] = c.after[k];
+    }
+  }
+  return result.filter(c=>{
+    if (c.op!=='update' || !c.guid || !c.before || !c.after) return true;
+    for (const k of Object.keys(c.before)) if (c.before[k]===c.after[k]) {
+      delete c.before[k];
+      delete c.after[k];
+    }
+    return Object.keys(c.before).length;
+  });
+}
+
 function diff(change) {
   const section = node('section','','audit-change');
   const { before, after } = change;
@@ -48,7 +84,7 @@ export function installAudit({api,syncModel,renderSheets,model,select,navigate,c
   let opened = false, loaded = false, ownerGuid, current, change, selectedGuid, offset = 0;
   let requestId = 0, refreshTimer;
   const activeSet = () => sets.find(set=>set.id===get('sets').value);
-  const inSet = set => events.filter(event=>set.eventIds.includes(event.id));
+  const inSet = set => { const ids = new Set(set.eventIds); return events.filter(event=>ids.has(event.id)); };
   const targets = () => activeSet() ? inSet(activeSet()) : current ? [current] : [];
   const historyVisible = () => history.getClientRects().length && (!history.classList.contains('flyout') || history.classList.contains('peek'));
   const post = args => api('/api/modeler/audit',{
@@ -69,6 +105,11 @@ export function installAudit({api,syncModel,renderSheets,model,select,navigate,c
     get('visual').textContent = set ? '整组图形对比' : '图形对比';
     get('create').disabled = !checked.size;
     get('create').textContent = checked.size ? '新建变更集 ('+checked.size+')' : '新建变更集';
+    const available = filtered.filter(e=>!e.pending);
+    get('select-results').disabled = !available.length || checked.size===available.length && available.every(e=>checked.has(e.id));
+    get('select-results').textContent = '全选筛选结果 ('+available.length+')';
+    get('clear').disabled = !checked.size;
+    get('net').hidden = !set;
     const eligible = visible.filter(e=>!e.pending);
     const count = eligible.filter(e=>checked.has(e.id)).length;
     get('all').disabled = !eligible.length;
@@ -88,20 +129,25 @@ export function installAudit({api,syncModel,renderSheets,model,select,navigate,c
     current = event;
     for (const row of rows.querySelectorAll('[data-event]')) row.setAttribute('aria-selected',String(row.dataset.event===event?.id));
     detail.replaceChildren();
+    const summary = !event && activeSet();
+    const changes = summary ? netChanges(targets()) : event?.changes || [];
+    if (summary) {
+      detail.append(node('div',join('整组最终差异',summary.eventIds.length+' 笔事务',changes.length ? changes.length+' 项' : '无净变化','点击上方记录查看原始操作'),'audit-meta audit-net'));
+    }
     if (event) {
       detail.append(node('div',join(date(event.time),source(event),event.id,event.task,event.reason,
         event.pending && '待归档，归档后可加入变更集或恢复'),'audit-meta'));
-      for (const c of event.changes) {
-        const item = diff(c);
-        item.change = c;
-        item.classList.add('clickable');
-        item.onclick = () => chooseChange(c,true);
-        item.ondblclick = locate;
-        detail.append(item);
-      }
+    }
+    for (const c of changes) {
+      const item = diff(c);
+      item.change = c;
+      item.classList.add('clickable');
+      item.onclick = () => chooseChange(c,true);
+      item.ondblclick = locate;
+      detail.append(item);
     }
     detail.scrollTop = 0;
-    chooseChange(focus || event?.changes[0],activate);
+    chooseChange(focus || changes[0],activate);
     buttons();
   }
 
@@ -111,7 +157,12 @@ export function installAudit({api,syncModel,renderSheets,model,select,navigate,c
     info.hidden = !set;
     if (set) info.textContent = join(set.id,set.title,set.eventIds.length+' 笔',verdicts[set.status],set.reason,set.review);
     const query = get('query').value.toLowerCase().trim();
-    const days = Number(get('period').value);
+    const custom = get('period').value==='custom';
+    get('range').hidden = !custom;
+    const from = custom && get('from').value ? Date.parse(get('from').value) : -Infinity;
+    const until = custom && get('to').value ? Date.parse(get('to').value)+60000 : Infinity;
+    get('range-error').hidden = from<until;
+    const days = Number(get('period').value) || 0;
     const since = new Date();
     since.setHours(0,0,0,0);
     since.setDate(since.getDate()-days+1);
@@ -119,6 +170,7 @@ export function installAudit({api,syncModel,renderSheets,model,select,navigate,c
     const matched = new Map();
     filtered = (set ? inSet(set) : events).filter(event=>{
       if (get('source').value && get('source').value!==event.source) return false;
+      if (custom && !(Date.parse(event.time)>=from && Date.parse(event.time)<until)) return false;
       if (days && new Date(event.time)<since) return false;
       const hit = !query || join(source(event),event.task,event.reason,event.id).toLowerCase().includes(query);
       const c = event.changes.find(item=>(!op || op===item.op) && (!category || category===item.category)
@@ -159,7 +211,8 @@ export function installAudit({api,syncModel,renderSheets,model,select,navigate,c
       cell.textContent = events.length ? '没有符合条件的变更' : '暂无变更记录';
     }
     const event = visible.find(e=>e.id===id) || visible[0];
-    inspect(event,event?.changes.find(c=>involves(c,guid)) || matched.get(event?.id),activate);
+    if (set && !id && !guid && !query && !op && !category && !get("source").value && !get("period").value) inspect(null);
+    else inspect(event,event?.changes.find(c=>involves(c,guid)) || matched.get(event?.id),activate);
     get('count').textContent = (visible.length ? (offset+1)+'–'+(offset+visible.length)+' / ' : '') + filtered.length+' 笔';
     get('back').disabled = !offset;
     get('next').disabled = offset+pageSize>=filtered.length;
@@ -169,10 +222,10 @@ export function installAudit({api,syncModel,renderSheets,model,select,navigate,c
     }
   }
   function resetFilters() {
-    for (const key of ['query','op','category','source','period']) get(key).value = '';
+    for (const key of ['query','op','category','source','period','from','to']) get(key).value = '';
     offset = 0;
   }
-  for (const key of ['op','category','source','period','order','query']) get(key).oninput = () => { offset = 0; render(); };
+  for (const key of ['op','category','source','period','from','to','order','query']) get(key).oninput = () => { offset = 0; render(); };
   get('sets').onchange = () => { resetFilters(); render({id:null}); };
   get('back').onclick = () => { offset -= pageSize; render(); };
   get('next').onclick = () => { offset += pageSize; render(); };
@@ -182,6 +235,13 @@ export function installAudit({api,syncModel,renderSheets,model,select,navigate,c
     }
     render();
   };
+  get('select-results').onclick = () => {
+    checked.clear();
+    for (const event of filtered) if (!event.pending) checked.add(event.id);
+    render();
+  };
+  get('clear').onclick = () => { checked.clear(); render(); };
+  get('net').onclick = () => inspect(null);
   get('locate').onclick = locate;
 
   function renderHistory() {
@@ -328,7 +388,7 @@ export function installAudit({api,syncModel,renderSheets,model,select,navigate,c
       const {set} = await post({action:'create',eventIds,title:get('title').value.trim(),reason:get('reason').value});
       checked.clear();
       resetFilters();
-      await reload({setId:set.id,message:'已创建变更集'});
+      await reload({id:null,setId:set.id,message:'已创建变更集'});
     });
   };
   get('review').onclick = () => {
@@ -338,7 +398,7 @@ export function installAudit({api,syncModel,renderSheets,model,select,navigate,c
     get('comment').value = set.review || '';
     present('review',async()=>{
       await post({action:'review',id:set.id,eventIds:set.eventIds,status:get('verdict').value,review:get('comment').value});
-      await reload({setId:set.id,message:'已保存评审意见'});
+      await reload({id:null,setId:set.id,message:'已保存评审意见'});
     });
   };
   get('copy').onclick = async () => {
@@ -347,10 +407,13 @@ export function installAudit({api,syncModel,renderSheets,model,select,navigate,c
     const content = [ '请分析当前项目的模型变更，评估影响并给出建议。只分析，不修改模型。',
       '请调用 qea_read_changes '+JSON.stringify({audit})+'，如有 nextOffset 请继续翻页。如需布局与样式，在 audit 中加 includePresentation:true。',
       set && join(set.title,set.reason,set.review),
-      ...targets().flatMap(event=>[
+      ...(set ? ['整组最终差异（不含布局与样式）',...netChanges(targets())
+        .filter(c=>!['layout','style'].includes(c.category))
+        .map(c=>join(describe(c),c.guid,c.ownerGuid,c.diagramGuid,JSON.stringify(c.before),'→',JSON.stringify(c.after)))]
+        : targets().flatMap(event=>[
         join(event.id,date(event.time),source(event),event.reason),
         ...event.changes.filter(c=>!['layout','style'].includes(c.category)).map(c=>join(describe(c),c.guid,c.ownerGuid,c.diagramGuid))
-      ]),
+      ])),
     ].filter(Boolean).join('\n');
     try { await navigator.clipboard.writeText(content); notice('已复制变更及评审说明，未包含布局与样式细节。'); }
     catch { notice('复制失败，请允许浏览器使用剪贴板。',true); }

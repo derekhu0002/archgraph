@@ -2926,3 +2926,44 @@ test('AT-modeler-t4-40 GIVEN an open page WHEN Agent edits externally THEN audit
     const text=await page.evaluate(()=>navigator.clipboard.readText());
     assert.doesNotMatch(text,/RectLeft|ObjectStyle|Sequence|RectBottom/);
   }));
+
+test('AT-modeler-t4-41 GIVEN 82 agent edits WHEN selecting a custom time window across pages THEN review net changes and retain raw events',t=>
+  connectorScenario(t,async ({page,file,sourceGuid})=>{
+    const agent=require('../argo/scripts/qea-semantic-mcp');
+    for(let i=0;i<82;i++) agent.applyMutations(file,[{type:'updateElement',guid:sourceGuid,acknowledgeLoss:true,patch:{name:'Revision '+i}}]);
+    await page.click('[data-menu-trigger="audit"]');
+    await page.click('[data-action="audit-log"]');
+    await page.waitForSelector('#audit-rows tr[data-event]');
+    await page.selectOption('#audit-source','agent');
+    await page.selectOption('#audit-period','custom');
+    await page.fill('#audit-from','2099-01-01T09:00');
+    assert.equal(await page.locator('#audit-rows tr[data-event]').count(),0);
+    await page.fill('#audit-to','2098-01-01T09:00');
+    assert.ok(await page.isVisible('#audit-range-error'));
+    await page.fill('#audit-from','2000-01-01T09:00');
+    await page.click('#audit-select-results');
+    assert.match(await page.textContent('#audit-create'),/82/);
+    await page.click('#audit-next');
+    assert.equal(await page.locator('#audit-rows input:checked').count(),2);
+    await page.click('#audit-create');
+    await page.fill('#audit-title','Batch');
+    await page.click('#audit-create-save');
+    await page.waitForSelector('#audit-detail .audit-net');
+    assert.equal(await page.locator('#audit-detail .audit-change').count(),1);
+    assert.match(await page.textContent('#audit-detail'),/Revision 81/);
+    assert.doesNotMatch(await page.textContent('#audit-detail'),/Revision 40/);
+    await page.selectOption('#audit-order','asc');
+    await page.locator('#audit-rows tr[data-event]').first().click();
+    assert.match(await page.textContent('#audit-detail'),/Revision 0/);
+    await page.click('#audit-net');
+    assert.match(await page.textContent('#audit-detail'),/Revision 81/);
+  }));
+
+test('AT-modeler-t4-42 GIVEN reversals, distinct diagrams and gaps WHEN summarizing THEN isolate changes without rewriting history',async ()=>{
+  const {netChanges}=await import('../web/modeler-audit.js');
+  const move=(diagramGuid,x,y)=>({changes:[{kind:'member',guid:'A',diagramGuid,op:'update',category:'layout',before:{x},after:{x:y}}]});
+  const events=[move('D',50,60),move('D',10,20),move('B',10,0),move('B',0,10),move('D',0,10)];
+  const original=JSON.stringify(events);
+  assert.deepEqual(netChanges(events).map(c=>[c.diagramGuid,c.before.x,c.after.x]),[['D',0,20],['D',50,60]]);
+  assert.equal(JSON.stringify(events),original);
+});
