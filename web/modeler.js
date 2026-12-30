@@ -83,6 +83,7 @@ function feedback(message, kind) {
     node.textContent = message || '';
     node.className = kind || '';
   }
+  if (el('model-action').open) el('action-error').textContent = kind === 'error' ? message : '';
   if (message) toast(message, kind === 'error' ? 'error' : kind === 'ok' ? 'ok' : 'info');
 }
 
@@ -1334,7 +1335,7 @@ function bindToolbox() {
     const button = event.target.closest('button[data-type]');
     if (!button || button.disabled) return;
     el('new-el-type').value = button.dataset.type;
-    focusField('new-el-name', 'right');
+    showModelAction('create-element-form', '新建元素', 'new-el-name');
   };
 }
 
@@ -1848,7 +1849,42 @@ function bindNotes() {
   });
 }
 
+function renderAttributes(item) {
+  const list = el('attribute-list');
+  list.replaceChildren();
+  const add = el('add-attribute');
+  const readonly = item?.provenance === 'canonical-projection';
+  add.disabled = !item || readonly;
+  add.onclick = null;
+  el('attributes-owner').textContent = el('attributes-owner').title = item?.name || (item ? '未命名元素' : '请选择元素');
+  if (item) {
+    add.onclick = () => openAttribute(item.ea_guid);
+    for (const attr of item.attributes || []) {
+      const details = document.createElement('details');
+      const label = document.createElement('summary');
+      label.textContent = attributeLabel(attr) + (attr.value ? ' = ' + attr.value.slice(0, 60) : '');
+      bindAttributeRow(label, item.ea_guid, attr);
+      label.onclick = () => selectAttribute(item.ea_guid, attr);
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.textContent = readonly ? '查看' : '编辑';
+      edit.onclick = event => {
+        event.preventDefault();
+        selectAttribute(item.ea_guid, attr);
+        openAttribute(item.ea_guid, attr);
+      };
+      label.append(edit);
+      const notes = document.createElement('pre');
+      notes.textContent = attributeDetails(attr);
+      details.append(label, notes);
+      list.append(details);
+    }
+    if (!list.childElementCount) list.textContent = '暂无属性';
+  }
+}
+
 function renderProperties() {
+  renderAttributes(state.selection?.kind === 'element' ? findElement(state.selection.eaGuid) : null);
   renderNotes();
   el('prop-type').pendingFilter = null;
   const form = el('props-form');
@@ -1875,33 +1911,6 @@ function renderProperties() {
   banner.hidden = !readonly;
   el('prop-kind').value = sel.kind;
   el('prop-name').value = item.name || '';
-  const list = el('attribute-list');
-  list.replaceChildren();
-  if (sel.kind === 'element') {
-    el('add-attribute').onclick = () => openAttribute(item.ea_guid);
-    for (const attr of item.attributes || []) {
-      const details = document.createElement('details');
-      const label = document.createElement('summary');
-      label.textContent = attributeLabel(attr) + (attr.value ? ' = ' + attr.value.slice(0, 60) : '');
-      bindAttributeRow(label, item.ea_guid, attr);
-      label.onclick = () => selectAttribute(item.ea_guid, attr);
-      const edit = document.createElement('button');
-      edit.type = 'button';
-      edit.textContent = readonly ? '查看' : '编辑';
-      edit.onclick = event => {
-        event.preventDefault();
-        selectAttribute(item.ea_guid, attr);
-        openAttribute(item.ea_guid, attr);
-      };
-      label.append(edit);
-      const notes = document.createElement('pre');
-      notes.textContent = attributeDetails(attr);
-      details.append(label, notes);
-      list.append(details);
-    }
-    if (!list.childElementCount) list.textContent = '暂无属性';
-  }
-  renderNotes();
   const types = sel.kind === 'element' ? state.schema.elementTypes : state.schema.relationshipTypes;
   populateSelect(el('prop-type'), types);
   if (item.type && ![...el('prop-type').options].some((option) => option.value === item.type)) {
@@ -1941,7 +1950,7 @@ function renderProperties() {
 
   for (const field of form.querySelectorAll('input, select, textarea, button')) {
     if (field.id === 'prop-kind') continue;
-    field.disabled = readonly && !field.closest('#attribute-list');
+    field.disabled = readonly;
   }
   connectors.inspect();
   if (readonly) {
@@ -3369,6 +3378,15 @@ function exportModelJson() {
   }).catch((error) => feedback(`导出失败：${error.message}`, 'error'));
 }
 
+function showModelAction(section, title, focus) {
+  const dialog = el('model-action');
+  el('action-title').textContent = title;
+  el('action-error').textContent = '';
+  for (const node of dialog.querySelectorAll('form, section')) node.hidden = node.id !== section;
+  dialog.showModal();
+  el(focus).focus();
+}
+
 function focusField(fieldId, side) {
   const node = el(fieldId);
   if (!node) return;
@@ -3580,11 +3598,17 @@ function handleAction(action, payload) {
     case 'toggle-right':
       toggleRightPanel();
       break;
+    case 'show-attributes':
+      el('attributes-pane').classList.add('shown');
+      break;
+    case 'manage-members':
+      showModelAction('manage-members', '管理当前图', 'member-add-select');
+      break;
     case 'focus-new-element':
-      focusField('new-el-name', 'right');
+      showModelAction('create-element-form', '新建元素', 'new-el-name');
       break;
     case 'focus-new-relationship':
-      focusField('new-rel-source', 'right');
+      showModelAction('create-relationship-form', '新建关系', 'new-rel-source');
       break;
     case 'connect-mode':
       toggleConnectMode();
@@ -4026,6 +4050,8 @@ function bindEvents() {
     }).then(() => { state.pendingSelection = null; });
   });
 
+  el('close-attributes').onclick = () => el('attributes-pane').classList.remove('shown');
+  el('action-close').onclick = () => el('model-action').close();
   el('create-element-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     const name = el('new-el-name').value.trim();
@@ -4034,6 +4060,7 @@ function bindEvents() {
     if (!type) return fieldError('请选择元素类型', 'new-el-type');
     const ok = await createElement(name, type, el('new-el-desc').value);
     if (ok) {
+      el('model-action').close();
       el('new-el-name').value = '';
       el('new-el-desc').value = '';
     }
@@ -4049,7 +4076,10 @@ function bindEvents() {
     if (!target) return fieldError('请选择关系的终点', 'new-rel-target');
     if (!type) return fieldError('请选择关系类型', 'new-rel-type');
     const ok = await createRelationship(source, target, type, el('new-rel-name').value.trim() || type);
-    if (ok) el('new-rel-name').value = '';
+    if (ok) {
+      el('model-action').close();
+      el('new-rel-name').value = '';
+    }
   });
   el('props-form').addEventListener('submit', savePropertyForm);
   el('btn-delete-prop').addEventListener('click', deleteSelected);
@@ -4163,7 +4193,7 @@ function bindEvents() {
   window.addEventListener('keydown', (event) => {
     const tag = (event.target && event.target.tagName) || '';
     const editing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag);
-    if (el('usage-dialog').open || el('appearance-dialog').open || el('route-dialog').open || el('attribute-dialog').open || el('browser-dialog').open || (!relationshipMenu.hidden && event.key !== 'Escape')) return;
+    if (el('model-action').open || el('usage-dialog').open || el('appearance-dialog').open || el('route-dialog').open || el('attribute-dialog').open || el('browser-dialog').open || (!relationshipMenu.hidden && event.key !== 'Escape')) return;
     if (event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'u' &&
         !editing && !event.target.isContentEditable && state.selection?.kind === 'element' &&
         !inspectorTarget && el('dialog-backdrop').hidden) {
@@ -4213,6 +4243,7 @@ function installDocks() {
   const sides = ['left', 'right', 'top', 'bottom'];
   const panels = [
     ['left', '浏览器', 'left'], ['right', '特性', 'right'],
+    ['attributes-pane', '属性', 'left'],
     ['overview-pane', 'Pan & Zoom', 'right'],
     ['notes-pane', '注释', 'right'], ['toolbox', '工具箱', 'home'],
   ];

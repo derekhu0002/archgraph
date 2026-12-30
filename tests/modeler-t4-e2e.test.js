@@ -102,6 +102,7 @@ async function createViewViaUi(page, name, type = 'Logical') {
 }
 
 async function createElementViaUi(page, name, type, description = '') {
+  if (!await page.isVisible('#new-el-name')) await page.click('#btn-new-element');
   await page.fill('#new-el-name', name);
   await page.selectOption('#new-el-type', type);
   await page.fill('#new-el-desc', description);
@@ -180,8 +181,12 @@ test('AT-modeler-t4-01：EA 风格外壳/菜单工具栏状态栏/搜索导航�
     const leftBefore = await page.locator('#left').boundingBox();
     await page.click('#btn-toggle-left');
     assert.equal(await page.locator('#left').isHidden(), true, 'left panel collapses');
+    assert.ok(await page.isVisible('#attributes-pane'), 'the independently pinned attributes pane stays open');
+    await page.click('#attributes-pane .dock-pin');
     const canvasAfter = await page.locator('#canvas-wrap').boundingBox();
-    assert.ok(canvasAfter.width > canvasBefore.width, 'canvas expands when left panel collapses');
+    assert.ok(canvasAfter.width > canvasBefore.width, 'canvas expands when the last left dock collapses');
+    await page.locator('[data-reveal="attributes-pane"]').hover();
+    await page.click('#attributes-pane .dock-pin');
     await page.click('#btn-toggle-left');
     assert.equal(await page.locator('#left').isVisible(), true, 'left panel restores');
     await page.click('#btn-toggle-right');
@@ -214,6 +219,7 @@ test('AT-modeler-t4-01：EA 风格外壳/菜单工具栏状态栏/搜索导航�
     const serviceEl = model.elements.find((entry) => entry.name === 'Service');
     assert.ok(client && serviceEl);
 
+    await page.click('#btn-new-relationship');
     await page.selectOption('#new-rel-source', client.ea_guid);
     await page.selectOption('#new-rel-target', serviceEl.ea_guid);
     await page.selectOption('#new-rel-type', 'Association');
@@ -536,6 +542,7 @@ test('AT-modeler-t4-02：窄屏下三栏可折叠/可用，面板与画布保持
 
     await page.click('#btn-toggle-right');
     assert.equal(await page.locator('#right').isVisible(), true, 'right drawer opens on narrow screen');
+    await page.click('#btn-new-element');
     await page.fill('#new-el-name', 'Narrow Element');
     await page.selectOption('#new-el-type', 'Business Actor');
     await page.click('#btn-create-element');
@@ -1412,8 +1419,11 @@ test('AT-modeler-t4-09: workspace docking and auto hide', async t => {
     const scale = await zoom();
     await page.click('#map-out');
     assert.ok(await zoom() < scale);
+    await dock(.98, .5, '#attributes-pane .dock-title');
+    assert.ok(await page.isVisible('.dock-stack.right > #attributes-pane'));
+    assert.ok(await page.isVisible('.dock-stack.left > #left'));
     await page.click('#toolbox-tab');
-    for (const id of ['overview-pane', 'left', 'right', 'toolbox']) {
+    for (const id of ['attributes-pane', 'overview-pane', 'left', 'right', 'toolbox']) {
       await page.click('#' + id + ' .dock-pin');
       await page.locator('[data-reveal="' + id + '"]').hover();
       await page.click('#' + id + ' .dock-pin');
@@ -1926,4 +1936,35 @@ test('AT-modeler-t4-18: Ctrl+U lists diagram occurrences and centers the selecte
     assert.ok(await page.isVisible('#usage-dialog'));
     assert.ok(await page.isDisabled('#usage-open'));
     assert.equal(await list.locator('option').count(), 0);
+  }));
+
+test('AT-modeler-t4-19: attributes independently follow browser and canvas selection', t =>
+  connectorScenario(t, async ({ page, sourceGuid, targetGuid, shape, point }) => {
+    // GIVEN a compact inspector and a separate dock
+    assert.equal(await page.locator('#right :is(#create-element-form,#create-relationship-form,#member-list,#link-list,#attribute-list,#add-attribute)').count(), 0);
+    const pane = page.locator('#attributes-pane');
+    await page.click('#btn-toggle-right');
+    assert.ok(await pane.isVisible());
+    const select = id => page.locator('.browser-node[data-id="' + id + '"]').click();
+    // WHEN creating from the dock THEN the selected owner's list and shared Notes follow
+    await select(sourceGuid);
+    await pane.locator('#add-attribute').click();
+    await page.fill('#attribute-name','capacity');
+    await page.fill('#attribute-type','Integer');
+    await page.click('#attribute-save');
+    await page.waitForSelector('#attribute-dialog', { state:'hidden' });
+    const row = pane.locator('summary').filter({ hasText:'capacity' });
+    await row.click();
+    assert.match(await page.innerText('#notes-owner'), /capacity/);
+    await page.click('#btn-fit');
+    await shape(targetGuid).click();
+    assert.equal(await row.count(), 0);
+    assert.match(await pane.innerText(), /Target/);
+    await shape(sourceGuid).click({ position:{ x:15, y:15 } });
+    await row.dblclick();
+    assert.equal(await page.inputValue('#attribute-name'), 'capacity');
+    await page.keyboard.press('Escape');
+    await page.mouse.click(...await point(.25));
+    assert.ok(await pane.locator('#add-attribute').isDisabled());
+    assert.equal(await row.count(), 0);
   }));

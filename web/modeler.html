@@ -336,12 +336,15 @@
     #usage-element { overflow-wrap:anywhere; margin:8px 0; }
     #usage-list { width:100%; height:min(245px,48vh); background:white; color:#222; overflow:auto; }
     #usage-list option { padding:4px 6px; }
-    :is(#usage-dialog,#browser-dialog) { border:1px solid #7992aa; background:#f1f1f1; padding:0 14px 14px; box-shadow:0 9px 25px #0003; }
-    :is(#usage-dialog,#browser-dialog)::backdrop { background:#2342; }
-    #usage-title, #browser-title { margin:0 -14px 10px; padding:7px 10px; background:#577ea5; color:white; }
+    :is(#usage-dialog,#browser-dialog,#model-action) { border:1px solid #7992aa; background:#f1f1f1; padding:0 14px 14px; box-shadow:0 9px 25px #0003; }
+    :is(#usage-dialog,#browser-dialog,#model-action)::backdrop { background:#2342; }
+    #model-action { width:min(420px,94vw); max-height:85vh; color:#222; }
+    #model-action [hidden] { display:none!important; }
+    #action-error { color:#a33; margin-top:6px; }
+    #action-title, #usage-title, #browser-title { margin:0 -14px 10px; padding:7px 10px; background:#577ea5; color:white; }
     #browser-parent { color:#45617b; overflow-wrap:anywhere; }
-    :is(#usage-dialog,#browser-dialog) .row { justify-content:flex-end; margin-top:12px; }
-    :is(#usage-dialog,#browser-dialog) button { min-width:75px; }
+    :is(#usage-dialog,#browser-dialog,#model-action) .row { justify-content:flex-end; margin-top:12px; }
+    :is(#usage-dialog,#browser-dialog,#model-action) button { min-width:75px; }
     #browser-error { color:#a33; }
     #relationship-menu button.preferred { background:#d9ebfa; font-weight:600; }
     #route-dialog { width:min(396px,95vw); color:#222; background:#f1f1f1; border:1px solid #7992aa; padding:0 14px 14px; box-shadow:0 8px 24px #0003; }
@@ -376,7 +379,15 @@
     @media (max-width:510px) {
       #attribute-dialog .attribute-fields { grid-template-columns:auto minmax(0,1fr); }
     }
-    #attribute-list { max-height:165px; overflow:auto; margin:4px 0; border:1px solid #c5cad0; background:white; }
+    #attributes-pane { display:flex; flex-direction:column; min-height:0; background:#f1f1f1; padding:0 5px 2px; overflow:auto }
+    #attributes-owner { flex:1; min-width:0; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; font-weight:500; }
+    #add-attribute { flex:none; }
+    @media(max-width:900px) {
+      #attributes-pane:not(.shown) { display:none }
+      #attributes-pane.shown { position:absolute; right:0; bottom:0; z-index:40; height:45%; width:min(340px,95vw); border:1px solid #7992aa; }
+      #close-attributes { float:right }
+    }
+    #attribute-list { flex:1; min-height:30px; overflow:auto; margin:4px 0; border:1px solid #c5cad0; background:white; }
     #attribute-list details { padding:4px; border-bottom:1px solid #eee; overflow-wrap:anywhere; }
     #attribute-list summary { cursor:pointer; }
     #attribute-list pre { font:inherit; white-space:pre-wrap; margin:4px; }
@@ -405,7 +416,10 @@
       .dock-stack.right { grid-area:2/5; flex-direction:column }
       .dock-stack.top { grid-area:1/1/2/6 }
       .dock-stack.bottom { grid-area:3/1/4/6 }
-      .dock-stack > :is(#left,#right,#toolbox,#notes-pane,#overview-pane) { flex:1 1 0; min-width:0; width:auto; margin:0; border:1px solid #bfc5cb }
+      .dock-stack > :is(#left,#right,#toolbox,#notes-pane,#overview-pane,#attributes-pane) { flex:1 1 0; min-width:0; width:auto; margin:0; border:1px solid #bfc5cb }
+      .dock-stack > #attributes-pane { order:5 }
+      .dock-stack:is(.left,.right) > #attributes-pane { flex-grow:.42 }
+      #close-attributes, #menu-view .compact-attributes { display:none }
       .dock-stack > #right { order:1 }
       .dock-stack > #notes-pane { order:2 }
       .dock-stack > #toolbox { order:3 }
@@ -420,7 +434,7 @@
       .docking #notes-pane { background:#f1f1f1; padding:0 5px 4px }
       .docking #notes-pane:not(.flyout),.docking #notes-pane.peek { display:flex; flex-direction:column }
       .docking #shared-notes { flex:1; min-height:40px; max-height:none; resize:none }
-      .docking :is(#left,#right,#notes-pane,#toolbox,#overview-pane) .dock-title {
+      .docking :is(#left,#right,#notes-pane,#toolbox,#overview-pane,#attributes-pane) .dock-title {
         display:flex; align-items:center; gap:3px; flex:none; margin:0 -5px 3px; padding:2px 5px;
         background:#e2e5e8; color:#37414b; font:16px/24px "Segoe UI","Microsoft YaHei UI",sans-serif;
         cursor:move; user-select:none; touch-action:none; position:sticky; top:0; z-index:2
@@ -484,6 +498,8 @@
       <div class="menu" data-menu="view">
         <button type="button" class="menu-trigger" data-menu-trigger="view" aria-haspopup="menu" aria-expanded="false">视图</button>
         <ul class="menu-dropdown" id="menu-view" role="menu" aria-label="视图">
+          <li><button type="button" role="menuitem" data-action="manage-members">视图成员与图上连线…</button></li>
+          <li class="compact-attributes"><button type="button" role="menuitem" data-action="show-attributes">属性 (Attributes)</button></li>
           <li><button type="button" role="menuitem" data-action="fit">适应画布</button></li>
           <li><button type="button" role="menuitem" data-action="zoom-in">放大</button></li>
           <li><button type="button" role="menuitem" data-action="zoom-out">缩小</button></li>
@@ -564,6 +580,11 @@
   </div>
 
   <main id="workspace">
+    <section id="attributes-pane" aria-label="属性 Attributes">
+      <h2 class="dock">属性 (Attributes)<button id="close-attributes" title="关闭属性窗口">×</button></h2>
+      <div class="row"><strong id="attributes-owner">请选择元素</strong><button type="button" id="add-attribute" disabled>＋ 新建属性</button></div>
+      <div id="attribute-list"></div>
+    </section>
     <aside id="left" aria-label="模型浏览器">
       <h2 class="dock">浏览器</h2>
       <div id="browser-tabs">
@@ -678,8 +699,6 @@
         <label>名称</label><input id="prop-name">
         <label>类型（来自工作区 schema）</label><select id="prop-type"></select>
         <div id="prop-element-fields">
-          <div class="row"><strong>属性 (Attributes)</strong><button type="button" id="add-attribute">＋ 新建属性</button></div>
-          <div id="attribute-list"></div>
           <label>Alias</label><input id="prop-alias">
           <label>状态 (Status)</label><input id="prop-status">
         </div>
@@ -703,37 +722,6 @@
         </div>
         <canvas id="overview" width="540" height="288" title="点击定位画布"></canvas>
       </section>
-      <h2>新建元素</h2>
-      <form id="create-element-form">
-        <label>名称</label><input id="new-el-name" placeholder="元素名称">
-        <label>类型（来自工作区 schema）</label><select id="new-el-type"></select>
-        <label>说明</label><textarea id="new-el-desc" rows="2"></textarea>
-        <div class="row" style="margin-top:8px"><button class="primary" id="btn-create-element" type="submit">创建元素</button></div>
-      </form>
-
-      <h2>新建关系</h2>
-      <form id="create-relationship-form">
-        <label>起点</label><select id="new-rel-source"></select>
-        <label>类型（来自工作区 schema）</label><select id="new-rel-type"></select>
-        <label>终点</label><select id="new-rel-target"></select>
-        <label>名称（留空使用关系类型）</label><input id="new-rel-name" placeholder="留空使用关系类型">
-        <div class="row" style="margin-top:8px"><button class="primary" id="btn-create-relationship" type="submit">创建关系</button></div>
-      </form>
-
-      <h2>视图成员</h2>
-      <label>添加已有元素到当前视图</label>
-      <div class="row">
-        <select id="member-add-select"></select>
-        <button id="btn-add-member">添加</button>
-      </div>
-      <ul id="member-list"></ul>
-      <h2>图上连线</h2>
-      <label>添加已有关系到当前视图</label>
-      <div class="row">
-        <select id="link-add-select"></select>
-        <button id="btn-add-link">添加</button>
-      </div>
-      <ul id="link-list"></ul>
       <div id="feedback"></div>
       </div>
       <section id="notes-pane" aria-label="注释 Notes">
@@ -805,6 +793,42 @@
         <button type="button" id="attribute-cancel">取消</button>
       </div>
     </form>
+  </dialog>
+  <dialog id="model-action" aria-labelledby="action-title">
+    <h3 id="action-title"></h3>
+      <form id="create-element-form">
+        <label>名称</label><input id="new-el-name" placeholder="元素名称">
+        <label>类型（来自工作区 schema）</label><select id="new-el-type"></select>
+        <label>说明</label><textarea id="new-el-desc" rows="2"></textarea>
+        <div class="row" style="margin-top:8px"><button class="primary" id="btn-create-element" type="submit">创建元素</button></div>
+      </form>
+
+      <form id="create-relationship-form">
+        <label>起点</label><select id="new-rel-source"></select>
+        <label>类型（来自工作区 schema）</label><select id="new-rel-type"></select>
+        <label>终点</label><select id="new-rel-target"></select>
+        <label>名称（留空使用关系类型）</label><input id="new-rel-name" placeholder="留空使用关系类型">
+        <div class="row" style="margin-top:8px"><button class="primary" id="btn-create-relationship" type="submit">创建关系</button></div>
+      </form>
+
+      <section id="manage-members">
+      <h2>视图成员</h2>
+      <label>添加已有元素到当前视图</label>
+      <div class="row">
+        <select id="member-add-select"></select>
+        <button id="btn-add-member">添加</button>
+      </div>
+      <ul id="member-list"></ul>
+      <h2>图上连线</h2>
+      <label>添加已有关系到当前视图</label>
+      <div class="row">
+        <select id="link-add-select"></select>
+        <button id="btn-add-link">添加</button>
+      </div>
+      <ul id="link-list"></ul>
+      </section>
+    <div id="action-error" role="alert"></div>
+    <div class="row"><button id="action-close">关闭</button></div>
   </dialog>
   <dialog id="usage-dialog" aria-labelledby="usage-title">
     <h3 id="usage-title">查找元素所在的图</h3>

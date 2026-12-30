@@ -118,6 +118,7 @@ async function createViewViaUi(page, name, type = 'Logical') {
 }
 
 async function createElementViaUi(page, name, type, description = '') {
+  if (!await page.isVisible('#new-el-name')) await page.click('#btn-new-element');
   await page.fill('#new-el-name', name);
   await page.selectOption('#new-el-type', type);
   await page.fill('#new-el-desc', description);
@@ -277,6 +278,7 @@ test('AT-modeler-t2-01：默认 schema 下 MaxGraph 画布渲染/元素与关系
     assert.equal(queryDb(file, (db) => db.prepare('SELECT Name FROM t_diagram WHERE ea_guid=?').get(diagramGuid).Name), 'T2 Renamed View');
 
     // relationship create via form
+    await page.click('#btn-new-relationship');
     await page.selectOption('#new-rel-source', client.ea_guid);
     await page.selectOption('#new-rel-target', serviceEl.ea_guid);
     await page.selectOption('#new-rel-type', 'Association');
@@ -299,10 +301,12 @@ test('AT-modeler-t2-01：默认 schema 下 MaxGraph 画布渲染/元素与关系
 
     // invalid endpoint/stereotype matrix is rejected with a readable error and no model change
     const connectorCountBefore = queryDb(file, (db) => db.prepare('SELECT COUNT(*) AS count FROM t_connector').get().count);
+    await page.click('#btn-new-relationship');
     await page.selectOption('#new-rel-source', client.ea_guid);
     await page.selectOption('#new-rel-target', serviceEl.ea_guid);
     await page.locator('#new-rel-type option[value="Association"]').waitFor({ state: 'attached' });
     assert.equal(await page.locator('#new-rel-type option[value="Composition"]').count(), 0);
+    await page.keyboard.press('Escape');
     const rejected = await page.request.post(base + '/api/modeler/mutations', { data: { mutations: [{
       type: 'addRelationship', diagramGuid,
       relationship: { name: 'invalid composition', type: 'Composition', sourceGuid: client.ea_guid, targetGuid: serviceEl.ea_guid },
@@ -412,9 +416,12 @@ test('AT-modeler-t2-01：默认 schema 下 MaxGraph 画布渲染/元素与关系
     await page.click('#btn-remove-from-view');
     await waitFeedback(page, '从视图移除元素 Temp', 'ok');
     assert.equal(queryDb(file, (db) => db.prepare('SELECT COUNT(*) AS count FROM t_diagramobjects WHERE Diagram_ID=(SELECT Diagram_ID FROM t_diagram WHERE ea_guid=?) AND Object_ID=(SELECT Object_ID FROM t_object WHERE ea_guid=?)').get(diagramGuid, temp.ea_guid).count), 0);
+    await page.click('[data-menu-trigger="view"]');
+    await page.click('[data-action="manage-members"]');
     await page.selectOption('#member-add-select', temp.ea_guid);
     await page.click('#btn-add-member');
     await waitFeedback(page, '添加元素到视图 Temp', 'ok');
+    await page.keyboard.press('Escape');
     assert.equal(queryDb(file, (db) => db.prepare('SELECT COUNT(*) AS count FROM t_diagramobjects WHERE Diagram_ID=(SELECT Diagram_ID FROM t_diagram WHERE ea_guid=?) AND Object_ID=(SELECT Object_ID FROM t_object WHERE ea_guid=?)').get(diagramGuid, temp.ea_guid).count), 1);
 
     // canonical projection object is marked read-only in UI and rejected by the write API
@@ -432,6 +439,7 @@ test('AT-modeler-t2-01：默认 schema 下 MaxGraph 画布渲染/元素与关系
     assert.equal(await page.locator('#prop-name').isDisabled(), true);
     assert.equal(await page.locator('#btn-save-prop').isDisabled(), true);
     assert.equal(await page.locator('#btn-delete-prop').isDisabled(), true);
+    assert.ok(await page.isDisabled('#attributes-pane #add-attribute'));
     assert.match(await page.locator(`#tree .tree-item[data-guid="${canonical.eaGuid}"]`).innerText(), /canonical/);
     const patchCanonical = await fetch(`${base}/api/modeler/elements/${encodeURIComponent(canonical.eaGuid)}`, {
       method: 'PATCH',
@@ -489,6 +497,7 @@ test('AT-modeler-t2-02：工作区自定义 schema 下子类型/关系类型来�
     const running = model.elements.find((entry) => entry.name === 'Running');
     assert.ok(idle && running);
 
+    await page.click('#btn-new-relationship');
     await page.selectOption('#new-rel-source', idle.ea_guid);
     await page.selectOption('#new-rel-target', running.ea_guid);
     await page.selectOption('#new-rel-type', 'Transition');
