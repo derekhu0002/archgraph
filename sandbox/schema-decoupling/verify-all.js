@@ -309,6 +309,12 @@ function assertSweep(results, cfg, toolsSeen) {
   if (!Array.isArray(hits) || hits.length < 1) throw new Error(`memory_search hits=${hits.length}`);
   detail.memory_search = `${hits.length} hits`;
 
+  const audit = assertNotFailed(results.qeaJournal, 'qea_read_changes(audit)');
+  if (!Array.isArray(audit.events) || audit.events.length !== 1 || audit.events[0].source !== 'agent' ||
+      audit.events[0].task !== 'audit-smoke' || audit.events[0].changes[0]?.op !== 'add') {
+    throw new Error('Expected a single committed audit event for audit-smoke, excluding the dry-run');
+  }
+  detail.qeaJournal = 'passed';
   if (results.qeaReadModel) {
     const qeaRead = assertNotFailed(results.qeaReadModel, 'qea_read_model');
     if (!qeaRead.draftRevision) throw new Error('qea_read_model missing draftRevision');
@@ -416,8 +422,12 @@ async function main() {
     await record(`all ${ALL_TOOLS.length} MCP interfaces 鈥?${cfg.label}`, async () => {
       useDatabase(cfg.ws, cfg.db);
       const calls = [...cfg.reads, ...cfg.writes];
-      if (cfg.label.startsWith('custom schema')) {
-        const qeaPath = path.join(cfg.ws, 'team-graph.qea');
+      {
+        const qeaFiles = fs.readdirSync(cfg.ws).filter(file=>file.toLowerCase().endsWith('.qea'));
+        if (qeaFiles.length !== 1) throw new Error('Expected one QEA in ' + cfg.ws);
+        const qeaPath = path.join(cfg.ws, qeaFiles[0]);
+        const type = cfg.schema.kind === 'default' ? 'Business Object' : 'Service Node';
+        const audit = {actor:'Docker verification',task:'audit-smoke',reason:'Check journal and dry-run isolation'};
         const db = new DatabaseSync(qeaPath, { readOnly: true });
         let packageGuid;
         try {
@@ -426,8 +436,9 @@ async function main() {
         if (!packageGuid) throw new Error(`no root package GUID found in ${qeaPath}`);
         calls.push(
           { key: 'qeaReadModel', name: 'qea_read_model', arguments: { workspaceRoot: cfg.ws, kind: 'package', guid: packageGuid } },
-          { key: 'qeaApplyMutations', name: 'qea_apply_mutations', arguments: { workspaceRoot: cfg.ws, dryRun: true, mutations: [{ type: 'addElement', packageGuid, element: { name: 'Docker QEA MCP verification', type: 'Service Node', description: 'Dry-run only.' } }] } },
-          { key: 'qeaWriteWorkingModel', name: 'qea_apply_mutations', arguments: { workspaceRoot: cfg.ws, mutations: [{ type: 'addElement', packageGuid, element: { name: 'Docker QEA Semantic Draft Verification', type: 'Service Node', description: 'working-model draft element for semantic search verification' } }] } },
+          { key: 'qeaApplyMutations', name: 'qea_apply_mutations', arguments: { workspaceRoot: cfg.ws, audit, dryRun: true, mutations: [{ type: 'addElement', packageGuid, element: { name: 'Docker QEA MCP verification', type, description: 'Dry-run only.' } }] } },
+          { key: 'qeaWriteWorkingModel', name: 'qea_apply_mutations', arguments: { workspaceRoot: cfg.ws, audit, mutations: [{ type: 'addElement', packageGuid, element: { name: 'Docker QEA Semantic Draft Verification', type, description: 'working-model draft element for semantic search verification' } }] } },
+          { key: 'qeaJournal', name: 'qea_read_changes', arguments: { workspaceRoot: cfg.ws, audit: {source:'agent', task:'audit-smoke'} } },
           { key: 'qeaFind', name: 'qea_find', arguments: { workspaceRoot: cfg.ws, query: 'Team' } },
           { key: 'qeaSemanticSearch', name: 'qea_semantic_search', arguments: { workspaceRoot: cfg.ws, intent: 'Docker QEA Semantic Draft Verification', purpose: 'general', rerank: false, structure: false, topK: 5 } },
           { key: 'qeaReadChanges', name: 'qea_read_changes', arguments: { workspaceRoot: cfg.ws, since: 'docker-verification-seed' } },

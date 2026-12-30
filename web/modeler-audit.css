@@ -1,0 +1,59 @@
+/* The audit and search documents keep the active diagram mounted underneath. */
+#audit-page:not([hidden]) {
+  grid-area:2/3; display:flex; flex-direction:column; min-height:0; min-width:0;
+  overflow:auto; background:var(--panel); color:var(--text); font-size:12px;
+}
+#audit-page:not([hidden]) ~ #canvas-wrap { visibility:hidden; opacity:0; pointer-events:none; }
+#audit-page [hidden], .audit-dialog [hidden] { display:none!important; }
+.audit-bar, .history-head, .audit-actions {
+  display:flex; align-items:center; gap:6px; padding:6px 8px; flex-wrap:wrap;
+  border-bottom:1px solid var(--line);
+}
+#audit-page :is(input, select) { width:auto; min-width:0; }
+#audit-page .audit-bar :is(input, select, button) { height:26px; padding:2px 6px; font:inherit; }
+#audit-page #audit-query { flex:1 1 150px; }
+#audit-page #audit-sets { flex: 1 1 140px; max-width:290px; font-weight:600; }
+.audit-spacer { flex:1; }
+#audit-notice, #audit-set-info { overflow-wrap:anywhere; white-space:pre-line; max-height:100px; overflow:auto; padding:5px 9px; color:var(--muted); flex:none; }
+#audit-set-info { background:var(--bg); border-bottom:1px solid var(--line); }
+#audit-notice:empty { display:none; }
+#audit-notice.error, .audit-dialog [role="alert"] { color:var(--danger); white-space:pre-wrap; overflow-wrap:anywhere; }
+.audit-overflow { overflow:auto; min-width:0; min-height:96px; }
+#audit-events { flex:1.25; }
+#audit-detail { flex:1; }
+.audit-overflow table { width:100%; border-spacing:0; text-align:left; font-size:12px; }
+.audit-overflow :is(td,th) { vertical-align:top; padding:5px 8px; border-bottom:1px solid var(--line); }
+.audit-overflow th { position:sticky; top:0; background:var(--bg); color:var(--muted); z-index:1; font-weight:500; }
+#audit-events :is(td,th) { white-space:nowrap; max-width:280px; text-overflow:ellipsis; overflow:hidden; }
+#audit-events tr[data-event], .audit-change.clickable { cursor:pointer; }
+#audit-events tr[data-event]:hover, .audit-change.clickable:hover > header { background:var(--hover,#edf6fd); }
+#audit-events tr[aria-selected=true] { background:var(--selected,#dceefd); }
+#audit-events tr[aria-selected=true] td:first-child, .audit-change.selected > header { box-shadow:inset 3px 0 var(--accent); }
+#audit-events input { vertical-align:middle; }
+#audit-count { color:var(--muted); }
+.audit-divider { border-top:1px solid var(--line); }
+.audit-meta, .audit-change > header { padding:6px 9px; overflow-wrap:anywhere; white-space:pre-line; }
+.audit-meta { color:var(--muted); user-select:text; }
+.audit-change > header { font-weight:600; border-block:1px solid var(--line); background:var(--bg); }
+.audit-change table { table-layout:fixed; }
+.audit-change :is(td,th) { white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; }
+.audit-change :is(td,th):first-child { width:21%; color:var(--muted); }
+.audit-change td:nth-child(2) { background:#be344209; }
+.audit-change td:nth-child(3) { background:#1586630b; }
+.audit-dialog {
+  width:min(420px,94vw); max-height:88vh; background:var(--panel); color:var(--text); border:1px solid var(--line);
+  border-radius:var(--radius,3px); padding:16px; box-shadow:0 12px 44px #0002;
+}
+.audit-dialog h2 { font-size:15px; margin:0; }
+.audit-dialog::backdrop { background:#14263b38; }
+.audit-dialog p { overflow-wrap:anywhere; color:var(--muted); white-space:pre-wrap; }
+.audit-dialog label > * { display:block; margin-top:5px; }
+.audit-actions { justify-content:end; padding:12px 0 0; border-bottom:0; }
+#audit-restore-dialog { width:min(680px,94vw); }
+#audit-restore-changes { max-height:44vh; min-height:0; }
+.history-head { padding-inline:4px; }
+#history-owner { flex:1; min-width:0; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+#history-list { overflow:auto; font-size:12px; padding:4px; }
+#history-list button { display:block; text-align:left; width:100%; padding:6px 4px; border:0; border-radius:0; border-bottom:1px solid var(--line); background:transparent; overflow-wrap:anywhere; }
+#history-list button:hover { background:var(--hover,#dceefd); }
+#history-list small { display:block; color:var(--muted); font-size:11px; }

@@ -392,7 +392,7 @@
     @media (max-width:510px) {
       #attribute-dialog .attribute-fields { grid-template-columns:auto minmax(0,1fr); }
     }
-    #trace-pane, #tests-pane, #attributes-pane { display:flex; flex-direction:column; min-height:0; background:#f1f1f1; padding:0 5px 2px; overflow:auto }
+    #trace-pane, #tests-pane, #history-pane, #attributes-pane { display:flex; flex-direction:column; min-height:0; background:#f1f1f1; padding:0 5px 2px; overflow:auto }
     #tests-pane header { display:flex; gap:6px; align-items:center; margin:3px 0; }
     #test-owner { flex:1; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
     #test-list { flex:1; min-height:45px; overflow:auto; background:white; border:1px solid #b7c3ce; }
@@ -429,9 +429,9 @@
     #attributes-owner { flex:1; min-width:0; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; font-weight:500; }
     #add-attribute { flex:none; }
     @media(max-width:900px) {
-      :is(#trace-pane,#attributes-pane,#tests-pane):not(.shown) { display:none }
-      :is(#trace-pane,#attributes-pane,#tests-pane).shown { position:absolute; right:0; bottom:0; z-index:40; height:45%; width:min(340px,95vw); border:1px solid #7992aa; }
-      #close-trace, #close-tests, #close-attributes { float:right }
+      :is(#trace-pane,#attributes-pane,#tests-pane,#history-pane):not(.shown) { display:none }
+      :is(#trace-pane,#attributes-pane,#tests-pane,#history-pane).shown { position:absolute; right:0; bottom:0; z-index:40; height:45%; width:min(340px,95vw); border:1px solid #7992aa; }
+      #close-trace, #close-tests, #close-history, #close-attributes { float:right }
     }
     #attributes-pane .feature-tabs { display:flex; gap:12px; align-items:center; padding:0 4px; font-size:12px; border-bottom:1px solid #aaa; margin-bottom:6px }
     .feature-tabs span { padding:4px 1px; color:#22557e; border-bottom:2px solid #447eb2 }
@@ -472,11 +472,11 @@
       .dock-stack.right { grid-area:2/5; flex-direction:column }
       .dock-stack.top { grid-area:1/1/2/6 }
       .dock-stack.bottom { grid-area:3/1/4/6 }
-      .dock-stack > :is(#left,#right,#toolbox,#notes-pane,#overview-pane,#attributes-pane,#trace-pane,#tests-pane) { flex:1 1 0; min-width:0; width:auto; margin:0; border:1px solid #bfc5cb }
+      .dock-stack > :is(#left,#right,#toolbox,#notes-pane,#overview-pane,#attributes-pane,#trace-pane,#tests-pane,#history-pane) { flex:1 1 0; min-width:0; width:auto; margin:0; border:1px solid #bfc5cb }
       .dock-stack > #attributes-pane { order:5 }
       .dock-stack > #trace-pane { order:6 }
       .dock-stack:is(.left,.right) > #attributes-pane { flex-grow:.42 }
-      #close-trace, #close-tests, #close-attributes { display:none }
+      #close-trace, #close-tests, #close-history, #close-attributes { display:none }
       .dock-stack > #right { order:1 }
       .dock-stack > #notes-pane { order:2 }
       .dock-stack > #toolbox { order:3 }
@@ -491,7 +491,7 @@
       .docking #notes-pane { background:#f1f1f1; padding:0 5px 4px }
       .docking #notes-pane:not(.flyout),.docking #notes-pane.peek { display:flex; flex-direction:column }
       .docking #shared-notes { flex:1; min-height:40px; max-height:none; resize:none }
-      .docking :is(#left,#right,#notes-pane,#toolbox,#overview-pane,#attributes-pane,#trace-pane,#tests-pane) .dock-title {
+      .docking :is(#left,#right,#notes-pane,#toolbox,#overview-pane,#attributes-pane,#trace-pane,#tests-pane,#history-pane) .dock-title {
         display:flex; align-items:center; gap:3px; flex:none; margin:0 -5px 3px; padding:2px 5px;
         background:#e2e5e8; color:#37414b; font:16px/24px "Segoe UI","Microsoft YaHei UI",sans-serif;
         cursor:move; user-select:none; touch-action:none; position:sticky; top:0; z-index:2
@@ -669,6 +669,7 @@
     #visibility-empty { padding:14px; color:#556579; }
   </style>
   <link rel="stylesheet" href="/modeler-skins.css">
+  <link rel="stylesheet" href="/modeler-audit.css">
   <script src="/modeler-skins.js"></script>
 </head>
 <body>
@@ -772,6 +773,14 @@
           <li><button type="button" role="menuitem" id="reset-docks" data-action="reset-docks">重置窗口布局</button></li>
         </ul>
       </div>
+      <div class="menu" data-menu="audit">
+        <button type="button" class="menu-trigger" data-menu-trigger="audit" aria-haspopup="menu" aria-expanded="false">审计</button>
+        <ul class="menu-dropdown" id="menu-audit" role="menu" aria-label="审计">
+          <li><button type="button" role="menuitem" data-action="audit-log">变更记录</button></li>
+          <li><button type="button" role="menuitem" data-action="audit-sets">变更集与评审</button></li>
+          <li><button type="button" role="menuitem" data-action="show-history">当前对象历史</button></li>
+        </ul>
+      </div>
       <div class="menu" data-menu="help">
         <button type="button" class="menu-trigger" data-menu-trigger="help" aria-haspopup="menu" aria-expanded="false">帮助</button>
         <ul class="menu-dropdown" id="menu-help" role="menu" aria-label="帮助">
@@ -800,6 +809,11 @@
       <h2 class="dock">追溯 (Traceability)<button id="close-trace" title="关闭追溯窗口">×</button></h2>
       <strong id="trace-root"></strong>
       <ul id="trace-tree" aria-label="关联元素"></ul>
+    </section>
+    <section id="history-pane" aria-label="对象历史">
+      <h2 class="dock">历史<button id="close-history" title="关闭历史窗口">×</button></h2>
+      <div class="history-head"><strong id="history-owner">请选择模型对象</strong><button id="history-refresh" title="刷新历史">刷新</button></div>
+      <div id="history-list"></div>
     </section>
     <section id="tests-pane" aria-label="测试用例">
       <h2 class="dock">测试<button id="close-tests" title="关闭测试窗口">×</button></h2>
@@ -880,6 +894,53 @@
         <div id="sheet-strip" role="tablist" aria-label="已打开的页面"></div>
         <label id="sheet-picker" title="切换已打开的页面"><select id="open-diagrams" aria-label="切换已打开的页面"></select></label>
       </div>
+    <section id="audit-page" hidden aria-label="变更与审计">
+      <div class="audit-bar">
+        <select id="audit-sets" aria-label="变更集"><option value="">全部变更</option></select>
+        <button id="audit-create" disabled>新建变更集</button>
+        <button id="audit-review" disabled>评审</button>
+        <button id="audit-copy" disabled>复制给 Agent</button>
+        <span class="audit-spacer"></span>
+        <button id="audit-refresh">刷新</button>
+        <button id="audit-capture" disabled>建立基线</button>
+      </div>
+      <div id="audit-set-info" hidden></div>
+      <div class="audit-bar">
+        <input type="search" id="audit-query" aria-label="筛选变更" placeholder="对象、GUID、任务、修改者…">
+        <select id="audit-source" aria-label="修改来源">
+          <option value="">全部来源</option>
+          <option value="modeler">Modeler</option><option value="ea">原生 EA</option>
+          <option value="agent">Agent</option><option value="sync">架构同步</option>
+          <option value="external">外部修改</option><option value="restore">恢复</option>
+        </select>
+        <select id="audit-category" aria-label="变更类别">
+          <option value="">全部类别</option><option value="semantic">语义</option>
+          <option value="structure">结构</option><option value="layout">布局</option><option value="style">样式</option>
+        </select>
+        <select id="audit-op" aria-label="操作">
+          <option value="">全部操作</option><option value="add">新增</option><option value="update">修改</option><option value="remove">删除</option>
+        </select>
+        <select id="audit-period" aria-label="时间范围">
+          <option value="">全部时间</option><option value="1">今天</option><option value="7">近 7 天</option><option value="30">近 30 天</option>
+        </select>
+        <select id="audit-order" aria-label="排序"><option value="desc">最新在前</option><option value="asc">最早在前</option></select>
+      </div>
+      <div id="audit-notice" role="status"></div>
+      <div class="audit-overflow" id="audit-events">
+        <table><thead><tr><th><input id="audit-all" type="checkbox" aria-label="选中本页可归档的事务"></th>
+          <th>时间</th><th>来源 / 修改者</th><th>操作</th><th>对象</th><th>任务 / 原因</th>
+        </tr></thead><tbody id="audit-rows"></tbody></table>
+      </div>
+      <div class="audit-bar audit-divider">
+        <span id="audit-count"></span>
+        <button id="audit-back" aria-label="上一页">‹</button><button id="audit-next" aria-label="下一页">›</button>
+        <span class="audit-spacer"></span>
+        <button id="audit-locate" disabled>定位对象</button>
+        <button id="audit-visual" disabled>图形对比</button>
+        <button id="audit-preview" disabled>预览恢复…</button>
+      </div>
+      <div class="audit-overflow" id="audit-detail"></div>
+    </section>
     <section id="sql-search" hidden aria-label="在项目中搜索">
       <div class="sql-bar">
         <label>搜索词 <input id="sql-term" type="search" placeholder="输入关键词，留空查全部"></label>
@@ -1090,6 +1151,33 @@
       <p>保持元素位置，沿水平和垂直方向绕开元素，尽量减少交叉和重叠。将替换原有路径和手动拐点，可一次撤销。</p>
       <div class="row"><button id="route-apply" type="submit">应用</button><button id="route-cancel" type="button">取消</button></div>
     </form>
+  </dialog>
+  <dialog class="audit-dialog" id="audit-create-dialog" aria-labelledby="audit-create-heading">
+    <form id="audit-create-form">
+      <h2 id="audit-create-heading">新建变更集</h2>
+      <p id="audit-create-hint"></p>
+      <label>标题<input id="audit-title" required maxlength="160" autocomplete="off"></label>
+      <label>目的与交接说明<textarea id="audit-reason" rows="4" maxlength="2000"></textarea></label>
+      <div role="alert"></div>
+      <div class="audit-actions"><button type="button" data-cancel>取消</button><button id="audit-create-save" class="primary">创建</button></div>
+    </form>
+  </dialog>
+  <dialog class="audit-dialog" id="audit-review-dialog" aria-labelledby="audit-review-heading">
+    <form id="audit-review-form">
+      <h2 id="audit-review-heading">评审变更集</h2>
+      <p id="audit-review-hint"></p>
+      <label>评审结论<select id="audit-verdict"><option value="pending">待评审</option><option value="accepted">通过</option><option value="changes_requested">需要修改</option></select></label>
+      <label>意见<textarea id="audit-comment" rows="4" maxlength="2000"></textarea></label>
+      <div role="alert"></div>
+      <div class="audit-actions"><button type="button" data-cancel>取消</button><button id="audit-review-save" class="primary">保存评审</button></div>
+    </form>
+  </dialog>
+  <dialog class="audit-dialog" id="audit-restore-dialog" aria-labelledby="audit-restore-heading">
+    <h2 id="audit-restore-heading">恢复预览</h2>
+    <p id="audit-restore-hint"></p>
+    <div class="audit-overflow" id="audit-restore-changes"></div>
+    <div role="alert"></div>
+    <div class="audit-actions"><button id="audit-restore-cancel" data-cancel>取消</button><button class="primary" id="audit-restore-apply">确认恢复</button></div>
   </dialog>
   <dialog id="test-dialog" aria-labelledby="test-title">
     <form id="test-form">

@@ -18,6 +18,7 @@
     "scripts/modeler-mdg.js",
     "scripts/modeler-service.js",
     "scripts/modeler-search.js",
+    "scripts/modeler-audit-restore.js",
     "web",
     "argo/scripts",
     "argo/schema",

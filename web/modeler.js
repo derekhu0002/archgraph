@@ -1,3 +1,4 @@
+import { installAudit } from './modeler-audit.js';
 import { installSearch } from './modeler-search.js';
 import '/vendor/maxgraph/maxgraph.js';
 import { installSketch } from './modeler-sketch.js';
@@ -494,7 +495,7 @@ function postMutations(mutations) {
   return api('/api/modeler/mutations', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ mutations }),
+    body: JSON.stringify({ mutations, expectedRevision:state.model?.modelRevision }),
   });
 }
 
@@ -625,7 +626,50 @@ function closeSheet(id) {
   chooseDiagram(ids[index+1] || ids[index-1] || null, { closing: true });
 }
 
-let projectSearch;
+let projectSearch, audit;
+function hideDocuments() {
+  el('sql-search').hidden = true;
+  el('audit-page').hidden = true;
+}
+
+function auditTarget(change) {
+  return change.ownerGuid || change.guid || change.diagramGuid;
+}
+
+function selectAuditChange(change) {
+  if(state.dirty) { feedback('请先处理未保存的特性','info'); return null; }
+  const guid = auditTarget(change);
+  if (findRelationship(guid)) {
+    selectObject('relationship',guid,{selectCell:true});
+    return null;
+  }
+  const owner = browserEntries.get(guid);
+  if (owner?.kind==='package') {
+    selectOwner(owner);
+    clearSelection();
+    inspectorTarget = {kind:'package',guid};
+    renderProperties();
+    return null;
+  }
+  return selectSearchRow(guid);
+}
+
+async function applyAuditRestore(write) {
+  if (state.busy) throw new Error('还有操作正在保存，请稍后重试。');
+  if (noteDrafts.size || state.dirty) throw new Error('请先保存或放弃未保存的编辑，再恢复变更。');
+  state.busy = true;
+  updateHistoryButtons();
+  try {
+    await write();
+    state.history.undo.length = state.history.redo.length = 0;
+    await refresh({showLoading:false});
+    markSaved();
+  } finally {
+    state.busy = false;
+    updateHistoryButtons();
+  }
+}
+
 function selectSearchRow(guid) {
   const element = guid && state.model.elements.find(item => item.ea_guid?.toLowerCase() === guid.toLowerCase());
   if (!element) {
@@ -640,7 +684,7 @@ function selectSearchRow(guid) {
 
 function showDiagramTab(id) {
   if (id !== diagramLocator(state.currentDiagram)) return chooseDiagram(id);
-  el('sql-search').hidden = true;
+  hideDocuments();
   renderSheets();
   return true;
 }
@@ -650,7 +694,7 @@ function navigateSearchRow(guid) {
   for (const [kind,items] of [['package',state.model.packages],['diagram',state.model.diagrams],['element',state.model.elements],['relationship',state.model.relationships]]) {
     const item = items.find(entry => entry.ea_guid?.toLowerCase() === guid.toLowerCase());
     if (!item) continue;
-    el('sql-search').hidden = true;
+    hideDocuments();
     renderSheets();
     if (kind === 'package') {
       findInProject(item.ea_guid);
@@ -702,8 +746,9 @@ function renderSheets() {
   try {
     sessionStorage.setItem(sheetStorageKey(), JSON.stringify({ ids:[...openSheets.keys()], active }));
   } catch { /* tabs still work in memory */ }
-  el('canvas-wrap').inert = !el('sql-search').hidden;
+  el('canvas-wrap').inert = !el('sql-search').hidden || !el('audit-page').hidden;
   projectSearch?.tab(strip);
+  audit?.tab(strip);
   const picker = el('open-diagrams');
   const tabs = [...strip.querySelectorAll('[role="tab"]')];
   picker.replaceChildren(...tabs.map(tab => new Option(
@@ -722,7 +767,7 @@ function renderSheets() {
 function chooseDiagram(locator, options = {}) {
   const diagram = findDiagram(locator);
   if (!diagram && !options.closing) return false;
-  el('sql-search').hidden = true;
+  hideDocuments();
   rememberSheet();
   const viewport = openSheets.get(locator);
   state.currentDiagram = diagram;
@@ -803,8 +848,8 @@ function openElementUsage(guid) {
 }
 
 function navigateToObject(kind, guid) {
-  if (!el('sql-search').hidden) {
-    el('sql-search').hidden = true;
+  if (!el('sql-search').hidden || !el('audit-page').hidden) {
+    hideDocuments();
     renderSheets();
   }
   if (kind === 'diagram') {
@@ -1965,6 +2010,7 @@ function showNotesState(owner) {
 
 function renderNotes() {
   const owner = notesOwner();
+  audit?.updateHistory(owner);
   el('notes-owner').textContent = el('notes-owner').title = owner ? noteKinds[owner.kind] + '　' + owner.name : '未选择对象';
   const area = el('shared-notes');
   area.readOnly = !owner || owner.readonly;
@@ -3203,7 +3249,7 @@ async function runCommand(command) {
     setSaveState('error');
     if (command.fieldId) fieldError(`操作失败：${error.message}`, command.fieldId);
     else feedback(`操作失败：${error.message}`, 'error');
-    try { await refresh({ showLoading: false }); } catch { /* ignore refresh failure */ }
+    if (!error.message.includes('模型已变化')) try { await refresh({ showLoading: false }); } catch { /* ignore refresh failure */ }
     return null;
   } finally {
     state.busy = false;
@@ -3746,11 +3792,13 @@ async function refresh(options = {}) {
       api('/api/modeler/model'),
       api('/api/modeler/tree').catch(() => null),
     ]);
+    if (options.fromAudit && (state.dirty || noteDrafts.size || state.busy)) throw Error('请先处理未保存内容再刷新审计');
     state.info = model.info;
     state.schema = model.info.schema;
     if (!Array.isArray(state.schema.elementTypes)) state.schema.elementTypes = [];
     if (!Array.isArray(state.schema.relationshipTypes)) state.schema.relationshipTypes = [];
     state.model = model;
+    if (!options.fromAudit) audit?.schedule();
     if (!hadModel) restoreSheets();
     state.tree = tree;
     if (tree && Array.isArray(tree.diagramTypes)) state.schema.diagramTypes = tree.diagramTypes;
@@ -4198,6 +4246,7 @@ function openContextMenu(clientX, clientY, target) {
     head.textContent = `${target.kind === 'element' ? '元素' : '关系'}: ${(item && (item.name || item.ea_guid)) || target.guid}`;
     menu.appendChild(head);
     const canonical = Boolean(item && item.provenance === 'canonical-projection');
+    addContextItem(menu, '对象历史', 'show-history', target);
     addContextItem(menu, '查看/编辑属性', 'focus-property', target, { disabled: canonical });
     if (target.kind === 'element') {
       const find = document.createElement('div');
@@ -4317,6 +4366,10 @@ function handleAction(action, payload) {
       if (payload) selectObject(payload.kind, payload.guid, { focus: false });
       deleteSelected();
       break;
+    case 'audit-log':
+    case 'audit-sets':
+      closeSearchResults();
+      return audit.show(action==='audit-log'?'log':'sets');
     case 'search':
       closeSearchResults();
       projectSearch.show(true);
@@ -4385,13 +4438,14 @@ function handleAction(action, payload) {
       } else selectObject('element',payload.guid);
       return handleAction('show-tests');
     }
+    case 'show-history':
     case 'show-tests':
     case 'show-toolbox':
     case 'show-notes':
     case 'show-overview':
     case 'show-attributes':
     case 'show-trace': {
-      const id = {'show-tests':'tests-pane','show-toolbox':'toolbox','show-notes':'notes-pane','show-overview':'overview-pane',
+      const id = {'show-history':'history-pane','show-tests':'tests-pane','show-toolbox':'toolbox','show-notes':'notes-pane','show-overview':'overview-pane',
         'show-attributes':'attributes-pane','show-trace':'trace-pane'}[action];
       if (id==='toolbox') setToolboxOpen(true);
       const pane = el(id);
@@ -4887,6 +4941,7 @@ function bindEvents() {
     }).then(() => { state.pendingSelection = null; });
   });
 
+  el('close-history').onclick = () => el('history-pane').classList.remove('shown');
   el('close-trace').onclick = () => el('trace-pane').classList.remove('shown');
   el('close-tests').onclick = () => el('tests-pane').classList.remove('shown');
   el('close-attributes').onclick = () => el('attributes-pane').classList.remove('shown');
@@ -5038,13 +5093,14 @@ function bindEvents() {
     const tag = (event.target && event.target.tagName) || '';
     const editing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag);
     if (el('env-dialog').open || el('test-dialog').open || el('visibility-dialog').open || el('mdg-dialog').open || el('project-dialog').open || el('model-action').open || el('usage-dialog').open || el('appearance-dialog').open || el('route-dialog').open || el('attribute-dialog').open || el('browser-dialog').open || (!relationshipMenu.hidden && event.key !== 'Escape')) return;
-    if (!el('sql-search').hidden && !((event.ctrlKey || event.metaKey) && event.key.toLowerCase()==='f')) {
+    if (document.querySelector('.audit-dialog[open], #audit-visual-dialog[open]')) return;
+    if ((!el('sql-search').hidden || !el('audit-page').hidden) && !((event.ctrlKey || event.metaKey) && event.key.toLowerCase()==='f')) {
       const key = event.key.toLowerCase();
       const usage = event.ctrlKey && !event.altKey && key==='u';
       const reveal = event.altKey && !event.ctrlKey && key==='g';
       if (!event.shiftKey && (usage || reveal) && el('dialog-backdrop').hidden) {
         event.preventDefault();
-        const guid = projectSearch.selectedGuid();
+        const guid = el('audit-page').hidden ? projectSearch.selectedGuid() : audit.selectedGuid();
         if (guid && !state.busy && !event.repeat) {
           if (usage) openElementUsage(guid);
           else findInProject(guid);
@@ -5133,6 +5189,7 @@ function installDocks() {
   const panels = [
     ['left', '浏览器', 'left'], ['right', '特性', 'right'],
     ['trace-pane', '追溯', 'right', true],
+    ['history-pane', '历史', 'right', true],
     ['attributes-pane', '特征', 'bottom'],
     ['tests-pane', '测试', 'bottom', true],
     ['overview-pane', 'Pan & Zoom', 'right'],
@@ -5856,7 +5913,27 @@ async function initModeler() {
     if (typeof gridPrefs.guidesEnabled === 'boolean') state.guidesEnabled = gridPrefs.guidesEnabled;
   } catch { /* ignore */ }
   resetGridState();
-  projectSearch = installSearch({api,renderSheets,navigate:navigateSearchRow,selectRow:selectSearchRow});
+  projectSearch = installSearch({api,renderSheets:()=>{
+    if (!el('sql-search').hidden) el('audit-page').hidden = true;
+    renderSheets();
+  },navigate:navigateSearchRow,selectRow:selectSearchRow});
+  audit = installAudit({
+    api,renderSheets,model:()=>state.model,select:selectAuditChange,chooseDiagram,
+    syncModel:async revision=>{
+      if (!state.model || revision===state.model.modelRevision) return;
+      if (state.dirty || noteDrafts.size || state.busy) throw Error('模型已变化，请先复制未保存的编辑再刷新');
+      await refresh({showLoading:false,fromAudit:true});
+      state.history.undo.length = state.history.redo.length = 0;
+      updateHistoryButtons();
+    },
+    onOpen:()=>{
+      if (matchMedia('(max-width:900px)').matches) {
+        applyPanelState({leftCollapsed:true,rightCollapsed:true},false);
+        el('history-pane').classList.remove('shown');
+      }
+    },
+    navigate:change=>navigateSearchRow(auditTarget(change)),restore:applyAuditRestore
+  });
   bindEvents();
   setSaveState('saved');
   showLoading(true, '加载模型中…');

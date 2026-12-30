@@ -30,7 +30,7 @@ html[data-themed] {
   & #workspace, & #workspace :is(.dock-stack,.dock-edge,.dock-split,.dock-tab,#document,#toolbox-tab) {
     background:var(--bg); border-color:var(--line); color:var(--muted);
   }
-  & #workspace :is(#left,#right,#attributes-pane,#notes-pane,#overview-pane,#tests-pane,#trace-pane,#toolbox) {
+  & #workspace :is(#left,#right,#attributes-pane,#notes-pane,#overview-pane,#tests-pane,#trace-pane,#history-pane,#toolbox) {
     color:var(--text); background:var(--bg); border-color:var(--line);
   }
   & #workspace .dock-title, & #workspace h2.dock {

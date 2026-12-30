@@ -100,7 +100,7 @@ async function readJsonBody(req, limit) {
 function statusForError(error) {
   if (error instanceof HttpError) return error.status;
   const message = String(error && error.message ? error.message : error);
-  if (/canonical-owned|read-only/i.test(message)) return 409;
+  if (error.code==='QEA_STALE' || /canonical-owned|read-only/i.test(message)) return 409;
   if (/not found/i.test(message)) return 404;
   if (/unsupported|required|must|not declared|no element type|no relationship type|invalid|too |multiple|matched|violates|cannot|already exists|EA GUID/i.test(message)) return 400;
   return 500;
@@ -210,13 +210,14 @@ function createProject(options) {
     };
   }
 
-  async function mutate(mutations, dryRun) {
+  async function mutate(mutations, dryRun, expectedRevision) {
     refreshTechnology();
     if (context.blocked) throw new HttpError(409,'缺少必需的 MDG 技术，请先在文件菜单中配置');
     return applyModelerMutations({
       qeaPath,
       workspaceRoot,
       mutations,
+      expectedRevision,
       dryRun,
       context,
       lockOptions: options.lockOptions,
@@ -238,6 +239,25 @@ function createProject(options) {
   async function handle(req, res, url, pathname) {
     try {
       if (pathname.startsWith('/api/modeler/')) refreshTechnology();
+      if (pathname === '/api/modeler/audit') {
+        if (!localManagementRequest(req)) return sendJson(res,403,{error:'仅允许本机访问审计'});
+        try {
+          const body=await readJsonBody(req,MAX_BODY_BYTES);
+          const audit=require('../argo/scripts/qea-audit');
+          const file=qeaPath;
+          switch(body.action) {
+            case 'list': return sendJson(res,200,audit.read(file));
+            case 'capture': return sendJson(res,200,audit.capture(file));
+            case 'create': return sendJson(res,200,audit.create(file,body));
+            case 'review': return sendJson(res,200,audit.review(file,{...body,source:'modeler'}));
+            case 'preview':
+            case 'restore':
+              if(context.blocked) throw Error('缺少必需的 MDG 技术');
+              return sendJson(res,200,await require('./modeler-audit-restore')({file,workspaceRoot,context,body}));
+            default: throw Error('未知审计操作');
+          }
+        } catch(error) { return sendJson(res,400,{error:error.message}); }
+      }
       if (pathname === '/api/modeler/search') {
         if (!localManagementRequest(req)) return sendJson(res,403,{error:'仅允许本机查询'});
         try {
@@ -273,11 +293,13 @@ function createProject(options) {
         });
       }
       if (req.method === 'GET' && pathname === '/api/modeler/model') {
+        const modelRevision=require('../argo/scripts/qea-audit').revision(qeaPath);
         const model = readModel();
         const elementProfiles = Object.create(null);
         const {missing,unknownDiagrams,blocked} = technologyStatus(elementProfiles);
         return sendJson(res, 200, {
           info: info(),
+          modelRevision,
           elementProfiles,
           technologyWarnings:{missing,unknownDiagrams,blocked},
           packages: model.packages,
@@ -342,7 +364,7 @@ function createProject(options) {
 
       if (req.method === 'POST' && pathname === '/api/modeler/mutations') {
         const body = await readJsonBody(req, MAX_BODY_BYTES);
-        const result = await mutate(body.mutations, body.dryRun === true);
+        const result = await mutate(body.mutations, body.dryRun === true,body.expectedRevision);
         return sendJson(res, 200, result);
       }
       if (req.method === 'POST' && pathname === '/api/modeler/elements') {
@@ -548,7 +570,8 @@ function createModelerService(options = {}) {
       res.setHeader('X-Frame-Options','DENY');
       return serveStatic(res, path.join(staticDir, 'modeler.html'), staticDir);
     }
-    if (req.method === 'GET' && (pathname === '/modeler.js' || pathname === '/modeler-search.js' || pathname === '/modeler-routes.js' || pathname === '/modeler-skins.js' || pathname === '/modeler-skins.css' || pathname === '/modeler-sketch.js' || pathname === '/modeler-connectors.js' || pathname === '/app.js' || pathname === '/style.css')) {
+    if (req.method === 'GET' && (pathname === '/modeler.js' || pathname === '/modeler-search.js' ||
+        ['/modeler-audit.js','/modeler-audit.css','/modeler-audit-visual.js'].includes(pathname) || pathname === '/modeler-routes.js' || pathname === '/modeler-skins.js' || pathname === '/modeler-skins.css' || pathname === '/modeler-sketch.js' || pathname === '/modeler-connectors.js' || pathname === '/app.js' || pathname === '/style.css')) {
       const targetName = pathname === '/modeler.js' ? 'modeler.js' : pathname.slice(1);
       return serveStatic(res, path.join(staticDir, targetName), staticDir);
     }

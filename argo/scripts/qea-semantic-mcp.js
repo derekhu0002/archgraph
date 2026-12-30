@@ -1033,6 +1033,7 @@ function removeExistingRelationshipFromDiagram(db, mutation) {
 function applyMutations(file, mutations, options = {}) {
   if(!Array.isArray(mutations)||!mutations.length) throw new Error('mutations must be a non-empty array');
   const payload = withDb(file,db=>{
+    const finish=!options.dryRun && require('./qea-audit').begin(db,'agent',options.audit);
     const results=[];
     for(const input of mutations){
       const mutation={...input,typeMapping:options.typeMapping,ontology:options.ontology};
@@ -1055,7 +1056,8 @@ function applyMutations(file, mutations, options = {}) {
       }
       results.push({type:mutation.type,...result});
     }
-    return json('passed',{written:!options.dryRun,dryRun:!!options.dryRun,results});
+    const journal=finish && finish();
+    return json('passed',{written:!options.dryRun,dryRun:!!options.dryRun,results,...(journal?.eventId?{eventId:journal.eventId,...(journal.setId?{setId:journal.setId}:{})}:{})});
   },true,!!options.dryRun);
   const revision = withDb(file, db => snapshotForDb(db, file, options).revision);
   return { ...payload, draftRevision: revision };

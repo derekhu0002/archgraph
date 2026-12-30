@@ -1676,6 +1676,9 @@ async function applyModelerMutations(options = {}) {
   const dryRun = options.dryRun === true;
 
   const execute = () => withDb(qeaPath, (db) => {
+    const finish = !dryRun && require('../argo/scripts/qea-audit').begin(db,'modeler',{
+      reason: mutations.map(m=>m?.type).join(', ')
+    },options.expectedRevision);
     const results = [];
     for (const input of mutations) {
       if (!input || typeof input !== 'object') throw new Error('each mutation must be an object');
@@ -1683,6 +1686,7 @@ async function applyModelerMutations(options = {}) {
       const result = dispatchMutation(db, typed, context);
       results.push({ type: typed.type, ...result });
     }
+    if (finish) finish();
     return results;
   }, { write: true, dryRun });
 
@@ -1721,6 +1725,7 @@ module.exports = {
   readModelerModel,
   applyModelerMutations,
   backupQea,
+  isCanonicalObject, isCanonicalConnector, isCanonicalDiagramRow,
   normalizeGeometry,
   normalizeRouteInput,
 };

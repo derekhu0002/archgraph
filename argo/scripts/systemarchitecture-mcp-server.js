@@ -195,6 +195,7 @@ const HANDLED_MUTATION_TYPES = new Set([
   'removeView',
 ]);
 
+const auditMcp = require('./qea-audit-mcp.js');
 const TOOLS = [
   {
     name: 'getSystemArchitecture',
@@ -471,14 +472,17 @@ const TOOLS = [
   },
   {
     name: 'qea_apply_mutations',
-    description: 'When the human asks you to record, revise, or clean up a design draft or working model in the workspace EA model (elements, relationships, or diagrams/views in the saved .qea model) - e.g. while discussing or reviewing a design draft - call this tool; prefer dryRun:true to preview first. Supports add/update/remove for elements and relationships plus add/update/remove for diagrams (EA views). Locator fields: updateElement/updateRelationship/removeElement/removeRelationship target the element/relationship via guid; updateDiagram/removeDiagram target the diagram via guid or diagramGuid (aliases); addExistingElementToDiagram/addExistingRelationshipToDiagram/removeExistingElementFromDiagram/removeExistingRelationshipFromDiagram require diagramGuid for the diagram plus guid for the element/relationship where applicable. Use addExistingElementToDiagram / addExistingRelationshipToDiagram to place existing model objects (including canonical-projection objects) onto a diagram without copying them; removeExistingElementFromDiagram / removeExistingRelationshipFromDiagram detach that diagram membership only (the model objects remain; removal requires acknowledgeLoss). Element deletion refuses while relationships remain. Every removal requires acknowledgeLoss and returns a semantic snapshot. Draft writes are semantic only; diagram membership (which elements/relationships are on a diagram) is semantic. Canonical-projection objects and diagrams are read-only and must be changed through ARGO canonical graph mutations. Writes are transactional; dryRun previews then rolls back. The caller never supplies SQL.',
+    description: 'When the human asks you to record, revise, or clean up a design draft or working model in the workspace EA model (elements, relationships, or diagrams/views in the saved .qea model) - e.g. while discussing or reviewing a design draft - call this tool; prefer dryRun:true to preview first. Supports add/update/remove for elements and relationships plus add/update/remove for diagrams (EA views). Locator fields: updateElement/updateRelationship/removeElement/removeRelationship target the element/relationship via guid; updateDiagram/removeDiagram target the diagram via guid or diagramGuid (aliases); addExistingElementToDiagram/addExistingRelationshipToDiagram/removeExistingElementFromDiagram/removeExistingRelationshipFromDiagram require diagramGuid for the diagram plus guid for the element/relationship where applicable. Use addExistingElementToDiagram / addExistingRelationshipToDiagram to place existing model objects (including canonical-projection objects) onto a diagram without copying them; removeExistingElementFromDiagram / removeExistingRelationshipFromDiagram detach that diagram membership only (the model objects remain; removal requires acknowledgeLoss). Element deletion refuses while relationships remain. Every removal requires acknowledgeLoss and returns a semantic snapshot. Draft writes are semantic only; diagram membership (which elements/relationships are on a diagram) is semantic. Canonical-projection objects and diagrams are read-only and must be changed through ARGO canonical graph mutations. Writes are transactional; dryRun previews then rolls back. Add audit:{actor,task,reason} for self-declared context. Send createChangeSet (title,eventIds,reason) or reviewChangeSet (id,status,review) as the only mutation, with no dryRun or audit metadata. The caller never supplies SQL.',
     inputSchema: {
       type: 'object', required: ['mutations'],
       properties: {
+        audit: auditMcp.metadataSchema,
         dryRun: { type: 'boolean', description: 'Run the semantic mutations in a transaction and roll them back; default false.' },
         sessionId: { type: 'string', description: 'Optional session-scoped baseline key for one logical session across tool calls/processes (fallback env ARGO_QEA_SESSION_ID); persists the resulting snapshot baseline in the execution-environment sidecar for cross-process delta continuity.' },
         mutations: { type: 'array', minItems: 1, items: { type: 'object', required: ['type'], properties: {
-          type: { type: 'string', enum: ['addElement','updateElement','removeElement','addRelationship','updateRelationship','removeRelationship','addDiagram','updateDiagram','removeDiagram','addExistingElementToDiagram','removeExistingElementFromDiagram','addExistingRelationshipToDiagram','removeExistingRelationshipFromDiagram'] },
+          type: { type: 'string', enum: ['addElement','updateElement','removeElement','addRelationship','updateRelationship','removeRelationship','addDiagram','updateDiagram','removeDiagram','addExistingElementToDiagram','removeExistingElementFromDiagram','addExistingRelationshipToDiagram','removeExistingRelationshipFromDiagram',...auditMcp.setTypes] },
+          title:{type:'string',maxLength:2000}, reason:{type:'string',maxLength:2000}, eventIds:{type:'array',minItems:1,items:{type:'string'}},
+          id:{type:'string'}, status:{type:'string',enum:['pending','accepted','changes_requested']}, review:{type:'string',maxLength:2000},
           packageGuid: { type: 'string' }, guid: { type: 'string' }, patch: { type: 'object' }, diagramGuid: { type: 'string' },
           acknowledgeLoss: { type:'boolean', description:'Confirm after reviewing an intentional shortening of existing names or descriptions.' },
           lossJustification: { type: 'string', description:'Required when an intentional shortening removes most of a long value.' },
@@ -504,10 +508,11 @@ const TOOLS = [
   },
   {
     name: 'qea_read_changes',
-    description: 'Incremental SEMANTIC draft change feed: pass since=<draftRevision from an earlier QEA tool response> to receive only added/updated/removed working-model packages, elements, relationships and diagrams changed since that revision, with minimal field-level differences (scalars as from/to; array fields such as diagram members/links as added/removed set deltas, never order). Non-semantic changes never alter draftRevision and never produce a change. The cursor is kept by the caller; the baseline snapshot is cached in memory for the current server process and, when sessionId (or ARGO_QEA_SESSION_ID) is supplied, persisted in the execution-environment sidecar (.argo/temp/qea-session-cache under the workspace, keyed by a hash of sessionId, TTL/evict pruned, session-isolated) so a new process in the same logical session can still compute an exact delta (baselineSource reports memory / session-sidecar / revision-match). If since equals the current draftRevision, unchanged:true is returned even without a cached baseline. Call with endSession:true + sessionId to clear that session cache immediately. If the baseline is unknown/evicted it returns baselineKnown:false with reset guidance instead of a full dump: do not ask the human, run qea_read_model(kind:"package", detail:"digest", budgetTokens:<n>) as the budgeted first scan and adopt its draftRevision as the new session cursor. Working-model only (canonical-projection objects are excluded from the delta).',
+    description: 'Incremental SEMANTIC draft change feed: pass since=<draftRevision from an earlier QEA tool response> to receive only added/updated/removed working-model packages, elements, relationships and diagrams changed since that revision, with minimal field-level differences (scalars as from/to; array fields such as diagram members/links as added/removed set deltas, never order). Non-semantic changes never alter draftRevision and never produce a change. The cursor is kept by the caller; the baseline snapshot is cached in memory for the current server process and, when sessionId (or ARGO_QEA_SESSION_ID) is supplied, persisted in the execution-environment sidecar (.argo/temp/qea-session-cache under the workspace, keyed by a hash of sessionId, TTL/evict pruned, session-isolated) so a new process in the same logical session can still compute an exact delta (baselineSource reports memory / session-sidecar / revision-match). If since equals the current draftRevision, unchanged:true is returned even without a cached baseline. Call with endSession:true + sessionId to clear that session cache immediately. If the baseline is unknown/evicted it returns baselineKnown:false with reset guidance instead of a full dump: do not ask the human, run qea_read_model(kind:"package", detail:"digest", budgetTokens:<n>) as the budgeted first scan and adopt its draftRevision as the new session cursor. Working-model only (canonical-projection objects are excluded from the delta). Alternatively, pass audit:{} without since to read durable history, including projection changes; audit:{mode:"sets"} lists change sets, audit:{setId} reads the events and review. Follow nextOffset when truncated.',
     inputSchema: {
       type: 'object',
       properties: {
+        audit: auditMcp.querySchema,
         since: { type: 'string', description: 'draftRevision returned by a previous QEA tool call.' },
         sessionId: { type: 'string', description: 'Optional session-scoped baseline key for one logical session across tool calls/processes (fallback env ARGO_QEA_SESSION_ID). Pass the same value on the calls that produce and consume the cursor to persist/load the baseline snapshot in the execution-environment sidecar; session ids are isolated.' },
         endSession: { type: 'boolean', description: 'With sessionId (or ARGO_QEA_SESSION_ID): immediately clear that session\'s cached baselines (memory + sidecar) and return sessionEnded:true.' },
@@ -3534,6 +3539,13 @@ async function callTool(name, args = {}, dependencies = undefined) {
       error.action = 'Set ARGO_EA_QEA or place exactly one .qea at the workspace root';
       throw error;
     }
+    const auditRead = name === 'qea_read_changes' && args.audit !== undefined;
+    const setWrite = name === 'qea_apply_mutations' && Array.isArray(args.mutations) &&
+      args.mutations.some(m=>auditMcp.setTypes.includes(m?.type));
+    if (auditRead || setWrite) {
+      const result = auditRead ? auditMcp.read(existing[0],args) : auditMcp.writeSet(existing[0],args);
+      return qeaToolResult({...result,qea:path.basename(existing[0]),savedModelOnly:true});
+    }
     const semanticQea = require('./qea-semantic-mcp.js');
     const resolved=loadSchemaBundleAndOntology(root);
     const mdgTools=require('./ea-mdg.js');
@@ -3636,6 +3648,7 @@ async function callTool(name, args = {}, dependencies = undefined) {
     const qeaOptions = { typeMapping: eaTypeMapping, ontology: resolved.ontology };
     if (typeof args.sessionId === 'string' && args.sessionId.trim() !== '') qeaOptions.sessionId = args.sessionId.trim();
     let response;
+    if (name === 'qea_apply_mutations' && args.audit !== undefined) qeaOptions.audit = auditMcp.metadata(args.audit);
     if (name === 'qea_read_model') response = semanticQea.readModel(existing[0], readArgs, qeaOptions);
     else if (name === 'qea_apply_mutations') response = semanticQea.applyMutations(existing[0], args.mutations, { dryRun: args.dryRun, ...qeaOptions });
     else if (name === 'qea_find') response = semanticQea.findModel(existing[0], args, qeaOptions);

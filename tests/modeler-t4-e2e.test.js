@@ -2840,3 +2840,89 @@ test('AT-modeler-t4-38 GIVEN SQL results WHEN selecting a row THEN synchronize p
     await page.keyboard.press('Control+u');
     assert.ok(await page.isHidden('#usage-dialog'));
   }));
+
+test('AT-modeler-t4-39 GIVEN a recorded edit WHEN reviewing the audit page THEN show object history, change sets, differences and confirmed recovery', t =>
+  connectorScenario(t, async ({page,sourceGuid}) => {
+    const auditMenu = async action => {
+      await page.click('[data-menu-trigger="audit"]');
+      await page.click('[data-action="' + action + '"]');
+    };
+    const diagram = await page.inputValue('#diagram-quick-switch');
+    const response = await page.request.post(new URL('/api/modeler/mutations',page.url()).href, {
+      data:{mutations:[{type:'updateElement',guid:sourceGuid,patch:{name:'Review Source'}}]}
+    });
+    assert.equal(response.status(),200);
+    await page.reload();
+    await waitLoaded(page);
+    await page.click('.browser-node[data-id="' + sourceGuid + '"]');
+    await auditMenu('show-history');
+    const history = page.locator('#history-list button').first();
+    await history.waitFor();
+    assert.match(await page.textContent('#history-owner'),/Review Source/);
+    await history.click();
+    await page.waitForSelector('#audit-page');
+    assert.equal(await page.innerText('#open-diagrams option:checked'),'变更与审计');
+    const details = page.locator('#audit-detail');
+    await details.getByText('Source',{exact:true}).first().waitFor();
+    assert.match(await details.textContent(),/Review Source/);
+    await page.keyboard.press('Control+u');
+    await page.waitForSelector('#usage-dialog');
+    assert.match(await page.innerText('#usage-element'), /Review Source/);
+    await page.click('#usage-cancel');
+    await page.selectOption('#audit-source','agent');
+    assert.equal(await page.locator('#audit-rows tr[data-event]').count(),0);
+    await page.selectOption('#audit-source','modeler');
+    await page.fill('#audit-query','Review Source');
+    const row = page.locator('#audit-rows tr[data-event]').first();
+    await row.locator('input').check();
+    await page.click('#audit-create');
+    await page.fill('#audit-title','Review rename');
+    await page.fill('#audit-reason','Check the new name');
+    await page.click('#audit-create-save');
+    await page.waitForSelector('#audit-sets option:checked:not([value=""])',{state:'attached'});
+    assert.match(await page.textContent('#audit-sets option:checked'), /Review rename/);
+    await page.click('#audit-review');
+    await page.selectOption('#audit-verdict','changes_requested');
+    await page.fill('#audit-comment','Restore the original name');
+    await page.click('#audit-review-save');
+    await page.getByText('Restore the original name',{exact:false}).first().waitFor();
+    await page.keyboard.press('Control+f');
+    assert.ok(await page.isHidden('#audit-page'));
+    await page.selectOption('#open-diagrams',{label:'变更与审计'});
+    await page.click('#audit-preview');
+    await page.waitForSelector('#audit-restore-dialog[open]');
+    const elementName = async () => (await fetchModel(page.url().replace(/\/$/,''))).elements.find(e=>e.ea_guid===sourceGuid).name;
+    assert.equal(await elementName(),'Review Source');
+    await page.click('#audit-restore-cancel');
+    assert.equal(await elementName(),'Review Source');
+    await page.click('#audit-preview');
+    await page.click('#audit-restore-apply');
+    await page.waitForSelector('#audit-restore-dialog',{state:'hidden'});
+    assert.equal(await elementName(),'Source');
+    await page.selectOption('#open-diagrams',diagram);
+    assert.ok(await page.isHidden('#audit-page'));
+    assert.ok(await page.isVisible('#graph-container'));
+  }));
+
+test('AT-modeler-t4-40 GIVEN an open page WHEN Agent edits externally THEN audit reads latest properties and copies semantic fields only',t=>
+  connectorScenario(t,async ({page,file,sourceGuid})=>{
+    await page.context().grantPermissions(['clipboard-read','clipboard-write']);
+    const agent=require('../argo/scripts/qea-semantic-mcp');
+    const rename=name=>agent.applyMutations(file,[{type:'updateElement',guid:sourceGuid,patch:{name}}]);
+    rename('Source Agent');
+    await page.click('[data-menu-trigger="audit"]');
+    await page.click('[data-action="audit-log"]');
+    const rows=page.locator('#audit-rows tr[data-event]');
+    await rows.first().click();
+    assert.equal(await page.inputValue('#prop-name'),'Source Agent');
+    rename('Source Agent review');
+    await page.click('#audit-refresh');
+    await rows.first().getByText('Source Agent review',{exact:true}).waitFor();
+    await rows.first().click();
+    assert.equal(await page.inputValue('#prop-name'),'Source Agent review');
+    await rows.last().click();
+    await page.click('#audit-copy');
+    await page.waitForFunction(async()=> (await navigator.clipboard.readText()).includes('qea_read_changes'));
+    const text=await page.evaluate(()=>navigator.clipboard.readText());
+    assert.doesNotMatch(text,/RectLeft|ObjectStyle|Sequence|RectBottom/);
+  }));

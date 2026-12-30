@@ -382,7 +382,7 @@ function migrateLegacyTypeMappingStereotypes(db, typeMapping) {
   return migrated;
 }
 
-function syncGraphToQea(graph, qeaPath, opts) {
+function syncGraphToQea(graph, qeaPath, opts, transactionDb) {
   const o = opts || {};
   const typeMapping = o.typeMapping && o.typeMapping.enabled ? o.typeMapping : null;
   const pruneMembership = o.pruneMembership !== false;
@@ -395,10 +395,12 @@ function syncGraphToQea(graph, qeaPath, opts) {
     deleteCandidates: 0, deleted: 0,
   };
   const t0 = nowMs();
-  const db = openQea(qeaPath);
+  const db = transactionDb || openQea(qeaPath);
   try {
     ensureMetaTable(db);
-    if (!o.dryRun) { db.exec('BEGIN IMMEDIATE'); }
+    const ownTransaction = !transactionDb && !o.dryRun;
+    if (ownTransaction) db.exec('BEGIN IMMEDIATE');
+    const finish = ownTransaction && require('./qea-audit').begin(db,'sync',{reason:'增量投影',...o.audit});
     if (!o.dryRun) { migrateLegacyTypeMappingStereotypes(db, typeMapping); }
     stages.package = nowMs();
 
@@ -977,9 +979,9 @@ function syncGraphToQea(graph, qeaPath, opts) {
       }
     }
     stages.deletes = nowMs();
-    if (!o.dryRun) { db.exec('COMMIT'); }
+    if (ownTransaction) { finish(); db.exec('COMMIT'); }
   } finally {
-    try { db.close(); } catch { /* ignore */ }
+    if (!transactionDb) try { db.close(); } catch { /* ignore */ }
   }
   stats.ms = {
     total: nowMs() - t0,
@@ -1215,11 +1217,7 @@ function deleteCanonicalForFullProjection(db, graph, classified, packageInfo) {
   } catch { /* meta table may be absent */ }
   return cleared;
 }
-function remapDraftReferencesAfterFull(qeaPath, context) {
-  const db = openQea(qeaPath);
-  try {
-    ensureMetaTable(db);
-    db.exec('BEGIN IMMEDIATE');
+function remapDraftReferencesAfterFull(db, context) {
     const newElemByCanonicalId = new Map();
     const objRows = db.prepare("SELECT o.Object_ID AS id, o.Alias AS alias, o.ea_guid AS eaGuid, (SELECT Value FROM t_objectproperties p WHERE p.Object_ID=o.Object_ID AND p.Property='schema_id' LIMIT 1) AS schemaId FROM t_object o WHERE o.Object_Type <> 'Package'").all();
     for (const r of objRows) {
@@ -1301,14 +1299,7 @@ function remapDraftReferencesAfterFull(qeaPath, context) {
         }
       }
     }
-    db.exec('COMMIT');
     return { objects: objectsRemapped, connectors: connectorsRemapped };
-  } catch (error) {
-    try { db.exec('ROLLBACK'); } catch { /* ignore */ }
-    throw error;
-  } finally {
-    try { db.close(); } catch { /* ignore */ }
-  }
 }
 function fullProjection(graph, qeaPath, opts) {
   const o = opts || {};
@@ -1316,10 +1307,14 @@ function fullProjection(graph, qeaPath, opts) {
   let wiped = null;
   let workingModel = null;
   let remapContext = null;
-  let db = null;
+  let db = null, sync, remap;
   try {
     db = openQea(qeaPath);
     ensureMetaTable(db);
+    // One commit covers removal, projection and draft remapping. Intermediate
+    // row renumbering must not appear as user edits in the journal.
+    if (!o.dryRun) db.exec('BEGIN IMMEDIATE');
+    const finish = !o.dryRun && require('./qea-audit').begin(db,'sync',{reason:'全量投影',...o.audit});
     const classified = classifyQeaContent(db, graph);
     const packageInfo = computePreservedPackages(db, classified);
     workingModel = createDraftManifest(classified, packageInfo);
@@ -1331,18 +1326,17 @@ function fullProjection(graph, qeaPath, opts) {
       draftDiagramIds: classified.draftDiagrams.map((row) => Number(row.id)),
     };
     if (!o.dryRun) {
-      db.exec('BEGIN IMMEDIATE');
       wiped = deleteCanonicalForFullProjection(db, graph, classified, packageInfo);
       ensureRootPackage(db);
+    }
+    sync = syncGraphToQea(graph, qeaPath, { dryRun: o.dryRun, allowDelete: false, typeMapping: o.typeMapping }, db);
+    if (!o.dryRun) {
+      remap = remapDraftReferencesAfterFull(db, remapContext);
+      finish();
       db.exec('COMMIT');
     }
   } finally {
     if (db) { try { db.close(); } catch { /* ignore */ } }
-  }
-  const sync = syncGraphToQea(graph, qeaPath, { dryRun: o.dryRun, allowDelete: false, typeMapping: o.typeMapping });
-  let remap = null;
-  if (!o.dryRun) {
-    remap = remapDraftReferencesAfterFull(qeaPath, remapContext);
   }
   const verification = (o.verify === false || o.dryRun) ? null : verifyQeaCanonical(graph, qeaPath);
   return {
