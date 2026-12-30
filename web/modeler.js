@@ -3575,6 +3575,100 @@ function runAutoLayout() {
   runCommand({ label: `自动布局 (${el('layout-algo').value})`, forward, inverse: before });
 }
 
+function openVisibleRelations() {
+  const diagram = state.currentDiagram;
+  if (!diagram || state.busy) return feedback('请先打开图并等待加载完成','info');
+  if (state.dirty || noteDrafts.size) return feedback('请先保存当前修改，再设置关系可见性','info');
+  closeMenus();
+  hideContextMenu();
+  const dialog = el('visibility-dialog');
+  const body = el('visibility-body');
+  const filter = el('visibility-filter');
+  const readonly = diagram.provenance === 'canonical-projection' || state.model.technologyWarnings?.blocked;
+  const caption = el('visibility-caption');
+  caption.textContent = caption.title = diagram.name || diagram.view_name || diagramLocator(diagram);
+  filter.value = '';
+  body.replaceChildren();
+  const rows = [];
+  const relations = new Map(state.model.relationships.map(r=>[r.ea_guid,r]));
+  const names = new Map(state.model.elements.map(e=>[e.ea_guid,e.name || e.ea_guid]));
+  for (const link of diagram.geometry.links) {
+    if (link.unplaced) continue;
+    const rel = relations.get(link.ea_guid);
+    const nested = Boolean(link.composition?.nested);
+    const locked = readonly || nested || !rel;
+    const row = body.insertRow();
+    row.title = link.ea_guid;
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = isVisibleLink(link);
+    box.disabled = locked;
+    row.insertCell().append(box);
+    const fields = [names.get(rel?.source_id),rel?.type,names.get(rel?.target_id),rel?.name || link.name];
+    box.setAttribute('aria-label',fields.filter(Boolean).join(' · ') || link.ea_guid);
+    for (const value of fields) {
+      const cell = row.insertCell();
+      cell.title = cell.textContent = value || '—';
+    }
+    const status = row.insertCell();
+    const entry = {link,row,box,initial:box.checked,search:[...fields,link.ea_guid].join(' ').toLowerCase()};
+    rows.push(entry);
+    entry.paint = () => {
+      status.textContent = nested ? '嵌套自动隐藏' : !rel ? '关系不可用' : box.checked ? '可见' : '隐藏';
+      row.toggleAttribute('data-muted',!box.checked);
+    };
+    entry.paint();
+    box.onchange = () => { entry.paint(); summary(); };
+    row.onclick = e => { if (e.target!==box && !locked) box.click(); };
+  }
+  function summary() {
+    const visible = rows.filter(r=>r.box.checked).length;
+    const shown = rows.filter(r=>!r.row.hidden);
+    const filtered = shown.length!==rows.length;
+    el('visibility-summary').textContent = '可见 ' + visible + ' / ' + rows.length +
+      (filtered ? ' · 筛选 ' + shown.length : '');
+    el('visibility-empty').hidden = shown.length>0;
+    el('visibility-empty').textContent = rows.length ? '没有匹配的关系' : '此图没有关系';
+    for (const id of ['visibility-all','visibility-none']) {
+      const button = el(id);
+      button.disabled = !shown.some(r=>!r.box.disabled);
+      button.textContent = (id==='visibility-all' ? '全选' : '全不选') + (filtered ? '匹配项' : '');
+    }
+  }
+  filter.oninput = () => {
+    const query = filter.value.trim().toLowerCase();
+    for (const r of rows) r.row.hidden = !r.search.includes(query);
+    summary();
+  };
+  function checkAll(checked) {
+    for (const r of rows) if (!r.row.hidden && !r.box.disabled) {
+      r.box.checked = checked;
+      r.paint();
+    }
+    summary();
+  }
+  el('visibility-all').onclick = () => checkAll(true);
+  el('visibility-none').onclick = () => checkAll(false);
+  el('visibility-hint').textContent = readonly ? '当前图只读，可查看关系的可见状态。' :
+    rows.some(r=>r.link.composition?.nested) ? '嵌套组合关系由元素位置自动隐藏。' : '';
+  el('visibility-cancel').onclick = () => dialog.close();
+  el('visibility-form').onsubmit = event => {
+    event.preventDefault();
+    dialog.close();
+    const changed = rows.filter(r=>!r.box.disabled && r.box.checked!==r.initial);
+    if (!changed.length) return;
+    if (state.currentDiagram!==diagram || state.busy) return feedback('当前图已变化，请重新设置','info');
+    const changes = undo => changed.map(({link,box,initial})=>({
+      type:(undo ? initial : box.checked) ? 'addExistingRelationshipToDiagram' : 'removeExistingRelationshipFromDiagram',
+      diagramGuid:diagramLocator(diagram),guid:link.ea_guid,
+    }));
+    runCommand({label:'设置可见的关系',forward:changes(false),inverse:changes(true),viewport:connectors.viewport()});
+  };
+  summary();
+  dialog.showModal();
+  el('visibility-grid').scrollTop = 0;
+}
+
 function runReroute() {
   const diagram = state.currentDiagram;
   if (!diagram || state.busy) return feedback('请先打开图并等待加载完成', 'error');
@@ -3777,6 +3871,7 @@ function openShortcutsDialog() {
     '<tr><td>Ctrl+C</td><td>将画布选区及内部连线复制为 PNG 图片</td></tr>',
     '<tr><td>Ctrl+U</td><td>查找选中元素所在的图，双击或按回车打开并居中</td></tr>',
     '<tr><td>Ctrl+S</td><td>保存当前注释或表单。在属性窗口中保存所有已修改的行</td></tr>',
+    '<tr><td>Ctrl+Shift+I</td><td>设置当前图可见的关系</td></tr>',
     '<tr><td>Ctrl+Shift+A / C / D</td><td>选中连线后切换自动路由、自定义或直连</td></tr>',
     '<tr><td>Ctrl + 单击</td><td>在自定义或正交线上添加拐点，单击已有拐点移除</td></tr>',
     '<tr><td>Ctrl+Z</td><td>撤销上一步建模操作（写入 .qea 的原子反向变更）</td></tr>',
@@ -3871,6 +3966,7 @@ function openContextMenu(clientX, clientY, target) {
         }
       }
     }
+    addContextItem(menu, '设置可见的关系…  Ctrl+Shift+I', 'visible-relations', null);
     addContextItem(menu, '自动布局与布线', 'layout', null);
     addContextItem(menu, '全图自动布线…', 'route', null);
     addContextItem(menu, '适应画布', 'fit', null);
@@ -4020,6 +4116,7 @@ function handleAction(action, payload) {
         addSelectedToView();
       }
       break;
+    case 'visible-relations': return openVisibleRelations();
     case 'restore-links': {
       const diagramGuid = diagramLocator(state.currentDiagram);
       const changes = type => payload.map(link=>({type,diagramGuid,guid:link.ea_guid}));
@@ -4583,13 +4680,19 @@ function bindEvents() {
   el('dialog-close').addEventListener('click', closeDialog);
   el('dialog-backdrop').addEventListener('click', (event) => { if (event.target === el('dialog-backdrop')) closeDialog(); });
 
+  window.addEventListener('keydown', event => {
+    if (!event.ctrlKey || !event.shiftKey || event.altKey || event.key.toLowerCase()!=='i') return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat && !document.querySelector('dialog[open]') && el('dialog-backdrop').hidden) openVisibleRelations();
+  },true);
   bindSplitter('split-left', 'left');
   bindSplitter('split-right', 'right');
 
   window.addEventListener('keydown', (event) => {
     const tag = (event.target && event.target.tagName) || '';
     const editing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag);
-    if (el('mdg-dialog').open || el('project-dialog').open || el('model-action').open || el('usage-dialog').open || el('appearance-dialog').open || el('route-dialog').open || el('attribute-dialog').open || el('browser-dialog').open || (!relationshipMenu.hidden && event.key !== 'Escape')) return;
+    if (el('visibility-dialog').open || el('mdg-dialog').open || el('project-dialog').open || el('model-action').open || el('usage-dialog').open || el('appearance-dialog').open || el('route-dialog').open || el('attribute-dialog').open || el('browser-dialog').open || (!relationshipMenu.hidden && event.key !== 'Escape')) return;
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'c' &&
         !editing && !event.target.isContentEditable && !inspectorTarget && el('dialog-backdrop').hidden &&
         window.getSelection()?.isCollapsed && state.graph && state.selection) {

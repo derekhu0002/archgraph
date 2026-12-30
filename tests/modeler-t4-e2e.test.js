@@ -2444,3 +2444,60 @@ test('AT-modeler-t4-28 GIVEN an implicit edge WHEN hiding, restoring and undoing
     await line.waitFor({state:'attached'});
     assert.equal(queryDb(file,d=>d.prepare('SELECT count(*) n FROM t_connector').get().n),1);
   }));
+
+test('AT-modeler-t4-29 GIVEN visible and hidden relationships WHEN applying the visibility dialog THEN cancel is inert and one undo restores the diagram',t=>
+  connectorScenario(t,async ({page,file,sourceGuid,targetGuid,line})=>{
+    const diagramGuid=await page.inputValue('#diagram-quick-switch');
+    const second='{'+require('node:crypto').randomUUID().toUpperCase()+'}';
+    const added=await page.request.post(new URL('/api/modeler/mutations',page.url()).href,{data:{mutations:[
+      {type:'addRelationship',diagramGuid,relationship:{ea_guid:second,name:'other',type:'Association',sourceGuid,targetGuid}},
+      {type:'removeExistingRelationshipFromDiagram',diagramGuid,guid:second},
+    ]}});
+    assert.equal(added.status(),200,await added.text());
+    const db=new (require('node:sqlite').DatabaseSync)(file);
+    db.exec("DELETE FROM t_diagramlinks WHERE Hidden=0");
+    db.close();
+    await page.reload();
+    await waitLoaded(page);
+    const dialog=page.locator('#visibility-dialog');
+    const uses=dialog.getByRole('row').filter({hasText:'uses'}).locator('input');
+    const other=dialog.getByRole('row').filter({hasText:'other'}).locator('input');
+    const open=async()=>{await page.keyboard.press('Control+Shift+i');await dialog.waitFor({timeout:4000});};
+    const edge=page.locator('[data-connector-guid="'+second+'"]').first();
+    await open();
+    assert.equal(await dialog.locator('tbody tr').count(),2);
+    assert.equal(await uses.isChecked(),true);
+    assert.equal(await other.isChecked(),false);
+    await dialog.locator('#visibility-filter').fill('uses');
+    await dialog.locator('#visibility-none').click();
+    assert.equal(await uses.isChecked(),false);
+    await dialog.locator('#visibility-all').click();
+    await dialog.locator('#visibility-filter').fill('');
+    assert.equal(await uses.isChecked(),true);
+    assert.equal(await other.isChecked(),false);
+    await uses.uncheck();
+    await other.check();
+    await dialog.getByText('取消',{exact:true}).click();
+    assert.equal(queryDb(file,d=>d.prepare('SELECT count(*) n FROM t_diagramlinks').get().n),1);
+    await page.click('[data-menu="view"] > button');
+    await page.click('#menu-view [data-action="visible-relations"]');
+    assert.equal(await uses.isChecked(),true);
+    assert.equal(await other.isChecked(),false);
+    await uses.uncheck();
+    await other.check();
+    await dialog.getByText('确定',{exact:true}).click();
+    await edge.waitFor({state:'attached'});
+    assert.equal(await line.count(),0);
+    await page.click('#btn-undo');
+    await line.waitFor({state:'attached'});
+    assert.equal(await edge.count(),0);
+    await page.click('#btn-redo');
+    await edge.waitFor({state:'attached'});
+    await page.reload();
+    await waitLoaded(page);
+    await open();
+    assert.equal(await uses.isChecked(),false);
+    assert.equal(await other.isChecked(),true);
+    await page.keyboard.press('Escape');
+    assert.equal(await dialog.isVisible(),false);
+  }));
