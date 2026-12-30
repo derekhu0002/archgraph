@@ -54,12 +54,12 @@
     #search-results .search-empty { padding:8px; color:var(--muted); font-size:12px; }
     .topbar-actions { margin-left:auto; display:flex; gap:10px; align-items:center; flex-wrap:wrap; justify-content:flex-end; }
 
-    #toolbar { display:flex; gap:6px; flex-wrap:wrap; align-items:center; padding:5px 12px; border-bottom:1px solid var(--line); background:#f4f4f4; }
-    #toolbar button { padding:4px 8px; font-size:12px; }
-    #toolbar select { width:auto; padding:4px 6px; font-size:12px; }
-    #toolbar label.inline { display:inline-flex; gap:6px; align-items:center; margin:0; color:var(--muted); font-size:12px; }
-    #toolbar label.inline select { width:auto; }
-
+    #diagram-path { display:flex; align-items:center; gap:5px; padding:0 12px; height:29px; flex:none; background:var(--panel,#f4f4f4); border-bottom:1px solid var(--line); font-size:12px; }
+    #diagram-ancestors { color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    #diagram-path select { field-sizing:content; width:auto; max-width:55%; padding:2px 4px; font:inherit; color:inherit; background:transparent; border:0; cursor:pointer; }
+    #diagram-path select:hover { background:var(--hover,#eee); }
+    .menu-dropdown .menu-setting { display:flex; align-items:center; gap:12px; margin:0; padding:4px 10px 4px 31px; white-space:nowrap; color:inherit; }
+    .menu-setting select { margin-left:auto; width:130px; padding:2px; font:inherit; }
     #zoom-display { min-width:44px; text-align:center; font-size:12px; color:var(--muted); }
 
     #workspace { flex:1; min-height:0; display:grid; grid-template-columns:var(--left-width) 5px minmax(0,1fr) 5px var(--right-width); position:relative; }
@@ -196,24 +196,6 @@
     .menu-trigger { color:white; padding:4px 12px; }
     .menu.open .menu-trigger, .menu-trigger:hover:not(:disabled) { color:#163750; background:#f2f5f8; }
     #search-box { max-width:250px; margin-left:auto; color:var(--text); }
-    #toolbar { gap:2px; padding:2px 5px; background:#eee; }
-    #toolbar button, #toolbar select { padding:1px 4px; height:23px; }
-    #toolbar button:not(.active) { border-color:transparent; }
-    #toolbar select, #toolbar label.inline select { max-width:132px; }
-    #toolbar #diagram-quick-switch { width:210px; max-width:24vw; }
-    .tool-group { display:flex; gap:2px; align-items:center; border-inline-start:1px solid #c6cbd1; padding-inline:3px; white-space:nowrap; }
-    .tool-group:first-child { border:none; }
-    @media (max-width:1550px) {
-      #toolbar .tool-group { gap:1px; padding-inline:2px; }
-      #toolbar .tool-group button { padding-inline:2px; }
-      #toolbar .tool-group #diagram-quick-switch { width:155px; }
-      #toolbar .tool-group select { max-width:106px; }
-    }
-    @media(min-width:1390px) {
-      #toolbar #diagram-quick-switch { width:180px; }
-      #toolbar select, #toolbar label.inline select { max-width:108px; }
-      #toolbar button { padding-inline:3px; }
-    }
     #workspace { background:#e5e5e5; }
     #document { min-width:0; min-height:0; display:grid; grid-template-rows:31px minmax(0,1fr); position:relative; }
     #document { grid-template-columns:27px auto minmax(0,1fr); }
@@ -301,7 +283,7 @@
     #statusbar { flex-wrap:nowrap; white-space:nowrap; overflow:auto; min-height:24px; padding:2px 6px; gap:9px; }
     #status-file, #status-schema, #status-selection { overflow:hidden; text-overflow:ellipsis; }
     @media(max-width:1200px) { #status-draft { display:none; } }
-    @media(max-width:760px) { #brand { display:none; } #toolbar { flex-wrap:nowrap; overflow:auto; } #toolbar > * { flex:none; } }
+    @media(max-width:760px) { #brand { display:none; } }
     #quick-link { position:absolute; width:22px; height:26px; padding:0; z-index:9; cursor:crosshair; touch-action:none; border:1px solid transparent; background:#ffffffcf; }
     #quick-link:hover { border-color:#80a6c6; background:#e4f1fe; }
     #quick-link svg { fill:white; stroke:#333; stroke-width:1.4; }
@@ -445,9 +427,8 @@
     #views .attribute-row:hover { background:#dfefff; }
     .node-caption .attribute-line { border-top:1px solid #888; margin-top:3px; text-align:left; }
 
-    .dock-stack,.dock-edge,.dock-pin,#reset-docks { display:none }
+    .dock-stack,.dock-edge,.dock-pin { display:none }
     @media(min-width:901px) {
-      #reset-docks { display:inline-block }
       #workspace.docking {
         --west:0px; --east:0px; --north:0px; --south:0px;
         padding:var(--rail-top) var(--rail-right) var(--rail-bottom) var(--rail-left);
@@ -552,7 +533,7 @@
     }
     #env-warning { color:#8a4600; background:#fff1c6; padding:2px 6px; white-space:nowrap; }
     .choosing-project #project-dialog { position:fixed; inset:50px 0 0; margin:auto; max-height:calc(100vh - 60px); }
-    .choosing-project :is(#search-box,#workspace,#toolbar,#statusbar > :not(#env-warning),.menu:not([data-menu=file])) { display:none; }
+    .choosing-project :is(#search-box,#workspace,#diagram-path,#statusbar > :not(#env-warning),.menu:not([data-menu=file])) { display:none; }
     .choosing-project #statusbar { margin-top:auto; }
     .choosing-project #menu-file li:not(:has([data-action="environment"])) { display:none; }
     #env-dialog { width:min(810px,96vw); padding:0; max-height:94vh; border:1px solid #6683a1; color:#223548; background:#f3f5f8; box-shadow:0 9px 28px #193e6544; }
@@ -674,9 +655,9 @@
         <ul class="menu-dropdown" id="menu-file" role="menu" aria-label="文件">
           <li class="menu-section" role="presentation">项目</li>
           <li><button type="button" role="menuitem" data-action="open-project">打开项目…<kbd>Ctrl+O</kbd></button></li>
-          <li><button type="button" role="menuitem" data-action="refresh">刷新模型</button></li>
+          <li><button type="button" role="menuitem" id="btn-refresh" data-action="refresh">刷新模型</button></li>
           <li class="menu-section" role="presentation">数据</li>
-          <li><button type="button" role="menuitem" data-action="export-json">导出模型为 JSON…</button></li>
+          <li><button type="button" role="menuitem" id="btn-export" data-action="export-json">导出模型为 JSON…</button></li>
           <li><button type="button" role="menuitem" data-action="technologies">MDG 技术管理…</button></li>
           <li class="menu-section" role="presentation">ArchGraph</li>
           <li><button type="button" role="menuitem" data-action="environment">环境配置…</button></li>
@@ -687,26 +668,27 @@
         <button type="button" class="menu-trigger" data-menu-trigger="edit" aria-haspopup="menu" aria-expanded="false">编辑</button>
         <ul class="menu-dropdown" id="menu-edit" role="menu" aria-label="编辑">
           <li class="menu-section" role="presentation">操作</li>
-          <li><button type="button" role="menuitem" data-action="undo">撤销<kbd>Ctrl+Z</kbd></button></li>
-          <li><button type="button" role="menuitem" data-action="redo">重做<kbd>Ctrl+Y</kbd></button></li>
+          <li><button type="button" role="menuitem" id="btn-undo" data-action="undo">撤销<kbd>Ctrl+Z</kbd></button></li>
+          <li><button type="button" role="menuitem" id="btn-redo" data-action="redo">重做<kbd>Ctrl+Y</kbd></button></li>
           <li><button type="button" role="menuitem" data-action="escape">取消选择<kbd>Esc</kbd></button></li>
           <li class="menu-section" role="presentation">查找</li>
           <li><button type="button" role="menuitem" data-action="search">搜索模型…<kbd>Ctrl+F</kbd></button></li>
           <li><button type="button" role="menuitem" data-action="find-in-project">在项目浏览器中定位<kbd>Alt+G</kbd></button></li>
           <li><button type="button" role="menuitem" data-action="find-usage">在图中查找…<kbd>Ctrl+U</kbd></button></li>
           <li class="menu-section" role="presentation">模型</li>
-          <li><button type="button" role="menuitem" data-action="delete-selected">从模型删除选中项…</button></li>
+          <li><button type="button" role="menuitem" id="btn-delete-selected" data-action="delete-selected">从模型删除选中项…</button></li>
         </ul>
       </div>
       <div class="menu" data-menu="create">
         <button type="button" class="menu-trigger" data-menu-trigger="create" aria-haspopup="menu" aria-expanded="false">设计</button>
         <ul class="menu-dropdown" id="menu-create" role="menu" aria-label="设计">
           <li class="menu-section" role="presentation">新建</li>
-          <li><button type="button" role="menuitem" data-action="focus-new-diagram">新建图…</button></li>
-          <li><button type="button" role="menuitem" data-action="focus-new-element">新建元素…</button></li>
-          <li><button type="button" role="menuitem" data-action="focus-new-relationship">新建关系…</button></li>
+          <li><button type="button" role="menuitem" id="btn-new-view" data-action="focus-new-diagram">新建图…</button></li>
+          <li><button type="button" role="menuitem" id="btn-new-element" data-action="focus-new-element">新建元素…</button></li>
+          <li><button type="button" role="menuitem" id="btn-new-relationship" data-action="focus-new-relationship">新建关系…</button></li>
           <li class="menu-section" role="presentation">连接</li>
-          <li><button type="button" role="menuitem" data-action="connect-mode">拖拽连线模式</button></li>
+          <li><label class="menu-setting">关系类型<select id="connect-type"></select></label></li>
+          <li><button type="button" role="menuitem" id="btn-connect-mode" data-action="connect-mode">拖拽连线模式</button></li>
         </ul>
       </div>
       <div class="menu" data-menu="view">
@@ -714,12 +696,16 @@
         <ul class="menu-dropdown" id="menu-view" role="menu" aria-label="视图">
           <li class="menu-section" role="presentation">当前图</li>
           <li><button type="button" role="menuitem" data-action="manage-members">管理图中元素和关系…</button></li>
+          <li><label class="menu-setting">突出显示<select id="diagram-filter" title="关系：仅突出选中元素及直接相连的元素和连线">
+          <option value="none">无</option>
+          <option value="relationships">关系</option>
+        </select></label></li>
           <li><button type="button" role="menuitem" data-action="visible-relations">设置可见的关系…<kbd>Ctrl+Shift+I</kbd></button></li>
           <li class="menu-section" role="presentation">缩放</li>
-          <li><button type="button" role="menuitem" data-action="fit">适应画布</button></li>
-          <li><button type="button" role="menuitem" data-action="zoom-reset">实际大小 100%</button></li>
-          <li><button type="button" role="menuitem" data-action="zoom-in">放大</button></li>
-          <li><button type="button" role="menuitem" data-action="zoom-out">缩小</button></li>
+          <li><button type="button" role="menuitem" id="btn-fit" data-action="fit">适应画布</button></li>
+          <li><button type="button" role="menuitem" id="btn-zoom-reset" data-action="zoom-reset">实际大小 100%</button></li>
+          <li><button type="button" role="menuitem" id="btn-zoom-in" data-action="zoom-in">放大</button></li>
+          <li><button type="button" role="menuitem" id="btn-zoom-out" data-action="zoom-out">缩小</button></li>
         </ul>
       </div>
       <div class="menu" data-menu="layout">
@@ -727,24 +713,29 @@
         <ul class="menu-dropdown" id="menu-layout" role="menu" aria-label="布局">
           <li class="menu-section" id="drawing-style-heading" role="presentation">图形风格</li>
           <li class="menu-section" role="presentation">排列</li>
-          <li><button type="button" role="menuitem" data-action="layout">自动布局与布线</button></li>
+          <li><label class="menu-setting">布局算法<select id="layout-algo" title="布局算法">
+        <option value="layered">分层布局</option>
+        <option value="force">力导向布局</option>
+        <option value="grid">网格布局</option>
+      </select></label></li>
+          <li><button type="button" role="menuitem" id="btn-layout" data-action="layout">自动布局与布线</button></li>
           <li class="menu-section" role="presentation">连线</li>
-          <li><button type="button" role="menuitem" data-action="route">全图自动布线…</button></li>
+          <li><button type="button" role="menuitem" id="btn-route" data-action="route">全图自动布线…</button></li>
           <li><button type="button" role="menuitem" data-action="refresh-auto">刷新自动路由</button></li>
           <li><button type="button" role="menuitem" data-action="auto-all">全图切换为自动路由…</button></li>
           <li class="menu-section" role="presentation">对齐</li>
-          <li><button type="button" role="menuitem" data-action="toggle-grid">显示网格</button></li>
-          <li><button type="button" role="menuitem" data-action="toggle-snap">对齐吸附</button></li>
-          <li><button type="button" role="menuitem" data-action="toggle-guides">对齐辅助线</button></li>
+          <li><button type="button" role="menuitem" id="btn-grid" data-action="toggle-grid">显示网格</button></li>
+          <li><button type="button" role="menuitem" id="btn-snap" data-action="toggle-snap">对齐吸附</button></li>
+          <li><button type="button" role="menuitem" id="btn-guides" data-action="toggle-guides">对齐辅助线</button></li>
         </ul>
       </div>
       <div class="menu" data-menu="window">
         <button type="button" class="menu-trigger" data-menu-trigger="window" aria-haspopup="menu" aria-expanded="false">窗口</button>
         <ul class="menu-dropdown" id="menu-window" role="menu" aria-label="窗口">
           <li class="menu-section" role="presentation">建模</li>
-          <li><button type="button" role="menuitem" data-action="toggle-left">浏览器</button></li>
+          <li><button type="button" role="menuitem" id="btn-toggle-left" data-action="toggle-left">浏览器</button></li>
           <li><button type="button" role="menuitem" data-action="show-toolbox">工具箱</button></li>
-          <li><button type="button" role="menuitem" data-action="toggle-right">特性</button></li>
+          <li><button type="button" role="menuitem" id="btn-toggle-right" data-action="toggle-right">特性</button></li>
           <li><button type="button" role="menuitem" data-action="show-attributes">特征（属性）</button></li>
           <li><button type="button" role="menuitem" data-action="show-tests">测试（测试用例）</button></li>
           <li><button type="button" role="menuitem" data-action="show-notes">注释</button></li>
@@ -753,7 +744,7 @@
           <li><button type="button" role="menuitem" data-action="show-overview">平移和缩放</button></li>
           <li id="skin-heading" class="menu-section" role="presentation">界面皮肤</li>
           <li class="menu-section" role="presentation">工作区</li>
-          <li><button type="button" role="menuitem" data-action="reset-docks">重置窗口布局</button></li>
+          <li><button type="button" role="menuitem" id="reset-docks" data-action="reset-docks">重置窗口布局</button></li>
         </ul>
       </div>
       <div class="menu" data-menu="help">
@@ -774,59 +765,10 @@
     </div>
   </header>
 
-  <div id="toolbar" role="toolbar" aria-label="建模工具栏">
-    <div class="tool-group" role="group" aria-label="项目">
-      <button id="btn-export" title="导出模型 JSON">导出</button>
-      <button id="btn-refresh">刷新</button>
-    </div>
-    <div class="tool-group" role="group" aria-label="编辑">
-      <button id="btn-undo" disabled title="撤销 (Ctrl+Z)">撤销</button>
-      <button id="btn-redo" disabled title="重做 (Ctrl+Y)">重做</button>
-      <button id="btn-delete-selected" title="从模型删除选中项">删除</button>
-    </div>
-    <div class="tool-group" role="group" aria-label="窗口">
-      <button id="btn-toggle-left" title="显示/隐藏左栏">浏览器</button>
-      <button id="reset-docks" title="还原窗口布局">重置布局</button>
-      <button id="btn-toggle-right" title="显示/隐藏右栏">特性</button>
-    </div>
-    <div class="tool-group" role="group" aria-label="设计">
-      <button id="btn-new-element" title="新建元素">＋元素</button>
-      <button id="btn-new-relationship" title="新建关系">＋关系</button>
-      <button id="btn-new-view" title="新建视图">＋视图</button>
-    </div>
-    <div class="tool-group" role="group" aria-label="连接">
-      <button id="btn-connect-mode" title="开启后从一个元素拖拽到另一个元素创建关系">拖拽连线</button>
-      <label class="inline">类型 <select id="connect-type"></select></label>
-    </div>
-    <div class="tool-group" role="group" aria-label="视图">
-      <select id="diagram-quick-switch" title="快速切换视图"></select>
-      <button id="btn-zoom-out" title="缩小">−</button>
-      <span id="zoom-display">100%</span>
-      <button id="btn-zoom-in" title="放大">＋</button>
-      <button id="btn-zoom-reset" title="实际大小 100%">100%</button>
-      <button id="btn-fit">适应画布</button>
-      <label class="inline">过滤
-        <select id="diagram-filter" title="关系：仅突出选中元素及直接相连的元素和连线">
-          <option value="none">无</option>
-          <option value="relationships">关系</option>
-        </select>
-      </label>
-    </div>
-    <div class="tool-group" role="group" aria-label="对齐">
-      <button id="btn-grid" title="显示/隐藏网格">网格</button>
-      <button id="btn-snap" class="active" title="元素吸附到 20 px 网格，直连和自定义线段接近水平或垂直时自动对齐">吸附</button>
-      <button id="btn-guides" class="active" title="对齐辅助线">辅助线</button>
-    </div>
-    <div class="tool-group" role="group" aria-label="布局">
-      <select id="layout-algo" title="布局算法">
-        <option value="layered">分层布局</option>
-        <option value="force">力导向布局</option>
-        <option value="grid">网格布局</option>
-      </select>
-      <button id="btn-layout" title="自动布局与布线">自动布局</button>
-      <button id="btn-route" title="全图自动布线，不移动元素">自动布线…</button>
-    </div>
-  </div>
+  <nav id="diagram-path" aria-label="当前图路径">
+    <span id="diagram-ancestors"></span>
+    <select id="diagram-quick-switch" aria-label="快速切换图"></select>
+  </nav>
 
   <main id="workspace">
     <section id="trace-pane" tabindex="-1" aria-label="追溯 Traceability">
@@ -1014,7 +956,7 @@
     <span id="status-schema"></span>
     <span id="status-draft"></span>
     <span id="status-selection">未选中对象</span>
-    <span id="status-zoom">缩放 100%</span>
+    <span id="status-zoom">缩放 <span id="zoom-display">100%</span></span>
     <span id="status-counts"></span>
     <span id="status-mode"></span>
     <span style="flex:1"></span>

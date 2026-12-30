@@ -1,4 +1,5 @@
 'use strict';
+const { menuClick, menuSelect } = require('./modeler-menu');
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -102,7 +103,7 @@ async function createViewViaUi(page, name, type = 'Logical') {
 }
 
 async function createElementViaUi(page, name, type, description = '') {
-  if (!await page.isVisible('#new-el-name')) await page.click('#btn-new-element');
+  if (!await page.isVisible('#new-el-name')) await menuClick(page, '#btn-new-element');
   await page.fill('#new-el-name', name);
   await page.selectOption('#new-el-type', type);
   await page.fill('#new-el-desc', description);
@@ -148,15 +149,23 @@ test('AT-modeler-t4-01：EA 风格外壳/菜单工具栏状态栏/搜索导航�
 
     // GIVEN a loaded workspace WHEN viewed at desktop width THEN the diagram has a light drafting surface and docked inspector.
     assert.equal(await page.locator('#graph-container').evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(255, 255, 255)');
-    assert.ok((await page.locator('#toolbar').boundingBox()).height <= 58);
+    assert.ok((await page.locator('#diagram-path').boundingBox()).height <= 32);
+    assert.equal(await page.locator('#toolbar, #diagram-path button').count(), 0);
+    assert.match(await page.textContent('#diagram-ancestors'), /isolated\.qea/);
+    await menuSelect(page, '#layout-algo', 'grid');
+    await menuSelect(page, '#layout-algo', 'layered');
+    await page.keyboard.press('Escape');
     assert.ok(await page.locator('#overview').isVisible());
     assert.ok(await page.locator('#sheet-title').isVisible());
-    // shell: menu bar, toolbar, three-column workspace, status bar
+    // shell: menu bar, diagram path, three-column workspace, status bar
     for (const menu of ['file', 'edit', 'view', 'create', 'help']) {
       assert.equal(await page.locator(`.menu-trigger[data-menu-trigger="${menu}"]`).isVisible(), true, `menu ${menu} visible`);
     }
-    for (const id of ['#toolbar', '#left', '#right', '#graph-container', '#statusbar', '#btn-undo', '#btn-redo', '#btn-layout', '#btn-fit', '#btn-connect-mode', '#btn-toggle-left', '#btn-toggle-right', '#btn-grid', '#btn-snap', '#btn-guides', '#btn-zoom-in', '#btn-zoom-out', '#btn-zoom-reset']) {
-      assert.equal(await page.locator(id).isVisible(), true, `${id} visible in EA-style shell`);
+    for (const id of ['#diagram-path', '#left', '#right', '#graph-container', '#statusbar']) {
+      assert.equal(await page.locator(id).isVisible(), true);
+    }
+    for (const id of ['#btn-undo', '#btn-redo', '#btn-layout', '#btn-fit', '#btn-connect-mode', '#btn-toggle-left', '#btn-toggle-right', '#btn-grid', '#btn-snap', '#btn-guides', '#btn-zoom-in', '#btn-zoom-out', '#btn-zoom-reset']) {
+      assert.equal(await page.locator('.menu-dropdown ' + id).count(), 1, id);
     }
     assert.match(await page.locator('#status-file').innerText(), /isolated\.qea/, 'status bar shows current .qea path');
     assert.match(await page.locator('#save-status').innerText(), /已保存/);
@@ -179,7 +188,7 @@ test('AT-modeler-t4-01：EA 风格外壳/菜单工具栏状态栏/搜索导航�
     // panel collapse/restore + splitter resize
     const canvasBefore = await page.locator('#canvas-wrap').boundingBox();
     const leftBefore = await page.locator('#left').boundingBox();
-    await page.click('#btn-toggle-left');
+    await menuClick(page, '#btn-toggle-left');
     assert.equal(await page.locator('#left').isHidden(), true, 'left panel collapses');
     assert.ok(await page.isVisible('#attributes-pane'), 'the independently pinned attributes pane stays open');
     await page.click('#attributes-pane .dock-pin');
@@ -187,11 +196,11 @@ test('AT-modeler-t4-01：EA 风格外壳/菜单工具栏状态栏/搜索导航�
     assert.ok(canvasAfter.width > canvasBefore.width, 'canvas expands when the last left dock collapses');
     await page.locator('[data-reveal="attributes-pane"]').hover();
     await page.click('#attributes-pane .dock-pin');
-    await page.click('#btn-toggle-left');
+    await menuClick(page, '#btn-toggle-left');
     assert.equal(await page.locator('#left').isVisible(), true, 'left panel restores');
-    await page.click('#btn-toggle-right');
+    await menuClick(page, '#btn-toggle-right');
     assert.equal(await page.locator('#right').isHidden(), true, 'right panel collapses');
-    await page.click('#btn-toggle-right');
+    await menuClick(page, '#btn-toggle-right');
     assert.equal(await page.locator('#right').isVisible(), true, 'right panel restores');
     const splitterBox = await page.locator('#split-left').boundingBox();
     await page.mouse.move(splitterBox.x + splitterBox.width / 2, splitterBox.y + 200);
@@ -202,7 +211,7 @@ test('AT-modeler-t4-01：EA 风格外壳/菜单工具栏状态栏/搜索导航�
     assert.ok(leftResized.width > leftBefore.width + 40, 'left splitter resizes panel width');
 
     // main modeling flow: create view, elements, relationship via EA-style entries
-    await page.click('#btn-new-view');
+    await menuClick(page, '#btn-new-view');
     assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'new-diagram-name', 'new view menu focuses name field');
     await createViewViaUi(page, 'T4 Main View', 'Logical');
     let model = await fetchModel(base);
@@ -219,7 +228,7 @@ test('AT-modeler-t4-01：EA 风格外壳/菜单工具栏状态栏/搜索导航�
     const serviceEl = model.elements.find((entry) => entry.name === 'Service');
     assert.ok(client && serviceEl);
 
-    await page.click('#btn-new-relationship');
+    await menuClick(page, '#btn-new-relationship');
     await page.selectOption('#new-rel-source', client.ea_guid);
     await page.selectOption('#new-rel-target', serviceEl.ea_guid);
     await page.selectOption('#new-rel-type', 'Association');
@@ -240,13 +249,13 @@ test('AT-modeler-t4-01：EA 风格外壳/菜单工具栏状态栏/搜索导航�
     assert.notEqual((await panTarget.boundingBox()).x, beforePan.x);
     await page.click('#map-fit');
 
-    // toolbar zoom / grid / snap / guides / export
+    // menu zoom / grid / snap / guides / export
     const zoomBefore = await page.locator('#zoom-display').innerText();
-    await page.click('#btn-zoom-in');
+    await menuClick(page, '#btn-zoom-in');
     await page.waitForFunction((prev) => document.getElementById('zoom-display').textContent !== prev, zoomBefore);
-    await page.click('#btn-zoom-reset');
+    await menuClick(page, '#btn-zoom-reset');
     await page.waitForFunction(() => document.getElementById('zoom-display').textContent === '100%');
-    await page.click('#btn-fit');
+    await menuClick(page, '#btn-fit');
     const panCanvasBox = await page.locator('#canvas-wrap').boundingBox();
     const panNodeBefore = await page.locator(`[data-modeler-guid="${client.ea_guid}"]`).boundingBox();
     const panHintBox = await page.locator('#canvas-hint').boundingBox();
@@ -271,24 +280,24 @@ test('AT-modeler-t4-01：EA 风格外壳/菜单工具栏状态栏/搜索导航�
     await page.mouse.up({ button: 'middle' });
     const panNodeAfter = await page.locator(`[data-modeler-guid="${client.ea_guid}"]`).boundingBox();
     assert.ok(Math.abs(panNodeAfter.x - panNodeBefore.x) > 5 || Math.abs(panNodeAfter.y - panNodeBefore.y) > 5, 'middle-dragging blank canvas pans the view');
-    await page.click('#btn-fit');
+    await menuClick(page, '#btn-fit');
     // GIVEN the default dotted sheet WHEN toggled off THEN the grid disappears.
     assert.equal(await page.locator('#graph-container').evaluate(node => node.classList.contains('grid-on')), true);
-    await page.click('#btn-grid');
+    await menuClick(page, '#btn-grid');
     assert.equal(await page.locator('#graph-container').evaluate(node => node.classList.contains('grid-on')), false);
-    await page.click('#btn-grid');
+    await menuClick(page, '#btn-grid');
     assert.equal(await page.locator('#graph-container').evaluate((node) => node.classList.contains('grid-on')), true, 'grid overlay enabled');
     assert.equal(await page.locator('#btn-grid').evaluate((node) => node.classList.contains('active')), true);
-    await page.click('#btn-grid');
+    await menuClick(page, '#btn-grid');
     assert.equal(await page.locator('#graph-container').evaluate((node) => node.classList.contains('grid-on')), false);
-    await page.click('#btn-snap');
+    await menuClick(page, '#btn-snap');
     assert.equal(await page.locator('#btn-snap').evaluate((node) => node.classList.contains('active')), false, 'snap toggle off');
-    await page.click('#btn-snap');
+    await menuClick(page, '#btn-snap');
     assert.equal(await page.locator('#btn-snap').evaluate((node) => node.classList.contains('active')), true, 'snap toggle on');
-    await page.click('#btn-guides');
+    await menuClick(page, '#btn-guides');
     assert.equal(await page.locator('#btn-guides').evaluate((node) => node.classList.contains('active')), false, 'guides toggle off');
-    await page.click('#btn-guides');
-    await page.click('#btn-export');
+    await menuClick(page, '#btn-guides');
+    await menuClick(page, '#btn-export');
     await waitFeedback(page, '模型已导出 JSON', 'ok');
 
     // relationship editing via property panel
@@ -335,8 +344,8 @@ test('AT-modeler-t4-01：EA 风格外壳/菜单工具栏状态栏/搜索导航�
     assert.equal(Math.abs(moved.top % 20), 0, 'snapped top coordinate is a 20px multiple');
     assert.ok(moved.right > moved.left && moved.top > moved.bottom);
 
-    // auto layout through toolbar/menu
-    await page.click('#btn-layout');
+    // auto layout through menu
+    await menuClick(page, '#btn-layout');
     await waitFeedback(page, '自动布局 (layered)', 'ok');
     model = await fetchModel(base);
     assert.equal(model.diagrams.find((entry) => entry.ea_guid === diagram.ea_guid).geometry.elements.length, 2);
@@ -439,11 +448,11 @@ test('AT-modeler-t4-01：EA 风格外壳/菜单工具栏状态栏/搜索导航�
 
     // drag-connect mode with clear overlay / source / target feedback
     await page.keyboard.press('Escape');
-    await page.click('#btn-connect-mode');
+    await menuClick(page, '#btn-connect-mode');
     assert.equal(await page.locator('#btn-connect-mode').evaluate((node) => node.classList.contains('active')), true);
     assert.equal(await page.locator('#canvas-wrap').evaluate((node) => node.classList.contains('connect-mode')), true);
     assert.match(await page.locator('#status-mode').innerText(), /连线模式/);
-    await page.selectOption('#connect-type', 'Association');
+    await menuSelect(page, '#connect-type', 'Association');
     const nodeA = await page.locator(`[data-modeler-guid="${client.ea_guid}"]`).boundingBox();
     const nodeB = await page.locator(`[data-modeler-guid="${serviceEl.ea_guid}"]`).boundingBox();
     const connectorCountBefore = queryDb(file, (db) => db.prepare('SELECT COUNT(*) AS count FROM t_connector').get().count);
@@ -458,7 +467,7 @@ test('AT-modeler-t4-01：EA 风格外壳/菜单工具栏状态栏/搜索导航�
     await page.click('#relationship-menu [data-relation="Association"]');
     await waitFeedback(page, '创建关系 Association', 'ok');
     assert.equal(queryDb(file, (db) => db.prepare('SELECT COUNT(*) AS count FROM t_connector').get().count), connectorCountBefore + 1, 'drag-connect creates connector in .qea');
-    await page.click('#btn-connect-mode');
+    await menuClick(page, '#btn-connect-mode');
     assert.equal(await page.locator('#btn-connect-mode').evaluate((node) => node.classList.contains('active')), false);
 
     // search and navigation across elements / relationships / diagrams + quick switch + recent
@@ -478,7 +487,7 @@ test('AT-modeler-t4-01：EA 风格外壳/菜单工具栏状态栏/搜索导航�
     assert.equal(await page.locator('#prop-name').inputValue(), 'uses');
 
     // quick diagram switch + recent list
-    await page.click('#btn-new-view');
+    await menuClick(page, '#btn-new-view');
     await createViewViaUi(page, 'T4 Second View', 'Logical');
     await page.waitForFunction(() => document.getElementById('diagram-quick-switch').options.length >= 2);
     const firstLocator = diagram.ea_guid;
@@ -527,30 +536,30 @@ test('AT-modeler-t4-02：窄屏下三栏可折叠/可用，面板与画布保持
     assert.equal(await page.locator('body').evaluate((node) => node.classList.contains('right-collapsed')), true, 'narrow screen starts with right panel collapsed');
     const narrowCanvas = await page.locator('#canvas-wrap').boundingBox();
     assert.ok(narrowCanvas && narrowCanvas.width > 500, 'canvas fills narrow workspace');
-    assert.equal(await page.locator('#toolbar').isVisible(), true);
+    assert.equal(await page.locator('#diagram-path').isVisible(), true);
     assert.equal(await page.locator('#statusbar').isVisible(), true);
 
-    await page.click('#btn-toggle-left');
+    await menuClick(page, '#btn-toggle-left');
     assert.equal(await page.locator('#left').isVisible(), true, 'left drawer opens on narrow screen');
     await page.click('#view-management');
     await page.fill('#new-diagram-name', 'Narrow View');
     await page.click('#btn-create-diagram');
     await waitFeedback(page, '新建视图', 'ok');
     await page.waitForFunction(() => document.getElementById('canvas-hint').textContent.includes('Narrow View'));
-    await page.click('#btn-toggle-left');
+    await menuClick(page, '#btn-toggle-left');
     assert.equal(await page.locator('#left').isHidden(), true);
 
-    await page.click('#btn-toggle-right');
+    await menuClick(page, '#btn-toggle-right');
     assert.equal(await page.locator('#right').isVisible(), true, 'right drawer opens on narrow screen');
-    await page.click('#btn-new-element');
+    await menuClick(page, '#btn-new-element');
     await page.fill('#new-el-name', 'Narrow Element');
     await page.selectOption('#new-el-type', 'Business Actor');
     await page.click('#btn-create-element');
     await waitFeedback(page, '创建元素 Narrow Element', 'ok');
-    await page.click('#btn-toggle-right');
+    await menuClick(page, '#btn-toggle-right');
     assert.equal(await page.locator('#right').isHidden(), true);
     await page.locator('#graph-container [data-modeler-guid]').first().waitFor({ state: 'visible', timeout: 10000 });
-    await page.click('#btn-fit');
+    await menuClick(page, '#btn-fit');
     assert.equal(await page.locator('#loading-overlay').isHidden(), true);
 
     assert.deepEqual(consoleErrors, [], 'no browser console errors on narrow screen');
@@ -582,7 +591,7 @@ test('AT-modeler-t4-03：工具箱搜索、缩放后拖放定位、撤销重做�
     const tool = page.locator('#toolbox-list button:visible');
     assert.equal(await tool.count(), 1);
     assert.equal(await tool.getAttribute('data-type'), 'Application Component');
-    await page.click('#btn-zoom-in');
+    await menuClick(page, '#btn-zoom-in');
     const scale = await page.innerText('#zoom-display');
     const target = page.locator('#graph-container');
     const bounds = await target.boundingBox();
@@ -598,9 +607,9 @@ test('AT-modeler-t4-03：工具箱搜索、缩放后拖放定位、撤销重做�
     assert.equal(await page.innerText('#zoom-display'), scale);
     assert.ok(Math.abs(box.x + box.width / 2 - bounds.x - 260) < 16);
     assert.ok(Math.abs(box.y + box.height / 2 - bounds.y - 220) < 16);
-    await page.click('#btn-undo');
+    await menuClick(page, '#btn-undo');
     await waitForModel(base, m => !diagram(m).geometry.elements.length, 'undo toolbox');
-    await page.click('#btn-redo');
+    await menuClick(page, '#btn-redo');
     await waitForModel(base, m => diagram(m).geometry.elements.length === 1, 'redo toolbox');
     await page.reload();
     await waitLoaded(page);
@@ -682,7 +691,7 @@ test('AT-modeler-t4-04：快速连接候选菜单、取消、工具箱关系与�
     const model = await fetchModel(base);
     const relation = model.relationships.find(r => r.name === 'Association' && r.source_id === model.elements.find(e => e.name === '应用组件1').ea_guid);
     assert.equal(relation.target_id, model.elements.find(e => e.name === '应用组件2').ea_guid);
-    await page.click('#btn-undo');
+    await menuClick(page, '#btn-undo');
     await waitFeedback(page, '已撤销', 'ok');
     assert.equal(count(), original);
     // WHEN a relationship is explicitly armed THEN the popup still requires confirmation.
@@ -733,12 +742,12 @@ test('AT-modeler-t4-05：浏览器新建包、包内元素及包图和元素图'
     assert.equal(await page.locator('#browser-type option').count(), 1);
     await page.click('#browser-save');
     await page.locator('#views [data-kind="diagram"]').filter({ hasText: 'With Diagram' }).waitFor();
-    await page.click('#btn-undo');
+    await menuClick(page, '#btn-undo');
     await row('With Diagram').waitFor({ state: 'detached' });
     await create(root, 'package', 'Sandbox');
-    await page.click('#btn-undo');
+    await menuClick(page, '#btn-undo');
     await row('Sandbox').waitFor({ state: 'detached' });
-    await page.click('#btn-redo');
+    await menuClick(page, '#btn-redo');
     await row('Sandbox').waitFor();
     await create(row('Sandbox'), 'package', 'Subpackage');
     await create(row('Subpackage'), 'element', 'Owner');
@@ -781,9 +790,9 @@ test('AT-modeler-t4-05：浏览器新建包、包内元素及包图和元素图'
     const placed = m => m.diagrams.find(d => d.ea_guid === owned.ea_guid).geometry.elements;
     await waitForModel(base, m => placed(m).some(e => e.ea_guid === owner.ea_guid), 'browser drop');
     assert.equal((await fetchModel(base)).elements.length, model.elements.length);
-    await page.click('#btn-undo');
+    await menuClick(page, '#btn-undo');
     await waitForModel(base, m => !placed(m).length, 'undo browser drop');
-    await page.click('#btn-redo');
+    await menuClick(page, '#btn-redo');
     await waitForModel(base, m => placed(m).length === 1, 'redo browser drop');
     // WHEN adding a native EA attribute THEN it survives reload, including type, default and scope.
     await row('Owner').click({ button: 'right' });
@@ -795,9 +804,9 @@ test('AT-modeler-t4-05：浏览器新建包、包内元素及包图和元素图'
     await page.click('#attribute-save');
     await page.locator('#attribute-dialog').waitFor({ state: 'hidden' });
     const attrs = m => m.elements.find(e => e.ea_guid === owner.ea_guid).attributes;
-    await page.click('#btn-undo');
+    await menuClick(page, '#btn-undo');
     await waitForModel(base, m => !attrs(m).length, 'undo attribute');
-    await page.click('#btn-redo');
+    await menuClick(page, '#btn-redo');
     await waitForModel(base, m => attrs(m).length === 1, 'redo attribute');
     await page.reload();
     await waitLoaded(page);
@@ -861,7 +870,7 @@ test('AT-modeler-t4-06：共享 Notes 跟随选择，编辑已有属性并保留
     const save = async value => {
       await notes.fill(value);
       await page.click('#notes-save');
-      await page.waitForSelector('#btn-undo:enabled');
+      await page.waitForSelector('#btn-undo:enabled', { state: 'attached' });
     };
     const expand = async () => {
       if (!await attr('level').isVisible()) await node(element).locator('..').locator('.browser-expander').click();
@@ -894,7 +903,7 @@ test('AT-modeler-t4-06：共享 Notes 跟随选择，编辑已有属性并保留
     if ((await fetchModel(base)).elements.find(e => e.ea_guid === element).alias !== 'pending alias') {
       await page.click('#btn-save-prop');
       await waitForModel(base, m => m.elements.find(e => e.ea_guid === element).alias === 'pending alias', 'alias saved');
-      await page.waitForSelector('#btn-undo:enabled');
+      await page.waitForSelector('#btn-undo:enabled', { state: 'attached' });
     }
     await expand();
     await attr('level').click();
@@ -934,7 +943,7 @@ test('AT-modeler-t4-06：共享 Notes 跟随选择，编辑已有属性并保留
     await notes.press('Control+s');
     await waitForModel(base, m => m.elements.find(e => e.ea_guid === element).attributes
       .some(a => a.ea_guid === duplicate && a.description === 'duplicate updated'), 'keyboard save targets second attribute');
-    await page.waitForSelector('#btn-undo:enabled');
+    await page.waitForSelector('#btn-undo:enabled', { state: 'attached' });
     // WHEN cancelling from the browser and then editing from the inspector THEN updates keep the row identity.
     await attr('level').dblclick();
     await page.waitForSelector('#attribute-dialog[open]');
@@ -957,10 +966,10 @@ test('AT-modeler-t4-06：共享 Notes 跟随选择，编辑已有属性并保留
     await page.waitForSelector('#attribute-dialog', { state: 'hidden' });
     await expectNotes('rank', 'rank notes');
     assert.deepEqual({ ...fieldRow(field) }, { ID: initial.ID, Name: 'rank', Type: 'String', Scope: 'Public', val: 'high', Notes: 'rank notes' });
-    await page.click('#btn-undo');
+    await menuClick(page, '#btn-undo');
     await attr('level').waitFor();
     assert.deepEqual({ ...fieldRow(field) }, { ...initial, Notes: 'field updated' });
-    await page.click('#btn-redo');
+    await menuClick(page, '#btn-redo');
     await attr('rank').waitFor();
     await page.reload();
     await waitLoaded(page);
@@ -982,8 +991,8 @@ test('AT-modeler-t4-06：共享 Notes 跟随选择，编辑已有属性并保留
     assert.equal(fieldRow(field).val, 'low');
     assert.equal(fieldRow(duplicate).val, 'second sibling');
     assert.equal(fieldRow(sibling).val, '');
-    await page.click('#btn-undo');
-    await page.waitForSelector('#btn-redo:enabled');
+    await menuClick(page, '#btn-undo');
+    await page.waitForSelector('#btn-redo:enabled', { state: 'attached' });
     assert.equal(fieldRow(field).val, 'high');
     assert.equal(fieldRow(duplicate).val, '');
     assert.deepEqual(errors, []);
@@ -1056,7 +1065,7 @@ async function connectorScenario(t, run, targetY = 340, type = 'Association') {
         action(),
       ]);
       assert.equal(result.status(), 200, await result.text());
-      await page.waitForSelector('#btn-undo:enabled');
+      await page.waitForSelector('#btn-undo:enabled', { state: 'attached' });
     };
     const selectLine = async () => {
       await page.mouse.click(...await point(0.28));
@@ -1142,10 +1151,10 @@ test('AT-modeler-t4-07：拖动连线端点不脱离，移动元素自动布线�
     const edited = route().Path;
     assert.notEqual(edited, original);
     await attached('after bend drag');
-    await page.click('#btn-undo');
-    await page.waitForSelector('#btn-redo:enabled');
+    await menuClick(page, '#btn-undo');
+    await page.waitForSelector('#btn-redo:enabled', { state: 'attached' });
     assert.equal(route().Path, original);
-    await save(() => page.click('#btn-redo'));
+    await save(() => menuClick(page, '#btn-redo'));
     assert.equal(route().Path, edited);
     await page.reload();
     await waitLoaded(page);
@@ -1194,8 +1203,8 @@ test('AT-modeler-t4-07：拖动连线端点不脱离，移动元素自动布线�
     page.once('dialog', dialog => dialog.accept());
     await save(() => page.click('[data-action="auto-all"]'));
     assert.equal(await style.inputValue(), 'auto');
-    await page.click('#btn-undo');
-    await page.waitForSelector('#btn-redo:enabled');
+    await menuClick(page, '#btn-undo');
+    await page.waitForSelector('#btn-redo:enabled', { state: 'attached' });
     assert.equal(await style.inputValue(), 'orthogonal-rounded');
   }));
 
@@ -1234,10 +1243,10 @@ test('AT-modeler-t4-11: Custom strokes and independent endpoint handles', t =>
       assert.notEqual(route().Geometry, before.Geometry);
       assert.equal(route().Path, before.Path);
       const after = route();
-      await page.click('#btn-undo');
-      await page.waitForSelector('#btn-redo:enabled');
+      await menuClick(page, '#btn-undo');
+      await page.waitForSelector('#btn-redo:enabled', { state: 'attached' });
       assert.deepEqual(route(), before);
-      await save(() => page.click('#btn-redo'));
+      await save(() => menuClick(page, '#btn-redo'));
       assert.deepEqual(route(), after);
     }
     const saved = route();
@@ -1308,7 +1317,7 @@ test('AT-modeler-t4-08: parallel links stay individually selectable when changin
         page.waitForResponse(r => r.url().endsWith('/mutations')),
         page.selectOption('#context-menu select', style),
       ]);
-      await page.waitForSelector('#btn-undo:enabled');
+      await page.waitForSelector('#btn-undo:enabled', { state: 'attached' });
       assert.equal(await page.inputValue('#connector-style'), style);
       await check();
       const rows = stored();
@@ -1319,8 +1328,8 @@ test('AT-modeler-t4-08: parallel links stay individually selectable when changin
     assert.equal(requests.length, 3);
     assert.ok(requests.every(m => m.type === 'setRelationshipGeometry' && m.guid === flow));
     assert.equal((await fetchModel(base)).relationships.length, 2);
-    await page.click('#btn-undo');
-    await page.waitForSelector('#btn-redo:enabled');
+    await menuClick(page, '#btn-undo');
+    await page.waitForSelector('#btn-redo:enabled', { state: 'attached' });
     await check();
     await page.reload();
     await waitLoaded(page);
@@ -1335,7 +1344,7 @@ test('AT-modeler-t4-08: parallel links stay individually selectable when changin
     const pinned = await point(flow);
     await page.mouse.click(...pinned, { button: 'right' });
     await page.selectOption('#context-menu select', 'orthogonal-rounded');
-    await page.waitForSelector('#btn-undo:enabled');
+    await page.waitForSelector('#btn-undo:enabled', { state: 'attached' });
     assert.ok(Math.abs((await point(flow))[0] - pinned[0]) < 1, 'docked stroke must not jump back to center');
     await page.mouse.click(...await point(association), { button: 'right' });
     assert.match(await page.innerText('#context-menu .ctx-head'), /Association/);
@@ -1394,15 +1403,15 @@ test('AT-modeler-t4-09: workspace docking and auto hide', async t => {
     await page.reload();
     await page.waitForSelector('#notes-pane');
     assert.ok((await doc()).height < before.height);
-    await page.click('#reset-docks');
+    await menuClick(page, '#reset-docks');
     assert.equal((await doc()).height, before.height);
     // GIVEN the overview WHEN Properties closes THEN it stays usable on its own.
     const map = page.locator('#overview-pane #overview');
     assert.ok(await map.isVisible());
-    await page.click('#btn-toggle-right');
+    await menuClick(page, '#btn-toggle-right');
     assert.ok(await page.isHidden('#right'));
     assert.ok(await map.isVisible());
-    await page.click('#btn-toggle-right');
+    await menuClick(page, '#btn-toggle-right');
     // WHEN docked separately THEN it keeps its side and zoom controls across reload.
     for (const [x,y,side] of [[.02,.5,'left'],[.5,.02,'top'],[.98,.5,'right'],[.5,.98,'bottom']]) {
       await dock(x,y,'#overview-pane .dock-title');
@@ -1474,13 +1483,13 @@ test('AT-modeler-t4-10: automatic routing keeps diagram objects fixed and is und
       return [p.x, p.y];
     });
     await page.mouse.click(...point);
-    await page.click('#btn-route');
+    await menuClick(page, '#btn-route');
     await page.click('#route-cancel');
     assert.deepEqual(stored(), initial);
-    await page.click('#btn-route');
+    await menuClick(page, '#btn-route');
     await page.fill('#route-spacing', '16');
     await page.click('#route-apply');
-    await page.waitForSelector('#btn-undo:enabled');
+    await page.waitForSelector('#btn-undo:enabled', { state: 'attached' });
     // THEN all three routes are persisted without changing element positions
     const after = stored();
     assert.equal(after.length, 3);
@@ -1488,11 +1497,11 @@ test('AT-modeler-t4-10: automatic routing keeps diagram objects fixed and is und
     assert.ok(after.slice(0, 2).every(row => row.Path && row.Path.length > 5));
     assert.notEqual(after[0].Path, after[1].Path);
     assert.deepEqual(objects(), positions);
-    await page.click('#btn-undo');
-    await page.waitForSelector('#btn-redo:enabled');
+    await menuClick(page, '#btn-undo');
+    await page.waitForSelector('#btn-redo:enabled', { state: 'attached' });
     assert.deepEqual(stored(), initial);
-    await page.click('#btn-redo');
-    await page.waitForSelector('#btn-undo:enabled');
+    await menuClick(page, '#btn-redo');
+    await page.waitForSelector('#btn-undo:enabled', { state: 'attached' });
     await page.reload();
     await waitLoaded(page);
     assert.deepEqual(stored(), after);
@@ -1516,15 +1525,15 @@ test('AT-modeler-t4-12: snap Direct endpoints and strokes with a screen-space to
       const delta = offset - await slope();
       await save(() => drag(grip, 0, delta));
     };
-    await page.click('#btn-snap');
+    await menuClick(page, '#btn-snap');
     await adjust(4);
     assert.ok(Math.abs(await slope()) > 2);
     // WHEN dragging the stroke with snapping on THEN preview and persisted route align.
-    await page.click('#btn-snap');
+    await menuClick(page, '#btn-snap');
     const grip = await point(.37);
     await save(() => drag(grip, 0, 9, async () => assert.ok(Math.abs(await slope()) < 1)));
     assert.ok(Math.abs(await slope()) < 1);
-    await page.click('#btn-zoom-out');
+    await menuClick(page, '#btn-zoom-out');
     await adjust(15);
     assert.ok(Math.abs(await slope()) > 9);
     await adjust(3);
@@ -1559,12 +1568,12 @@ test('AT-modeler-t4-12: snap a Custom elbow in both axes, release it and undo', 
     const grip = await center(handle);
     await save(() => drag(grip, 20, 20));
     assert.notEqual(route().Path, saved.Path);
-    await page.click('#btn-undo');
-    await page.waitForSelector('#btn-redo:enabled');
+    await menuClick(page, '#btn-undo');
+    await page.waitForSelector('#btn-redo:enabled', { state: 'attached' });
     assert.deepEqual(route(), saved);
     await aligned();
     // A whole-stroke drag keeps the right angle, including at a different zoom.
-    await page.click('#btn-zoom-out');
+    await menuClick(page, '#btn-zoom-out');
     const stroke = await point(.25);
     await save(() => drag(stroke, 12, 9, aligned));
     await aligned();
@@ -1608,8 +1617,8 @@ test('AT-modeler-t4-13: select and drag the stroke and both terminals across con
       const grip = await point(.32);
       await save(() => drag(grip, 13, 14, () => attached(mode + ' stroke')));
       assert.notDeepEqual(route(), before, mode);
-      await page.click('#btn-undo');
-      await page.waitForSelector('#btn-redo:enabled');
+      await menuClick(page, '#btn-undo');
+      await page.waitForSelector('#btn-redo:enabled', { state: 'attached' });
       assert.deepEqual(route(), before);
       if (mode === 'auto') {
         await page.reload();
@@ -1624,7 +1633,7 @@ test('AT-modeler-t4-13: select and drag the stroke and both terminals across con
 test('AT-modeler-t4-14: left marquee selects enclosed elements and links, middle drag pans the viewport', t =>
   connectorScenario(t, async ({ page, shape, point, center, sourceGuid, targetGuid, route }) => {
     // GIVEN a zoomed diagram containing two elements and an Auto link
-    await page.click('#btn-zoom-out');
+    await menuClick(page, '#btn-zoom-out');
     const requests = [];
     page.on('request', r => { if (r.method() === 'POST') requests.push(r.url()); });
     const before = route();
@@ -1690,7 +1699,7 @@ test('AT-modeler-t4-15: diagram tabs and selection appearance persist independen
     await waitLoaded(page);
     const tab = id => page.locator('[role=tab][data-diagram="' + id + '"]');
     await page.selectOption('#diagram-quick-switch', first);
-    await page.click('#btn-zoom-out');
+    await menuClick(page, '#btn-zoom-out');
     const zoom = await page.innerText('#zoom-display');
     // WHEN switching via the dropdown and the tab strip THEN preserve zoom and avoid duplicate tabs
     await page.selectOption('#diagram-quick-switch', second);
@@ -1702,12 +1711,12 @@ test('AT-modeler-t4-15: diagram tabs and selection appearance persist independen
     await waitLoaded(page);
     assert.equal(await tab(first).getAttribute('aria-selected'), 'true');
     assert.equal(await tab(second).count(), 1);
-    await page.click('#btn-zoom-out');
+    await menuClick(page, '#btn-zoom-out');
     const before = route();
     const brush = page.locator('#appearance-brush');
     const apply = async () => {
       await page.click('#appearance-apply');
-      await page.waitForSelector('#btn-undo:enabled');
+      await page.waitForSelector('#btn-undo:enabled', { state: 'attached' });
     };
     // WHEN formatting one element then a mixed selection THEN patch only requested properties
     await page.mouse.click(...await center(shape(sourceGuid)));
@@ -1729,11 +1738,11 @@ test('AT-modeler-t4-15: diagram tabs and selection appearance persist independen
     assert.ok((await styles()).every(s => /LCol=5649426;/.test(s) && /fontsz=160;/.test(s)));
     assert.equal((await styles()).filter(s => /BCol=/.test(s)).length, 1);
     assert.deepEqual(route(), before);
-    await page.click('#btn-undo');
-    await page.waitForSelector('#btn-redo:enabled');
+    await menuClick(page, '#btn-undo');
+    await page.waitForSelector('#btn-redo:enabled', { state: 'attached' });
     assert.ok((await styles()).every(s => !/fontsz=/.test(s)));
-    await page.click('#btn-redo');
-    await page.waitForSelector('#btn-undo:enabled');
+    await menuClick(page, '#btn-redo');
+    await page.waitForSelector('#btn-undo:enabled', { state: 'attached' });
     await tab(second).click();
     const fill = () => shape(sourceGuid).evaluate(n => n.querySelector('[fill]')?.getAttribute('fill') || n.getAttribute('fill'));
     assert.notEqual((await fill()).toLowerCase(), '#ffe599');
@@ -1747,7 +1756,7 @@ test('AT-modeler-t4-15: diagram tabs and selection appearance persist independen
     await page.mouse.click(...await center(shape(sourceGuid)));
     await brush.click();
     await page.click('#appearance-reset');
-    await page.waitForSelector('#btn-undo:enabled');
+    await page.waitForSelector('#btn-undo:enabled', { state: 'attached' });
     assert.notEqual((await fill()).toLowerCase(), '#ffe599');
     for (let n = await page.locator('.close-sheet').count(); n > 0; n--) await page.locator('.close-sheet').first().click();
     assert.equal(await page.locator('[data-modeler-kind=element]').count(), 0);
@@ -1758,7 +1767,7 @@ test('AT-modeler-t4-15: diagram tabs and selection appearance persist independen
 test('AT-modeler-t4-16: resize edges and nest a composition without changing the relationship', t =>
   connectorScenario(t, async ({ page, shape, sourceGuid, targetGuid, center, drag, save, line, route }) => {
     // GIVEN a whole and part with an existing composition on a zoomed diagram
-    await page.click('#btn-zoom-out');
+    await menuClick(page, '#btn-zoom-out');
     const whole = shape(sourceGuid), part = shape(targetGuid);
     const original = await whole.boundingBox(), other = await part.boundingBox();
     const initial = route();
@@ -1798,10 +1807,10 @@ test('AT-modeler-t4-16: resize edges and nest a composition without changing the
     assert.equal(await line.count(), 0);
     assert.equal(route().source, sourceGuid);
     assert.equal(route().target, targetGuid);
-    await page.click('#btn-undo');
-    await page.waitForSelector('#btn-redo:enabled');
+    await menuClick(page, '#btn-undo');
+    await page.waitForSelector('#btn-redo:enabled', { state: 'attached' });
     assert.equal(await line.count(), 1);
-    await save(() => page.click('#btn-redo'));
+    await save(() => menuClick(page, '#btn-redo'));
     await page.reload();
     await waitLoaded(page);
     assert.equal(await line.count(), 0);
@@ -1820,7 +1829,7 @@ test('AT-modeler-t4-16: resize edges and nest a composition without changing the
 test('AT-modeler-t4-17: top captions and independently movable connector labels with a temporary leader', t =>
   connectorScenario(t, async ({ page, sourceGuid, shape, center, line, point, drag, save, route }) => {
     // GIVEN two tall elements with a named relationship on a zoomed canvas
-    await page.click('#btn-zoom-out');
+    await menuClick(page, '#btn-zoom-out');
     const box = await shape(sourceGuid).boundingBox();
     const name = await page.locator('.node-caption b').filter({ hasText: 'Source' }).first().boundingBox();
     assert.ok(name.y + name.height / 2 < box.y + box.height * .38, 'name sits near the top');
@@ -1858,13 +1867,13 @@ test('AT-modeler-t4-17: top captions and independently movable connector labels 
     assert.ok(await leader.isHidden());
     assert.ok(near(await center(label),pos));
     assert.deepEqual(route(),moved);
-    await page.click('#btn-undo');
-    await page.waitForSelector('#btn-redo:enabled');
+    await menuClick(page, '#btn-undo');
+    await page.waitForSelector('#btn-redo:enabled', { state: 'attached' });
     assert.deepEqual(route(),before);
-    await save(() => page.click('#btn-redo'));
+    await save(() => menuClick(page, '#btn-redo'));
     await page.reload();
     await waitLoaded(page);
-    await page.click('#btn-zoom-out');
+    await menuClick(page, '#btn-zoom-out');
     assert.deepEqual(route(),moved);
     assert.ok(near(await center(label),expected));
   }));
@@ -1943,7 +1952,7 @@ test('AT-modeler-t4-19: attributes independently follow browser and canvas selec
     // GIVEN a compact inspector and a separate dock
     assert.equal(await page.locator('#right :is(#create-element-form,#create-relationship-form,#member-list,#link-list,#attribute-list,#add-attribute)').count(), 0);
     const pane = page.locator('#attributes-pane');
-    await page.click('#btn-toggle-right');
+    await menuClick(page, '#btn-toggle-right');
     assert.ok(await pane.isVisible());
     const select = id => page.locator('.browser-node[data-id="' + id + '"]').click();
     // WHEN creating from the dock THEN the selected owner's list and shared Notes follow
@@ -1972,7 +1981,7 @@ test('AT-modeler-t4-19: attributes independently follow browser and canvas selec
     assert.equal(await row.locator('td').nth(4).innerText(),'容量上限');
     await row.click();
     assert.match(await page.innerText('#notes-owner'), /capacity/);
-    await page.click('#btn-fit');
+    await menuClick(page, '#btn-fit');
     await shape(targetGuid).click();
     assert.equal(await row.count(), 0);
     assert.match(await pane.innerText(), /Target/);
@@ -2114,13 +2123,13 @@ test('AT-modeler-t4-21: float, resize and split docks relative to a diagram or a
     assert.ok(Math.abs((await box('overview-pane')).width-doc.width)<2);
     await move('notes-pane','document','right');
     assert.ok((await box('notes-pane')).x > (await box('document')).x);
-    await page.click('#reset-docks');
+    await menuClick(page, '#reset-docks');
     assert.equal(await page.locator('.dock-split').count(),1, 'default Features split');
     assert.equal(await page.locator('.floating').count(),0);
     assert.deepEqual(route(),before);
   }));
 
-test('AT-modeler-t4-22: toolbar relationship filter highlights one hop only on selection', t =>
+test('AT-modeler-t4-22: menu relationship filter highlights one hop only on selection', t =>
   connectorScenario(t, async ({ page, sourceGuid, targetGuid, shape, route }) => {
     // GIVEN Source → Target → Third with a separate branch into Source
     const model = await fetchModel(new URL(page.url()).origin);
@@ -2139,20 +2148,20 @@ test('AT-modeler-t4-22: toolbar relationship filter highlights one hop only on s
     assert.equal(result.status(),200,await result.text());
     await page.reload();
     await waitLoaded(page);
-    await page.click('#btn-fit');
+    await menuClick(page, '#btn-fit');
     const before = route();
-    const filter = page.locator('#toolbar #diagram-filter');
+    const filter = page.locator('#menu-view #diagram-filter');
     const label = id => page.locator('[data-connector-label="' + id + '"]');
     const opacity = loc => loc.evaluate(n => {
       let opacity = 1;
       for (; n && n.id !== 'graph-container'; n=n.parentElement) opacity *= Number(getComputedStyle(n).opacity);
       return opacity;
     });
-    // WHEN the toolbar filter is off THEN ordinary selection does not fade anything
+    // WHEN the menu filter is off THEN ordinary selection does not fade anything
     await shape(sourceGuid).click();
     assert.equal(await opacity(shape(third)),1);
     assert.equal(await filter.inputValue(),'none');
-    await filter.selectOption('relationships');
+    await menuSelect(page, '#diagram-filter', 'relationships');
     // THEN both directions stay bright, while the second hop including its labels fades
     for (const id of [incoming,sourceGuid,targetGuid,near]) assert.equal(await opacity(shape(id)),1);
     assert.equal(await opacity(label(near)),1);
@@ -2160,17 +2169,17 @@ test('AT-modeler-t4-22: toolbar relationship filter highlights one hop only on s
       const alpha = await opacity(loc);
       assert.ok(alpha>0 && alpha<.5);
     }
-    await page.click('#btn-zoom-out');
+    await menuClick(page, '#btn-zoom-out');
     assert.ok(await opacity(label(far)) < .5);
     await shape(third).click();
     assert.equal(await opacity(shape(far)),1);
     assert.ok(await opacity(shape(sourceGuid)) < .5);
     await page.locator('.browser-node[data-id="' + sourceGuid + '"]').click();
     assert.ok(await opacity(shape(far)) < .5);
-    await filter.selectOption('none');
+    await menuSelect(page, '#diagram-filter', 'none');
     assert.equal(await opacity(shape(far)),1);
     assert.equal(await shape(sourceGuid).getAttribute('data-modeler-selected'),'true');
-    await filter.selectOption('relationships');
+    await menuSelect(page, '#diagram-filter', 'relationships');
     await page.keyboard.press('Escape');
     assert.equal(await opacity(shape(third)),1);
     assert.equal(await opacity(label(far)),1);
@@ -2231,7 +2240,7 @@ test('AT-modeler-t4-23: Ctrl+C copies a cropped diagram selection as a PNG Clipb
     assert.deepEqual(single.header, ['diagram: Routing','diagram guid:' + diagramGuid]);
     assert.ok(single.titleInk>50 && single.guidInk>100);
     assert.ok(single.width >= 352 && single.width < 600 && single.text > 40,JSON.stringify(single));
-    await page.click('#btn-zoom-out');
+    await menuClick(page, '#btn-zoom-out');
     const a = await shape(sourceGuid).boundingBox(), b = await shape(targetGuid).boundingBox();
     await page.mouse.move(a.x-10,a.y-10);
     await page.mouse.down();
@@ -2259,7 +2268,7 @@ test('AT-modeler-t4-23: Ctrl+C copies a cropped diagram selection as a PNG Clipb
         geometry:{ left:30, top:-40, right:190, bottom:-120 } },
     ] } });
     assert.equal(result.status(),200,await result.text());
-    await page.click('#btn-refresh');
+    await menuClick(page, '#btn-refresh');
     await page.selectOption('#diagram-quick-switch',second);
     await shape(sourceGuid).click();
     const other = await copy(3);
@@ -2444,9 +2453,9 @@ test('AT-modeler-t4-28 GIVEN an implicit edge WHEN hiding, restoring and undoing
     await page.locator('#graph-container').click({button:'right',position:{x:15,y:15}});
     await page.locator('#context-menu button').filter({hasText:'显示隐藏的关系'}).click();
     await line.waitFor({state:'attached'});
-    await page.click('#btn-undo');
+    await menuClick(page, '#btn-undo');
     await line.waitFor({state:'detached'});
-    await page.click('#btn-redo');
+    await menuClick(page, '#btn-redo');
     await line.waitFor({state:'attached'});
     assert.equal(queryDb(file,d=>d.prepare('SELECT count(*) n FROM t_connector').get().n),1);
   }));
@@ -2494,10 +2503,10 @@ test('AT-modeler-t4-29 GIVEN visible and hidden relationships WHEN applying the 
     await dialog.getByText('确定',{exact:true}).click();
     await edge.waitFor({state:'attached'});
     assert.equal(await line.count(),0);
-    await page.click('#btn-undo');
+    await menuClick(page, '#btn-undo');
     await line.waitFor({state:'attached'});
     assert.equal(await edge.count(),0);
-    await page.click('#btn-redo');
+    await menuClick(page, '#btn-redo');
     await edge.waitFor({state:'attached'});
     await page.reload();
     await waitLoaded(page);
@@ -2551,9 +2560,9 @@ test('AT-modeler-t4-31 GIVEN canonical element WHEN dragging and resizing in dra
         await save(()=>drag([b.x+b.width,b.y+b.height],32,24));
         const resized = read();
         assert.ok(resized.w>moved.w && resized.h>moved.h);
-        await save(()=>page.click('#btn-undo'));
+        await save(()=>menuClick(page, '#btn-undo'));
         assert.deepEqual(read(),moved);
-        await save(()=>page.click('#btn-redo'));
+        await save(()=>menuClick(page, '#btn-redo'));
         await page.reload();
         await waitLoaded(page);
         assert.deepEqual(read(),resized);
@@ -2617,7 +2626,7 @@ test('AT-modeler-t4-33 GIVEN a diagram and a package WHEN using Tests THEN creat
     await page.dblclick('#test-rows tr');
     await page.fill('#test-name','Changed');
     await save(()=>page.click('#test-save'));
-    await save(()=>page.click('#btn-undo'));
+    await save(()=>menuClick(page, '#btn-undo'));
     assert.match(await page.innerText('#test-rows'),/Element case/);
     await shape(targetGuid).click();
     assert.doesNotMatch(await page.innerText('#test-rows'),/Element case/);
@@ -2682,14 +2691,14 @@ test('AT-modeler-t4-35 GIVEN a styled element WHEN switching drawing modes THEN 
     assert.equal(await fill(),'#ffffff');
     await page.reload();await waitLoaded(page);
     assert.equal(await fill(),'#ffffff');
-    await page.click('#btn-zoom-in');
+    await menuClick(page, '#btn-zoom-in');
     assert.ok(await shape(sourceGuid).locator('[data-sketch]').count());
     await attached('whiteboard');
     await set('normal');
     assert.equal(await fill(),initial);
     assert.equal(await page.locator('[data-sketch]').count(),0);
-    await page.click('#btn-undo');
-    await page.waitForSelector('#btn-redo:enabled');
+    await menuClick(page, '#btn-undo');
+    await page.waitForSelector('#btn-redo:enabled', { state: 'attached' });
     assert.equal(await fill(),'#ffffff');
   }));
 

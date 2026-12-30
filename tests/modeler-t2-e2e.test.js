@@ -1,4 +1,5 @@
 'use strict';
+const { menuClick, menuSelect } = require('./modeler-menu');
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -118,7 +119,7 @@ async function createViewViaUi(page, name, type = 'Logical') {
 }
 
 async function createElementViaUi(page, name, type, description = '') {
-  if (!await page.isVisible('#new-el-name')) await page.click('#btn-new-element');
+  if (!await page.isVisible('#new-el-name')) await menuClick(page, '#btn-new-element');
   await page.fill('#new-el-name', name);
   await page.selectOption('#new-el-type', type);
   await page.fill('#new-el-desc', description);
@@ -278,7 +279,7 @@ test('AT-modeler-t2-01：默认 schema 下 MaxGraph 画布渲染/元素与关系
     assert.equal(queryDb(file, (db) => db.prepare('SELECT Name FROM t_diagram WHERE ea_guid=?').get(diagramGuid).Name), 'T2 Renamed View');
 
     // relationship create via form
-    await page.click('#btn-new-relationship');
+    await menuClick(page, '#btn-new-relationship');
     await page.selectOption('#new-rel-source', client.ea_guid);
     await page.selectOption('#new-rel-target', serviceEl.ea_guid);
     await page.selectOption('#new-rel-type', 'Association');
@@ -301,7 +302,7 @@ test('AT-modeler-t2-01：默认 schema 下 MaxGraph 画布渲染/元素与关系
 
     // invalid endpoint/stereotype matrix is rejected with a readable error and no model change
     const connectorCountBefore = queryDb(file, (db) => db.prepare('SELECT COUNT(*) AS count FROM t_connector').get().count);
-    await page.click('#btn-new-relationship');
+    await menuClick(page, '#btn-new-relationship');
     await page.selectOption('#new-rel-source', client.ea_guid);
     await page.selectOption('#new-rel-target', serviceEl.ea_guid);
     await page.locator('#new-rel-type option[value="Association"]').waitFor({ state: 'attached' });
@@ -332,9 +333,9 @@ test('AT-modeler-t2-01：默认 schema 下 MaxGraph 画布渲染/元素与关系
     assert.deepEqual(relEdited.tags.map((row) => [row.Property, row.VALUE]), [['contract', 'v2']]);
 
     // canvas drag-connect creates a relationship
-    await page.click('#btn-connect-mode');
+    await menuClick(page, '#btn-connect-mode');
     await page.waitForFunction(() => document.getElementById('btn-connect-mode').classList.contains('active'));
-    await page.selectOption('#connect-type', 'Association');
+    await menuSelect(page, '#connect-type', 'Association');
     const nodeA = await page.locator(`[data-modeler-guid="${client.ea_guid}"]`).boundingBox();
     const nodeB = await page.locator(`[data-modeler-guid="${serviceEl.ea_guid}"]`).boundingBox();
     const connectCountBefore = queryDb(file, (db) => db.prepare('SELECT COUNT(*) AS count FROM t_connector').get().count);
@@ -347,7 +348,7 @@ test('AT-modeler-t2-01：默认 schema 下 MaxGraph 画布渲染/元素与关系
     await waitFeedback(page, '创建关系 Association', 'ok');
     const connectCountAfter = queryDb(file, (db) => db.prepare('SELECT COUNT(*) AS count FROM t_connector').get().count);
     assert.equal(connectCountAfter, connectCountBefore + 1, 'drag-connect creates a connector in .qea');
-    await page.click('#btn-connect-mode');
+    await menuClick(page, '#btn-connect-mode');
     await page.waitForFunction(() => !document.getElementById('btn-connect-mode').classList.contains('active'));
 
     // drag element persists EA geometry
@@ -375,10 +376,10 @@ test('AT-modeler-t2-01：默认 schema 下 MaxGraph 画布渲染/元素与关系
     model = await fetchModel(base);
     const temp = model.elements.find((entry) => entry.name === 'Temp');
     assert.ok(temp);
-    await page.click('#btn-undo');
+    await menuClick(page, '#btn-undo');
     await waitFeedback(page, '已撤销：创建元素 Temp', 'ok');
     assert.equal(queryDb(file, (db) => db.prepare('SELECT COUNT(*) AS count FROM t_object WHERE ea_guid=?').get(temp.ea_guid).count), 0, 'undo removes element from .qea');
-    await page.click('#btn-redo');
+    await menuClick(page, '#btn-redo');
     await waitFeedback(page, '已重做：创建元素 Temp', 'ok');
     assert.equal(queryDb(file, (db) => db.prepare('SELECT COUNT(*) AS count FROM t_object WHERE ea_guid=?').get(temp.ea_guid).count), 1, 'redo restores element in .qea');
     await page.reload();
@@ -393,7 +394,7 @@ test('AT-modeler-t2-01：默认 schema 下 MaxGraph 画布渲染/元素与关系
     assert.equal(queryDb(file, (db) => db.prepare('SELECT COUNT(*) AS count FROM t_object WHERE ea_guid=?').get(client.ea_guid).count), 0);
     assert.equal(queryDb(file, (db) => db.prepare('SELECT COUNT(*) AS count FROM t_connector WHERE Start_Object_ID=(SELECT Object_ID FROM t_object WHERE Name=?) OR End_Object_ID=(SELECT Object_ID FROM t_object WHERE Name=?)').get('Client Renamed', 'Client Renamed').count), 0);
     assert.equal(queryDb(file, (db) => db.prepare('SELECT COUNT(*) AS count FROM t_connector WHERE ea_guid=?').get(uses.ea_guid).count), 0, 'cascade removes connected relationships');
-    await page.click('#btn-undo');
+    await menuClick(page, '#btn-undo');
     await waitFeedback(page, '已撤销：删除元素 Client Renamed', 'ok');
     const restored = queryDb(file, (db) => ({
       element: db.prepare('SELECT Name, Alias, Status, Note FROM t_object WHERE ea_guid=?').get(client.ea_guid),
@@ -432,7 +433,7 @@ test('AT-modeler-t2-01：默认 schema 下 MaxGraph 画布渲染/元素与关系
       body: JSON.stringify({ mutations: [{ type: 'addExistingElementToDiagram', diagramGuid, guid: canonical.eaGuid, geometry: { left: 40, top: 280, right: 240, bottom: 180 } }] }),
     });
     assert.equal(attach.status, 200);
-    await page.click('#btn-refresh');
+    await menuClick(page, '#btn-refresh');
     await page.waitForFunction((guid) => Boolean(document.querySelector(`#tree .tree-item[data-guid="${guid}"]`)), canonical.eaGuid, { timeout: 10000 });
     await selectTree(page, 'element', canonical.eaGuid);
     assert.equal(await page.locator('#readonly-banner').isVisible(), true, 'canonical banner is visible');
@@ -497,7 +498,7 @@ test('AT-modeler-t2-02：工作区自定义 schema 下子类型/关系类型来�
     const running = model.elements.find((entry) => entry.name === 'Running');
     assert.ok(idle && running);
 
-    await page.click('#btn-new-relationship');
+    await menuClick(page, '#btn-new-relationship');
     await page.selectOption('#new-rel-source', idle.ea_guid);
     await page.selectOption('#new-rel-target', running.ea_guid);
     await page.selectOption('#new-rel-type', 'Transition');
@@ -541,7 +542,7 @@ test('AT-modeler-t2-02：工作区自定义 schema 下子类型/关系类型来�
     await page.click('#btn-delete-prop');
     await waitFeedback(page, '删除关系 start', 'ok');
     assert.equal(queryDb(file, (database) => database.prepare('SELECT COUNT(*) AS count FROM t_connector WHERE ea_guid=?').get(transition.ea_guid).count), 0);
-    await page.click('#btn-undo');
+    await menuClick(page, '#btn-undo');
     await waitFeedback(page, '已撤销：删除关系 start', 'ok');
     assert.equal(queryDb(file, (database) => database.prepare('SELECT Name FROM t_connector WHERE ea_guid=?').get(transition.ea_guid).Name), 'start');
     assert.equal(queryDb(file, (database) => database.prepare('SELECT Stereotype FROM t_connector WHERE ea_guid=?').get(transition.ea_guid).Stereotype), context.typeMapping.relationships.Transition.stereotype);

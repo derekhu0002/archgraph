@@ -27,13 +27,6 @@ html[data-themed] {
   & .menu-trigger { background:transparent; color:var(--text); font-weight:500; padding:5px 10px; }
   & .menu.open .menu-trigger, & .menu-trigger:hover:enabled { color:var(--text); background:var(--hover); }
   & #model-search { border-radius:18px; padding:5px 13px; background:var(--bg); }
-  & #toolbar { background:var(--panel); padding:4px 8px; row-gap:4px; }
-  & #toolbar .tool-group { border-color:var(--line); }
-  & #toolbar button { background:transparent; border:1px solid transparent; height:26px; }
-  & #toolbar button.active { background:var(--hover); color:var(--text); }
-  & #toolbar button:hover:enabled { background:var(--selected); }
-  & #toolbar select { background:var(--bg); height:26px; }
-  & #toolbar #btn-delete-selected:hover:enabled { color:var(--danger); }
   & #workspace, & #workspace :is(.dock-stack,.dock-edge,.dock-split,.dock-tab,#document,#toolbox-tab) {
     background:var(--bg); border-color:var(--line); color:var(--muted);
   }

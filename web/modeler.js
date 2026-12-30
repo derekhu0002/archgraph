@@ -158,7 +158,6 @@ function updateZoomStatus() {
   el('map-scale').value = Math.round(state.zoom * 100);
   const pct = `${Math.round(state.zoom * 100)}%`;
   if (el('zoom-display')) el('zoom-display').textContent = pct;
-  if (el('status-zoom')) el('status-zoom').textContent = `缩放 ${pct}`;
   updateCanvasChrome();
 }
 
@@ -1122,7 +1121,23 @@ function renderDiagramControls() {
   for (const id of ['diagram-name', 'diagram-type', 'btn-save-diagram', 'btn-delete-diagram']) {
     el(id).disabled = !editable;
   }
-  if (quick) quick.value = diagram ? diagramLocator(diagram) : '';
+  if (quick) {
+    quick.value = diagram ? diagramLocator(diagram) : '';
+    const owners = new Map([...state.model.elements, ...state.model.packages].map(item => [item.ea_guid, item]));
+    const names = [];
+    let guid = diagram?.parentElementGuid || diagram?.packageGuid;
+    while (guid && owners.has(guid)) {
+      const owner = owners.get(guid);
+      owners.delete(guid);
+      names.unshift(owner.name);
+      guid = owner.parentGuid || owner.packageGuid;
+    }
+    const path = [state.info.qeaFile, ...names].filter(Boolean).join('  ›  ');
+    const ancestors = el('diagram-ancestors');
+    ancestors.textContent = path + '  ›';
+    ancestors.title = path;
+    quick.title = path + ' › ' + (quick.selectedOptions[0]?.textContent || '');
+  }
   if (!diagram) {
     el('diagram-name').value = '';
     return;
@@ -4076,7 +4091,7 @@ function openShortcutsDialog() {
     '<tr><td>Shift + 拖动空白处</td><td>选择与框相交的元素</td></tr>',
     '<tr><td>右键</td><td>画布/模型树上下文菜单</td></tr>',
     '<tr><td>滚轮</td><td>以画布为中心缩放</td></tr>',
-    '<tr><td>工具栏“拖拽连线”</td><td>从一个元素拖到另一个元素创建关系</td></tr>',
+    '<tr><td>设计 → 拖拽连线模式</td><td>从一个元素拖到另一个元素创建关系</td></tr>',
     '</table>',
   ].join(''));
 }
@@ -4311,7 +4326,7 @@ function handleAction(action, payload) {
       break;
     case 'find-in-project': return findInProject(payload?.guid || state.selection.eaGuid);
     case 'find-usage': return openElementUsage(payload?.guid || state.selection.eaGuid);
-    case 'reset-docks': return el('reset-docks').click();
+    case 'reset-docks': return resetDockLayout?.();
     case 'owner-tests': {
       if (payload.kind==='package') {
         clearSelection();
@@ -4590,7 +4605,15 @@ function bindMenus() {
       updateResizeOutline();
     });
   });
+  el('menubar').onchange = event => {
+    if (event.target.matches('#connect-type, #diagram-filter')) {
+      event.target.blur();
+      closeMenus();
+    }
+  };
   el('menubar').onkeydown = event => {
+    if (event.key === 'Escape' && !event.target.closest('.menu.open')) return;
+    if (event.target.matches('select') && event.key !== 'Escape') return;
     const menu = event.target.closest('.menu');
     if (!menu || !['ArrowLeft','ArrowRight','ArrowDown','ArrowUp','Escape'].includes(event.key)) return;
     event.preventDefault();
@@ -4605,7 +4628,7 @@ function bindMenus() {
       return;
     }
     if (!menu.classList.contains('open')) toggleMenu(menu.dataset.menu);
-    const items = [...menu.querySelectorAll('li button:enabled')].filter(b=>b.getClientRects().length);
+    const items = [...menu.querySelectorAll('li button:enabled, li select:enabled')].filter(b=>b.getClientRects().length);
     const i = items.indexOf(event.target);
     items[((event.key==='ArrowUp' ? (i<0 ? 0 : i)-1 : i+1)+items.length)%items.length]?.focus();
   };
@@ -4687,29 +4710,6 @@ function bindEvents() {
   };
   new ResizeObserver(drawOverview).observe(el('overview'));
   new ResizeObserver(updateCanvasChrome).observe(el('graph-container'));
-  el('btn-refresh').addEventListener('click', () => {
-    showLoading(true, '刷新模型中…');
-    refresh({ showLoading: true }).then(() => feedback('模型已刷新', 'ok')).catch((error) => feedback(error.message, 'error'));
-  });
-  el('btn-undo').addEventListener('click', () => { undo(); });
-  el('btn-redo').addEventListener('click', () => { redo(); });
-  el('btn-layout').addEventListener('click', runAutoLayout);
-  el('btn-route').addEventListener('click', runReroute);
-  el('btn-fit').addEventListener('click', () => { fitCanvas(); });
-  el('btn-connect-mode').addEventListener('click', () => { toggleConnectMode(); });
-  el('btn-zoom-in').addEventListener('click', zoomInCanvas);
-  el('btn-zoom-out').addEventListener('click', zoomOutCanvas);
-  el('btn-zoom-reset').addEventListener('click', zoomResetCanvas);
-  el('btn-grid').addEventListener('click', () => handleAction('toggle-grid'));
-  el('btn-snap').addEventListener('click', () => handleAction('toggle-snap'));
-  el('btn-guides').addEventListener('click', () => handleAction('toggle-guides'));
-  el('btn-toggle-left').addEventListener('click', toggleLeftPanel);
-  el('btn-toggle-right').addEventListener('click', toggleRightPanel);
-  el('btn-new-element').addEventListener('click', () => handleAction('focus-new-element'));
-  el('btn-new-relationship').addEventListener('click', () => handleAction('focus-new-relationship'));
-  el('btn-new-view').addEventListener('click', () => handleAction('focus-new-diagram'));
-  el('btn-delete-selected').addEventListener('click', () => deleteSelected());
-  el('btn-export').addEventListener('click', exportModelJson);
   el('diagram-quick-switch').addEventListener('change', (event) => {
     if (event.target.value) chooseDiagram(event.target.value, { record: true });
   });
@@ -5059,6 +5059,7 @@ function bindEvents() {
 
 // Workspace preferences belong to this browser, never to the QEA model.
 let syncDocks;
+let resetDockLayout;
 function installDocks() {
   const root = el('workspace');
   const desktop = matchMedia('(min-width: 901px)');
@@ -5371,7 +5372,7 @@ function installDocks() {
   new ResizeObserver(() => {
     for (const { item, pane } of items) if (pane.classList.contains('floating')) position(pane,bounded(item.float));
   }).observe(root);
-  el('reset-docks').onclick = () => {
+  resetDockLayout = () => {
     for (const { item, home, autoHide } of items) {
       for (const field of Object.keys(item)) delete item[field];
       Object.assign(item, { side: home, auto: autoHide });
