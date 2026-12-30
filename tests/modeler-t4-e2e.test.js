@@ -46,7 +46,7 @@ async function startFixture(prefix) {
   fs.copyFileSync(TEMPLATE, file);
   if (prefix === 'modeler-browser-') require('../argo/scripts/ea-mdg').writeMdgTechnology(dir);
   const context = modeler.loadModelerSchema(dir);
-  const service = createModelerService({ settingsDir:dir, workspaceRoot: dir, qeaPath: file, source: 'root-*.qea', host: '127.0.0.1', port: 0, context });
+  const service = createModelerService({ environmentDir:path.join(dir,"user-env"), settingsDir:dir, workspaceRoot: dir, qeaPath: file, source: 'root-*.qea', host: '127.0.0.1', port: 0, context });
   const { port } = await service.start();
   const base = `http://127.0.0.1:${port}`;
   return { dir, file, context, service, base, port };
@@ -2623,3 +2623,30 @@ test('AT-modeler-t4-33 GIVEN a diagram and a package WHEN using Tests THEN creat
     assert.equal(await page.inputValue('#test-acceptance'),'确认结果');
     await page.keyboard.press('Escape');
   }));
+
+test('AT-modeler-t4-34 GIVEN missing settings WHEN saving environment THEN show sources and never redisplay credentials', async t=>{
+  const probe=probeBrowser();
+  if (!probe.ok) return t.skip(probe.reason);
+  const {service,dir,base}=await startFixture('modeler-env-');
+  const browser=await probe.pw.chromium.launch({headless:true,executablePath:probe.executablePath});
+  try {
+    const page=await browser.newPage();
+    page.setDefaultTimeout(8000);
+    await page.goto(base);await waitLoaded(page);
+    await page.click('#env-badge');
+    await page.fill('#env-ARGO_NEO4J_DATABASE_USERNAME','alice');
+    await page.fill('#env-ARGO_NEO4J_DATABASE_PASSWORD','test-only-value');
+    await page.click('#env-save');
+    await page.waitForFunction(()=>document.querySelector('#env-message').textContent.includes('已保存'));
+    await page.click('#env-close');
+    await page.click('[data-menu-trigger="file"]');
+    await page.click('[data-action="environment"]');
+    await page.waitForSelector('#env-ARGO_NEO4J_DATABASE_USERNAME');
+    assert.equal(await page.inputValue('#env-ARGO_NEO4J_DATABASE_USERNAME'),'alice');
+    assert.equal(await page.inputValue('#env-ARGO_NEO4J_DATABASE_PASSWORD'),'');
+    assert.ok(!((await page.content()).includes('test-only-value')));
+    await page.fill('#env-ARGO_NEO4J_DATABASE_PASSWORD','discard');
+    await page.click('#env-close');
+    assert.match(fs.readFileSync(path.join(dir,'user-env','.env'),'utf8'),/PASSWORD=test-only-value/);
+  } finally {await browser.close();await service.stop();fs.rmSync(dir,{recursive:true,force:true});}
+});

@@ -312,3 +312,37 @@ test('AT-modeler-t1-07 GIVEN legacy QEA names WHEN matching installed MDGs THEN 
   assert.equal(next.ambiguous[0].candidates.length,2);
   assert.ok(!next.used.includes('SecondProfile'));
 });
+
+test('AT-modeler-t1-env GIVEN isolated user settings WHEN reading or replacing environment THEN preserve secrets, reject foreign origins and stale writes',async()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'modeler-settings-'));
+  const file=path.join(dir,'.env');
+  const service=createModelerService({choose:true,port:0,environmentDir:dir});
+  try {
+    const base='http://127.0.0.1:'+(await service.start()).port;
+    const request=(body={},origin=base)=>jsonFetch(base+'/api/modeler/environment',{method:'POST',
+      headers:{Origin:origin,'X-Modeler-Open':'1','Content-Type':'application/json'},body:JSON.stringify(body)});
+    assert.equal((await request({},'http://localhost:9999')).status,403);
+    const initial=(await request()).payload;
+    assert.equal(fs.existsSync(file),false);
+    assert.ok(initial.fields.some(f=>f.key==='QWEN_KEY'&&f.secret));
+    const first=await request({revision:initial.revision,changes:{QWEN_KEY:'secret-one',ARGO_NEO4J_DATABASE_USERNAME:'alice'}});
+    assert.equal(first.status,200);
+    assert.ok(!JSON.stringify(first).includes('secret-one'));
+    const set=changes=>request({revision:first.payload.revision,changes});
+    assert.equal((await set({ARGO_REPO_ROOT:'bad'})).status,400);
+    assert.equal((await set({ARGO_EMBEDDING_MODEL:'x\nBAD=true'})).status,400);
+    assert.equal((await set({ARGO_EMBEDDING_DIMENSIONS:'-2'})).status,400);
+    assert.equal((await set({ARGO_NEO4J_DATABASE_URL:'bolt://host:7687'})).status,200);
+    assert.equal((await set({QWEN_KEY:'stale'})).status,409);
+    fs.appendFileSync(file,'# keep me\nARGO_SEMANTIC_TOP_K=7\n');
+    const state=(await request()).payload;
+    assert.equal((await request({revision:state.revision,changes:{QWEN_KEY:'secret-two'}})).status,200);
+    const after=fs.readFileSync(file,'utf8');
+    assert.match(after,/QWEN_KEY=secret-two/);
+    assert.match(after,/# keep me\nARGO_SEMANTIC_TOP_K=7/);
+    assert.doesNotMatch(after,/secret-one|stale/);
+    assert.ok(!JSON.stringify(await request()).includes('secret-two'));
+    fs.appendFileSync(file,'QWEN_KEY=duplicate\n');
+    assert.ok((await request()).payload.blocked);
+  } finally {await service.stop();fs.rmSync(dir,{recursive:true,force:true});}
+});

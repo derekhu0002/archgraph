@@ -4180,6 +4180,7 @@ function showContextMenu(menu, clientX, clientY) {
 function handleAction(action, payload) {
   switch (action) {
     case 'technologies': return manageTechnologies();
+    case 'environment': return el('env-badge').click();
     case 'open-project': return showProjects();
     case 'focus-new-diagram':
     case 'new-diagram':
@@ -4933,7 +4934,7 @@ function bindEvents() {
   window.addEventListener('keydown', (event) => {
     const tag = (event.target && event.target.tagName) || '';
     const editing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag);
-    if (el('test-dialog').open || el('visibility-dialog').open || el('mdg-dialog').open || el('project-dialog').open || el('model-action').open || el('usage-dialog').open || el('appearance-dialog').open || el('route-dialog').open || el('attribute-dialog').open || el('browser-dialog').open || (!relationshipMenu.hidden && event.key !== 'Escape')) return;
+    if (el('env-dialog').open || el('test-dialog').open || el('visibility-dialog').open || el('mdg-dialog').open || el('project-dialog').open || el('model-action').open || el('usage-dialog').open || el('appearance-dialog').open || el('route-dialog').open || el('attribute-dialog').open || el('browser-dialog').open || (!relationshipMenu.hidden && event.key !== 'Escape')) return;
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'c' &&
         !editing && !event.target.isContentEditable && !inspectorTarget && el('dialog-backdrop').hidden &&
         window.getSelection()?.isCollapsed && state.graph && state.selection) {
@@ -5541,6 +5542,142 @@ function showProjects(message = '') {
   input.select();
 }
 
+async function environmentRequest(body={}) {
+  const headers={'Content-Type':'application/json','X-Modeler-Open':'1'};
+  if (projectId) headers['X-Modeler-Project']=projectId;
+  const response=await fetch('/api/modeler/environment',{method:'POST',headers,body:JSON.stringify(body),cache:'no-store'});
+  const data=await response.json();
+  if (!response.ok) throw new Error(data.error || '无法访问环境配置');
+  return data;
+}
+
+function environmentBadge(data) {
+  const label=!data || data.blocked || data.warnings.length ? '配置需检查' :
+    data.missing ? '待配置 '+data.missing+' 项' : '环境配置';
+  el('env-badge').textContent=label;
+  el('env-badge').toggleAttribute('data-warning',label!=='环境配置');
+  el('project-env').textContent=label+'…';
+}
+
+function setupEnvironment() {
+  const dialog=el('env-dialog'), list=el('env-fields'), message=el('env-message');
+  const save=el('env-save'), reload=el('env-reload'), close=el('env-close');
+  let current, busy=false;
+  function pending(value) {
+    busy=value;
+    close.disabled=reload.disabled=value;
+    save.disabled=value || !current || Boolean(current.blocked);
+    list.inert=value;
+  }
+  function preview() {
+    let missing=0, changed=0;
+    for (const field of current.fields) {
+      const input=el('env-'+field.key);
+      const dirty=input.value!==field.value;
+      const absent=field.required && !field.process && !(field.secret && field.configured) &&
+        !(input.value.trim() || (!dirty && field.configured));
+      const label=input.closest('label');
+      const source=label.querySelector('em');
+      if (dirty) changed++;
+      if (absent) missing++;
+      label.toggleAttribute('data-missing',absent || (!dirty && (field.conflict||field.invalid)));
+      source.textContent=dirty ? '待保存' : source.dataset.original;
+    }
+    const status=missing?'缺少 '+missing+' 项必填配置，不影响本地 QEA 建模。':'必填项已填写。';
+    el('env-summary').textContent=[current.blocked || status+'  * 为必填项。'+(changed?'  '+changed+' 项待保存。':''),...current.warnings].join('\n');
+  }
+  function render(data) {
+    current=data;
+    environmentBadge(data);
+    list.replaceChildren();
+    let group;
+    for (const field of data.fields) {
+      if (group!==field.group) {
+        group=field.group;
+        const heading=document.createElement('h3');
+        heading.textContent=group;
+        if (group==='向量模型') {
+          const preset=document.createElement('button');
+          preset.type='button';
+          preset.textContent='填入 approved 预设';
+          preset.onclick=()=>{
+            el('env-ARGO_EMBEDDING_PROFILE').value='approved';
+            for (const [key,value] of Object.entries(data.defaults)) el('env-'+key).value=value;
+            preview();
+          };
+          heading.append(preset);
+        }
+        list.append(heading);
+      }
+      const label=document.createElement('label'), caption=document.createElement('span');
+      caption.textContent=field.label+(field.required?' *':'');
+      const code=document.createElement('small');
+      code.textContent=field.key;
+      caption.append(code);
+      const input=document.createElement(field.choices?'select':'input');
+      input.id='env-'+field.key;
+      if (field.choices) {
+        input.add(new Option('默认',''));
+        for (const option of field.choices) input.add(new Option(option,option));
+      } else {
+        input.type=field.secret?'password':'text';
+        input.autocomplete=field.secret?'new-password':'off';
+        input.spellcheck=false;
+        input.placeholder=field.secret ? (field.configured?'已保存，输入新值替换':'输入密钥或密码') :
+          ({ARGO_NEO4J_DATABASE_URL:'bolt://localhost:7687',ARGO_NEO4J_DATABASE:'默认按工作区推导',
+            ARGO_EMBEDDING_BASE_URL:'https://…/v1',ARGO_EMBEDDING_DIMENSIONS:'例如 1536'})[field.key] || '';
+      }
+      input.value=field.value;
+      const source=document.createElement('em');
+      source.textContent=(field.conflict?'进程冲突':field.invalid?'格式异常':field.process?'进程已配置':
+        field.configured?'用户文件':field.missing?'未配置':'可选')+(field.workspace?' · 工作区同名':'');
+      source.dataset.original=source.textContent;
+      input.oninput=preview;
+      label.append(caption,input,source);
+      list.append(label);
+    }
+    preview();
+  }
+  async function load() {
+    if (busy) return;
+    if (!dialog.open) dialog.showModal();
+    current=null;
+    list.replaceChildren();
+    pending(true);
+    el('env-summary').textContent='读取本机配置中…';
+    message.textContent='';
+    try { render(await environmentRequest()); }
+    catch (error) { el('env-summary').textContent=error.message; }
+    finally { pending(false); }
+  }
+  el('env-badge').onclick=el('project-env').onclick=reload.onclick=load;
+  close.onclick=()=>dialog.close();
+  dialog.oncancel=event=>{if (busy) event.preventDefault();};
+  dialog.onclose=()=>{list.replaceChildren(); current=null;};
+  el('env-form').onsubmit=async event=>{
+    event.preventDefault();
+    if (busy || !current || current.blocked) return;
+    const changes={};
+    for (const field of current.fields) {
+      const input=el('env-'+field.key);
+      if (input.value!==field.value) changes[field.key]=input.value;
+    }
+    const keys=Object.keys(changes);
+    message.removeAttribute('data-error');
+    if (!keys.length) { message.textContent='没有需要保存的变更'; return; }
+    if (keys.some(k=>k.endsWith('_URL')) && !confirm('服务地址将改变。后续请求可能向新地址发送已有凭据，请确认地址可信后继续。')) return;
+    pending(true);
+    try {
+      render(await environmentRequest({revision:current.revision,changes}));
+      message.textContent='已保存 '+keys.length+' 项，请重启相关 MCP 客户端';
+    } catch(error) {
+      message.dataset.error='true';
+      message.textContent=error.message;
+    } finally { pending(false); }
+  };
+  environmentRequest().then(environmentBadge,()=>environmentBadge(null));
+}
+
 async function initModeler() {
   window.addEventListener('keydown', event => {
     if (event.ctrlKey && event.key.toLowerCase() === 'o') {
@@ -5549,6 +5686,7 @@ async function initModeler() {
     }
   });
   projectId = new URLSearchParams(location.search).get('project');
+  setupEnvironment();
   try {
     const previous = recentProjects().find(p => p.projectId === projectId);
     const current = await api('/api/modeler/projects/current').catch(error => {

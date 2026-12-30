@@ -550,6 +550,31 @@
       .dock-compass .hot,.dock-outer.hot { background:#ffdc94; border-color:#b77917 }
 
     }
+    #env-badge { color:white; background:#41688b; border:1px solid #9bb4cc; white-space:nowrap; padding:3px 8px; }
+    #env-badge[data-warning] { background:#fff1c6; border-color:#f3c86c; color:#73440a; }
+    #env-dialog { width:min(810px,96vw); padding:0; max-height:94vh; border:1px solid #6683a1; color:#223548; background:#f3f5f8; box-shadow:0 9px 28px #193e6544; }
+    #env-dialog::backdrop { background:#16375444; }
+    #env-form { display:flex; flex-direction:column; max-height:92vh; font-size:13px; }
+    #env-title { padding:9px 14px; margin:0; background:#577ea5; color:white; font-size:14px; }
+    #env-summary,.env-foot { padding:8px 14px; line-height:1.6; }
+    #env-summary { white-space:pre-line; }
+    #env-fields { overflow:auto; background:white; border-block:1px solid #bfccda; padding-bottom:8px; }
+    #env-fields h3 { position:sticky; top:0; margin:0; padding:6px 14px; background:#e6edf5; color:#345579; font-size:13px; display:flex; align-items:center; justify-content:space-between; }
+    #env-fields label { display:grid; grid-template-columns:260px minmax(110px,1fr) 115px; gap:10px; align-items:center; margin:0; padding:5px 14px; border-bottom:1px solid #edf0f3; color:inherit; }
+    #env-fields small { display:block; font:11px Consolas,monospace; color:#63768a; overflow-wrap:anywhere; }
+    #env-fields :is(input,select) { width:100%; min-width:0; height:27px; }
+    #env-fields label[data-missing] input { border-color:#cc9b52; }
+    #env-fields em { font-style:normal; font-size:12px; color:#476480; }
+    #env-fields label[data-missing] em,#env-message[data-error] { color:#a24413; }
+    .env-foot { color:#4e647c; font-size:12px; }
+    #env-dialog .row { padding:0 14px 12px; justify-content:flex-end; }
+    #env-dialog .row button { min-width:74px; padding:4px; }
+    #env-message { margin-right:auto; color:#186355; }
+    @media(max-width:640px) {
+      #env-fields label { grid-template-columns:minmax(0,1fr) auto; }
+      #env-fields :is(input,select) { grid-row:2; grid-column:1/-1; }
+      #env-badge { font-size:11px; }
+    }
     #project-dialog { width:min(620px,95vw); padding:14px; background:#f2f4f7; color:#223548; border:1px solid #7992aa; box-shadow:0 10px 32px #152c4344; font-size:13px; }
     #project-dialog h3 { margin:0 0 12px; font-size:15px; }
     #project-dialog .project-row { display:flex; align-items:center; gap:6px; margin-top:6px; }
@@ -649,6 +674,8 @@
           <li class="menu-section" role="presentation">数据</li>
           <li><button type="button" role="menuitem" data-action="export-json">导出模型为 JSON…</button></li>
           <li><button type="button" role="menuitem" data-action="technologies">MDG 技术管理…</button></li>
+          <li class="menu-section" role="presentation">ArchGraph</li>
+          <li><button type="button" role="menuitem" data-action="environment">环境配置…</button></li>
           <li class="menu-info" id="menu-file-path">当前文件: -</li>
         </ul>
       </div>
@@ -731,6 +758,7 @@
         </ul>
       </div>
     </nav>
+    <button id="env-badge" title="ArchGraph 环境配置">环境配置</button>
     <div id="search-box">
       <input id="model-search" type="search" placeholder="搜索元素 / 关系 / 图 (Ctrl+F)" autocomplete="off" aria-label="搜索模型">
       <div id="search-results" role="listbox" hidden></div>
@@ -1001,7 +1029,19 @@
     <div id="mdg-error" role="alert"></div>
     <div style="text-align:right"><button id="mdg-close">关闭</button></div>
   </dialog>
+  <dialog id="env-dialog" aria-labelledby="env-title">
+    <form id="env-form" autocomplete="off">
+      <h2 id="env-title">ArchGraph 环境配置</h2>
+      <div id="env-summary"></div>
+      <div id="env-fields"></div>
+      <div class="env-foot">仅保存到当前用户的 ~/.argo/.env，所有使用该文件的项目共享。密码和密钥以明文保存在本机文件中，留空保留原值。保存后请重启相关 MCP 客户端。这里只检查配置，不测试连接。</div>
+      <div class="row"><span id="env-message" role="status"></span>
+        <button id="env-reload" type="button">重新读取</button><button type="submit" class="primary" id="env-save">保存</button><button type="button" id="env-close">关闭</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="project-dialog" aria-labelledby="project-title">
+    <button id="project-env" type="button" style="float:right">环境配置…</button>
     <h3 id="project-title">打开项目</h3>
     <form id="project-form">
       <label for="project-path">本机 QEA 文件或工作区目录</label>

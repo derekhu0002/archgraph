@@ -6,6 +6,7 @@
 
 const http = require('node:http');
 const technologies = require('./modeler-mdg');
+const { environment, SettingsError } = require('./modeler-environment');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -536,6 +537,7 @@ function createModelerService(options = {}) {
       return sendJson(res, 400, { error: '非法的 URL 编码' });
     }
     if (req.method === 'GET' && (pathname === '/' || pathname === '/index.html' || pathname === '/modeler.html')) {
+      res.setHeader('X-Frame-Options','DENY');
       return serveStatic(res, path.join(staticDir, 'modeler.html'), staticDir);
     }
     if (req.method === 'GET' && (pathname === '/modeler.js' || pathname === '/modeler-routes.js' || pathname === '/modeler-connectors.js' || pathname === '/app.js' || pathname === '/style.css')) {
@@ -551,6 +553,19 @@ function createModelerService(options = {}) {
     }
 
     const route = pathname;
+    if (route === '/api/modeler/environment') {
+      res.setHeader('Cache-Control','no-store');
+      if (!localManagementRequest(req) || (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site']!=='same-origin'))
+        return sendJson(res,403,{error:'仅允许本机建模工具访问配置'});
+      try {
+        const project = projects.get(req.headers['x-modeler-project']) || primary;
+        const body = await readJsonBody(req, 65536);
+        return sendJson(res,200,environment(body,project?.workspaceRoot,options.environmentDir));
+      } catch (error) {
+        if (error instanceof SettingsError) return sendJson(res,error.status,{error:error.message});
+        return sendJson(res,400,{error:'无法读取或保存配置，请检查文件格式与权限。'});
+      }
+    }
     if (route === '/api/modeler/projects/open' || route === '/api/modeler/projects/browse') {
       if (!localManagementRequest(req)) {
         return sendJson(res, 403, { error:'仅允许本机建模工具打开项目' });
