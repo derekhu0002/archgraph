@@ -14,6 +14,7 @@
     "scripts/modeler-cli.js",
     "scripts/modeler-qea.js",
     "scripts/modeler-environment.js",
+    "scripts/modeler-styles.js",
     "scripts/modeler-mdg.js",
     "scripts/modeler-service.js",
     "web",

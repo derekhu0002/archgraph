@@ -2660,3 +2660,35 @@ test('AT-modeler-t4-34 GIVEN missing settings WHEN saving environment THEN show 
     assert.match(fs.readFileSync(path.join(dir,'user-env','.env'),'utf8'),/PASSWORD=test-only-value/);
   } finally {await browser.close();await service.stop();fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('AT-modeler-t4-35 GIVEN a styled element WHEN switching drawing modes THEN sketch strokes persist and normal restores fill',t=>
+  connectorScenario(t,async({page,file,shape,sourceGuid,save,attached})=>{
+    const db=new (require('node:sqlite').DatabaseSync)(file);
+    db.exec("UPDATE t_diagramobjects SET ObjectStyle='BCol=255;'");
+    db.close();
+    await page.reload();await waitLoaded(page);
+    const set=async mode=>{
+      await page.click('[data-menu-trigger="layout"]');
+      await save(()=>page.click('[data-drawing-style="'+mode+'"]'));
+    };
+    const fill=()=>shape(sourceGuid).locator('[fill]:not([fill="none"])').first().getAttribute('fill');
+    const initial=await fill();
+    assert.equal(initial.toLowerCase(),'#ff0000');
+    await set('handdrawn');
+    assert.equal(await fill(),initial);
+    assert.ok(await shape(sourceGuid).locator('[data-sketch]').count());
+    assert.ok(await page.locator('[data-modeler-kind=relationship] [data-sketch]').count());
+    await set('whiteboard');
+    assert.equal(await fill(),'#ffffff');
+    await page.reload();await waitLoaded(page);
+    assert.equal(await fill(),'#ffffff');
+    await page.click('#btn-zoom-in');
+    assert.ok(await shape(sourceGuid).locator('[data-sketch]').count());
+    await attached('whiteboard');
+    await set('normal');
+    assert.equal(await fill(),initial);
+    assert.equal(await page.locator('[data-sketch]').count(),0);
+    await page.click('#btn-undo');
+    await page.waitForSelector('#btn-redo:enabled');
+    assert.equal(await fill(),'#ffffff');
+  }));

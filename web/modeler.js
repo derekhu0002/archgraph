@@ -1,4 +1,5 @@
 import '/vendor/maxgraph/maxgraph.js';
+import { installSketch } from './modeler-sketch.js';
 import { connectorTools } from './modeler-connectors.js';
 
 'use strict';
@@ -264,7 +265,7 @@ function updateStatusBar() {
     if (state.connectMode) {
       el('canvas-hint').textContent = modeText + ' · 从起点拖至终点 · Esc 退出';
     } else {
-      el('canvas-hint').textContent = `${diagram.name || diagram.view_name} · ${diagram.geometry.elements.length} 元素 / ${diagram.geometry.links.filter(isVisibleLink).length} 关系 · ${diagram.provenance}${state.gridVisible ? ' · 网格' : ''}${state.snapToGrid ? ' · 吸附' : ''}`;
+      el('canvas-hint').textContent = `${diagram.name || diagram.view_name} · ${diagram.geometry.elements.length} 元素 / ${diagram.geometry.links.filter(isVisibleLink).length} 关系 · ${diagram.provenance}${state.gridVisible && currentDrawingStyle().grid!==false ? ' · 网格' : ''}${state.snapToGrid ? ' · 吸附' : ''}`;
     }
   }
 }
@@ -341,12 +342,13 @@ function toggleMenu(name) {
     panel.scrollTop = 0;
     const selected = state.selection;
     const disabled = {
+      'toggle-grid':currentDrawingStyle().grid===false,
       undo:el('btn-undo').disabled, redo:el('btn-redo').disabled,
       'find-in-project':selected?.kind!=='element', 'find-usage':selected?.kind!=='element',
       'delete-selected':!selected || (selected.kind==='element' ? findElement(selected.eaGuid) : findRelationship(selected.eaGuid))?.provenance==='canonical-projection',
     };
     const checked = {
-      'toggle-grid':state.gridVisible, 'toggle-guides':state.guidesEnabled, 'toggle-snap':state.snapToGrid,
+      'toggle-grid':state.gridVisible && currentDrawingStyle().grid!==false, 'toggle-guides':state.guidesEnabled, 'toggle-snap':state.snapToGrid,
       'connect-mode':state.connectMode, 'toggle-left':!el('left').classList.contains('collapsed'),
       'toggle-right':!el('right').classList.contains('collapsed'),
     };
@@ -381,7 +383,7 @@ function resetGridState() {
   const container = el('graph-container');
   if (container) container.classList.toggle('grid-on', state.gridVisible);
   const btn = el('btn-grid');
-  if (btn) btn.classList.toggle('active', state.gridVisible);
+  if (btn) btn.classList.toggle('active', state.gridVisible && currentDrawingStyle().grid!==false);
   safeStorageSet(STORAGE_KEYS.grid, JSON.stringify({ gridVisible: state.gridVisible, snapToGrid: state.snapToGrid, guidesEnabled: state.guidesEnabled }));
   applyGraphInteractionOptions();
   updateStatusBar();
@@ -1059,7 +1061,38 @@ function renderViews() {
   renderRecentViews();
 }
 
+function currentDrawingStyle() {
+  return state.schema?.drawingStyles?.find(s=>s.id===state.currentDiagram?.drawingStyle) || {};
+}
+
+function drawingMenu(diagram) {
+  const marker=el('drawing-style-heading');
+  for (const item of marker.parentNode.querySelectorAll('li.drawing-choice')) item.remove();
+  const fragment=document.createDocumentFragment();
+  for (const preset of state.schema.drawingStyles || []) {
+    const li=document.createElement('li'), button=document.createElement('button');
+    li.className='drawing-choice';
+    button.textContent=preset.label;
+    button.dataset.drawingStyle=preset.id;
+    button.setAttribute('role','menuitemradio');
+    button.setAttribute('aria-checked',String(diagram?.drawingStyle===preset.id));
+    button.disabled=!diagram || Boolean(state.model.technologyWarnings?.blocked);
+    button.onclick=()=>{
+      closeMenus();
+      if (diagram!==state.currentDiagram || diagram.drawingStyle===preset.id || state.busy) return;
+      if (state.dirty || noteDrafts.size) return feedback('请先保存当前修改','info');
+      const change=style=>({type:'setDiagramDrawingStyle',diagramGuid:diagramLocator(diagram),style});
+      runCommand({label:'图形风格 · '+preset.label,forward:[change(preset.id)],
+        inverse:[change(diagram.drawingStyle)],viewport:connectors.viewport()});
+    };
+    li.append(button);
+    fragment.append(li);
+  }
+  marker.after(fragment);
+}
+
 function renderDiagramControls() {
+  drawingMenu(state.currentDiagram);
   const active = state.currentDiagram;
   const title = active?.name || active?.view_name || '未打开视图';
   renderSheets();
@@ -2624,6 +2657,7 @@ function vertexStyle(element, placed) {
     dashed: canonical ? 1 : 0,
     fontColor: colorHex(appearance.BFol, '#141414'),
     fontSize: appearance.fontsz > 0 ? appearance.fontsz * 96 / 720 : 11,
+    ...currentDrawingStyle().vertex,
     movable: 1,
     resizable: 0,
   };
@@ -2652,6 +2686,7 @@ function edgeStyle(rel, link) {
     labelBackgroundColor: '#ffffff',
     fontSize: 10,
     dashed: canonical || dashed ? 1 : 0,
+    ...currentDrawingStyle().edge,
   };
 }
 
@@ -2683,6 +2718,11 @@ function renderCanvas() {
   el('appearance-brush').hidden = true;
   const container = el('graph-container');
   container.innerHTML = '';
+  const style=currentDrawingStyle();
+  container.style.backgroundColor=style.paper || '';
+  container.style.backgroundImage=style.grid===false?'none':'';
+  el('btn-grid').disabled=style.grid===false;
+  el('btn-grid').classList.toggle('active',state.gridVisible && style.grid!==false);
   const diagram = state.currentDiagram;
   if (!diagram) {
     drawOverview();
@@ -2698,6 +2738,7 @@ function renderCanvas() {
   state.graph = graph;
   graph.setCellsEditable(false);
   connectors.install(graph, diagram);
+  installSketch(graph,style.sketch);
   const defaultLabel = graph.getLabel.bind(graph);
   graph.getLabel = cell => cell?.value instanceof HTMLElement ? cell.value : defaultLabel(cell);
   graph.setPanning(false);
@@ -3042,6 +3083,7 @@ function buildDeleteDiagramCommand(diagram) {
     diagram: {
       ea_guid: locator,
       parentElementGuid: diagram.parentElementGuid,
+      drawingStyle: diagram.drawingStyle,
       name: diagram.name || diagram.view_name || 'View',
       type: diagram.type || 'Logical',
       description: diagram.description || '',
@@ -4159,7 +4201,7 @@ function openContextMenu(clientX, clientY, target) {
     }
     menu.append(document.createElement('hr'));
     addContextItem(menu, '适应画布', 'fit');
-    addContextItem(menu, '显示网格', 'toggle-grid', null, {checked:state.gridVisible});
+    addContextItem(menu, '显示网格', 'toggle-grid', null, {checked:state.gridVisible && currentDrawingStyle().grid!==false,disabled:currentDrawingStyle().grid===false});
   }
   showContextMenu(menu, clientX, clientY);
 }

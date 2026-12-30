@@ -623,3 +623,27 @@ test('AT-modeler-t2-tests GIVEN native test owners WHEN adding test cases THEN c
     } finally {db.close();}
   } finally {fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('AT-modeler-t3-style GIVEN native EA flags WHEN changing diagram style THEN preserve all other StyleEx tokens and diagrams',async()=>{
+  const {dir,file,context,pkg,diagramGuid}=await createModelerFixture('modeler-paint-');
+  try {
+    const projected=seedCanonicalDiagram(file,pkg,'Protected');
+    const db=new DatabaseSync(file);
+    try {
+      db.prepare('UPDATE t_diagram SET StyleEx=? WHERE ea_guid=?').run('Theme=:119;HandDraw=1;SaveTag=AB;',diagramGuid);
+      const read=guid=>modeler.readModelerModel(file).diagrams.find(d=>d.ea_guid===guid).drawingStyle;
+      const change=(style,guid=diagramGuid)=>modeler.applyModelerMutations({qeaPath:file,workspaceRoot:dir,context,
+        mutations:[{type:'setDiagramDrawingStyle',diagramGuid:guid,style}]});
+      assert.equal(read(diagramGuid),'handdrawn');
+      await change('whiteboard');
+      const raw=()=>db.prepare('SELECT StyleEx FROM t_diagram WHERE ea_guid=?').get(diagramGuid).StyleEx;
+      assert.equal(raw(),'Theme=:119;SaveTag=AB;Whiteboard=1;');
+      await change('handdrawn',projected.eaGuid);
+      assert.equal(read(projected.eaGuid),'handdrawn');
+      assert.equal(read(diagramGuid),'whiteboard');
+      await assert.rejects(change('unknown'),/style/i);
+      await change('normal');
+      assert.equal(raw(),'Theme=:119;SaveTag=AB;');
+    } finally {db.close();}
+  } finally {fs.rmSync(dir,{recursive:true,force:true});}
+});

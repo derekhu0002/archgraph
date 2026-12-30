@@ -1,4 +1,5 @@
 'use strict';
+const {drawingStyle,withDrawingStyle}=require('./modeler-styles');
 
 // Modeler .qea data layer.
 //
@@ -188,6 +189,7 @@ function readModelerModel(qeaPath, options = {}) {
         name: text(row.Name),
         parentElementGuid: row.ownerGuid || null,
         type: text(row.Diagram_Type),
+        drawingStyle: drawingStyle(row.StyleEx),
         stereotype: diagramStereotype(row,typeMapping),
         description: text(row.Notes),
         packageGuid: packageGuidById.get(Number(row.Package_ID)) || null,
@@ -252,6 +254,7 @@ function readModelerModel(qeaPath, options = {}) {
         name: meta.name || text(view.view_name),
         type: meta.type || 'Logical',
         description: meta.description !== undefined ? meta.description : text(view.description),
+        drawingStyle: meta.drawingStyle || 'normal',
         stereotype: meta.stereotype || '',
         packageGuid: meta.packageGuid || null,
         parentElementGuid: meta.parentElementGuid || null,
@@ -747,6 +750,7 @@ function diagramOut(db, row, context) {
     ea_guid: text(row.ea_guid),
     name: text(row.Name),
     type: text(row.Diagram_Type),
+    drawingStyle: drawingStyle(row.StyleEx),
     stereotype: diagramStereotype(row,context.typeMapping),
     description: text(row.Notes),
     packageGuid: pkg ? text(pkg.ea_guid) : null,
@@ -1316,9 +1320,20 @@ function addDiagram(db, mutation, context) {
   db.prepare(
     'INSERT INTO t_diagram (Package_ID,ParentID,Diagram_Type,Name,Notes,Stereotype,ea_guid) VALUES (?,?,?,?,?,?,?)',
   ).run(pkg.Package_ID, parentId, diagramType, text(diagram.name), text(diagram.description), stereotype, eaGuid);
-  if (profile) db.prepare('UPDATE t_diagram SET StyleEx=? WHERE ea_guid=?').run(diagramStyle('',profile),eaGuid);
+  if (profile || diagram.drawingStyle) {
+    const style = profile ? diagramStyle('',profile) : '';
+    db.prepare('UPDATE t_diagram SET StyleEx=? WHERE ea_guid=?').run(withDrawingStyle(style,diagram.drawingStyle || 'normal'),eaGuid);
+  }
   const row = db.prepare('SELECT * FROM t_diagram WHERE ea_guid=?').get(eaGuid);
   return { diagram: diagramOut(db, row, context) };
+}
+
+// A visual override only. No caller-supplied StyleEx or model changes.
+function setDiagramDrawingStyle(db,mutation) {
+  const diagram=resolveDiagramRow(db,mutation);
+  const style=withDrawingStyle(diagram.StyleEx,mutation.style);
+  db.prepare('UPDATE t_diagram SET StyleEx=? WHERE Diagram_ID=?').run(style,diagram.Diagram_ID);
+  return {diagramGuid:diagram.ea_guid,drawingStyle:mutation.style};
 }
 
 function updateDiagram(db, mutation, context) {
@@ -1623,6 +1638,7 @@ function dispatchMutation(db, mutation, context) {
     case 'updateRelationship': return updateRelationship(db, mutation, context);
     case 'removeRelationship': return removeRelationship(db, mutation, context);
     case 'addDiagram': return addDiagram(db, mutation, context);
+    case 'setDiagramDrawingStyle': return setDiagramDrawingStyle(db,mutation);
     case 'updateDiagram': return updateDiagram(db, mutation, context);
     case 'removeDiagram': return removeDiagram(db, mutation, context);
     case 'addExistingElementToDiagram': return addExistingElementToDiagram(db, mutation, context);
