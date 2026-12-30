@@ -365,7 +365,14 @@
     #nested-dialog h2 { margin:0 0 14px; font-size:16px; }
     #nested-dialog .settings { display:flex; align-items:center; flex-wrap:wrap; gap:12px; }
     #nested-dialog :is(input,select) { width:auto; vertical-align:middle; }
-    #nested-preview { display:block; width:100%; height:55vh; margin:12px 0; background:#f8fafc; border:1px solid var(--line); }
+    #nested-options { display:flex; gap:8px; margin-top:12px; overflow:auto; }
+    #nested-options:empty { display:none; }
+    #nested-options button { flex:1; display:flex; align-items:center; gap:10px; padding:5px 12px; height:auto; text-align:left; border:1px solid var(--line); border-radius:7px; background:var(--panel); color:var(--text); }
+    #nested-options button[aria-pressed=true] { border-color:#3478c3; box-shadow:inset 0 0 0 1px #3478c3; }
+    #nested-options svg { width:90px; height:54px; background:#f1f5fa; border-radius:4px; }
+    #nested-options :is(rect,polyline) { vector-effect:non-scaling-stroke; stroke-width:0.7px; }
+    #nested-options small { display:block; font-size:11px; color:var(--muted); margin-top:3px; }
+    #nested-preview { display:block; width:100%; height:48vh; margin:12px 0; background:#f8fafc; border:1px solid var(--line); }
     #nested-status { flex:1; }
     #nested-apply { background:#2161b3; color:white; padding:6px 18px; }
     #route-dialog { width:min(396px,95vw); color:#222; background:#f1f1f1; border:1px solid #7992aa; padding:0 14px 14px; box-shadow:0 8px 24px #0003; }
@@ -1166,6 +1173,7 @@
       <label><input type="checkbox" id="nested-keep"> 保留原有顺序</label>
       <label><input type="checkbox" id="nested-route" checked> 自动布线</label>
     </div>
+    <div id="nested-options" role="group" aria-label="推荐布局方案"></div>
     <svg id="nested-preview" role="img" aria-label="嵌套布局预览"></svg>
     <div class="settings"><span id="nested-status" role="status"></span><button id="nested-cancel">取消</button><button id="nested-apply">应用布局</button></div>
   </dialog>

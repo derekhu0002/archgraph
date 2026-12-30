@@ -3014,3 +3014,25 @@ test('AT-modeler-t4-44 GIVEN an unpositioned member and implicit connector WHEN 
     await page.waitForSelector('#btn-redo:enabled',{state:'attached'});
     assert.deepEqual(state(),before);
   }));
+
+test('AT-modeler-t4-45 GIVEN a connected diagram WHEN switching ranked previews THEN only the selected layout and caption are saved and undoable',t=>
+  connectorScenario(t,async ({page,file,save,route})=>{
+    const before=route();
+    const count=()=>require('../argo/scripts/qea-audit').read(file).events.length;
+    const initial=count();
+    await page.click('[data-menu-trigger="layout"]');
+    await page.click('[data-action="nested-layout"]');
+    await page.waitForSelector('#nested-options button');
+    const choices=page.locator('#nested-options button');
+    assert.ok(await choices.count()>=2);
+    await choices.last().click();
+    assert.equal(await choices.last().getAttribute('aria-pressed'),'true');
+    assert.equal(await page.locator('#nested-preview .route-label').count(),1);
+    assert.equal(count(),initial);
+    await save(()=>page.click('#nested-apply'));
+    assert.match(route().Geometry,/LMT=.*OX=/);
+    assert.equal(count(),initial+1);
+    await menuClick(page,'#btn-undo');
+    await page.waitForSelector('#btn-redo:enabled',{state:'attached'});
+    assert.deepEqual(route(),before);
+  }));

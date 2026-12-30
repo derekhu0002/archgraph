@@ -718,5 +718,5 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
       forward: changed.map(link => ({ type: 'setRelationshipGeometry', diagramGuid, guid: link.ea_guid, mode: 2 })) });
   }
 
-  return { install, bind, context, inspect, keydown, displayHandles, viewport, snapshot, modeOf, legacyMove, autoAll, batchRoute };
+  return { labelGeometry, install, bind, context, inspect, keydown, displayHandles, viewport, snapshot, modeOf, legacyMove, autoAll, batchRoute };
 }

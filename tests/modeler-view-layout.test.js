@@ -644,3 +644,35 @@ test('AT-nested-score GIVEN routed candidates WHEN comparing THEN prefer a clean
   assert.ok(routeScore([a,c],2)<routeScore([a,b],2));
   assert.ok(routeScore([a,b],2)<routeScore([a],2));
 });
+
+test('AT-smart-layers GIVEN nested dependencies WHEN layering THEN keep subtrees intact and put targets downstream on both axes',async()=>{
+  const {nestedGrid}=await import('../web/modeler-nested.js');
+  const boxes=new Map(['C','B','A','part','D'].map(id=>[id,{x:0,y:0,width:160,height:80}]));
+  const edges=[['part','B'],['B','C'],['C','B'],['B','D']];
+  for(const [mode,axis] of [['down','y'],['right','x']]){
+    const out=nestedGrid(boxes,[['A','part']],edges,{mode});
+    assert.ok(out.get('part').x>out.get('A').x && out.get('part').y>out.get('A').y);
+    assert.ok(out.get('A')[axis]<out.get('B')[axis] && out.get('B')[axis]<out.get('D')[axis]);
+    assert.equal(out.get('B')[axis],out.get('C')[axis]);
+  }
+});
+test('AT-smart-labels GIVEN overlapping labels WHEN placing THEN separate captions from nodes and each other',async()=>{
+  const {placeLabels}=await import('../web/modeler-nested.js');
+  const paths=new Map(['a','b'].map(id=>[id,[{x:0,y:50},{x:400,y:50}]]));
+  const labels=placeLabels(paths,new Map([['a','same'],['b','same']]),[{x:150,y:0,width:100,height:100}],()=>65);
+  const [a,b]=labels.values();
+  assert.ok(Math.abs(a.x-b.x)>=65 || Math.abs(a.y-b.y)>=14);
+  for(const t of labels.values()) assert.ok(t.x<117||t.x>283);
+});
+
+test('AT-smart-elk GIVEN three nested levels WHEN ELK ranks roots THEN preserve internal offsets',async()=>{
+  const {nestedGrid,elkPositions}=await import('../web/modeler-nested.js');
+  const ids=['A','B','C','D'];
+  const boxes=new Map(ids.map(id=>[id,{x:0,y:0,width:160,height:80}]));
+  const pairs=[['A','B'],['B','C']],edges=[['C','D']];
+  const base=nestedGrid(boxes,pairs,edges);
+  const ELK=require('elkjs/lib/elk.bundled.js');
+  const out=await elkPositions(new ELK(),base,pairs,edges,'DOWN',40);
+  assert.ok(out.get('D').y>out.get('A').y+out.get('A').height);
+  for(const axis of ['x','y']) assert.equal(out.get('C')[axis]-out.get('A')[axis],base.get('C')[axis]-base.get('A')[axis]);
+});

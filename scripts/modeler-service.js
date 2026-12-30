@@ -575,6 +575,9 @@ function createModelerService(options = {}) {
       const targetName = pathname === '/modeler.js' ? 'modeler.js' : pathname.slice(1);
       return serveStatic(res, path.join(staticDir, targetName), staticDir);
     }
+    if (req.method === 'GET' && pathname === '/vendor/elk.bundled.js') {
+      return serveStatic(res,require.resolve('elkjs/lib/elk.bundled.js'));
+    }
     if (req.method === 'GET' && pathname.startsWith('/vendor/')) {
       return serveStatic(res, path.join(staticDir, pathname.slice(1)), staticDir);
     }

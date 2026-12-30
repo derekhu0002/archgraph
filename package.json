@@ -58,8 +58,9 @@
     }
   },
   "dependencies": {
-    "sax": "1.8.1",
-    "neo4j-driver": "^6.2.0"
+    "elkjs": "0.12.2",
+    "neo4j-driver": "^6.2.0",
+    "sax": "1.8.1"
   },
   "devDependencies": {
     "@resvg/resvg-js": "^2.6.2",
