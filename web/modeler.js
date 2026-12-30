@@ -4180,7 +4180,7 @@ function showContextMenu(menu, clientX, clientY) {
 function handleAction(action, payload) {
   switch (action) {
     case 'technologies': return manageTechnologies();
-    case 'environment': return el('env-badge').click();
+    case 'environment': return openEnvironment();
     case 'open-project': return showProjects();
     case 'focus-new-diagram':
     case 'new-diagram':
@@ -4540,6 +4540,49 @@ function bindSplitter(splitterId, side) {
   });
 }
 
+function bindMenus() {
+  el('menubar').onkeydown = event => {
+    const menu = event.target.closest('.menu');
+    if (!menu || !['ArrowLeft','ArrowRight','ArrowDown','ArrowUp','Escape'].includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const trigger = menu.querySelector('.menu-trigger');
+    if (event.key==='Escape') { closeMenus(); trigger.focus(); return; }
+    if (event.key==='ArrowLeft' || event.key==='ArrowRight') {
+      const tabs = [...el('menubar').querySelectorAll('.menu-trigger')].filter(t=>t.getClientRects().length);
+      const next = tabs[(tabs.indexOf(trigger)+(event.key==='ArrowLeft'?-1:1)+tabs.length)%tabs.length];
+      toggleMenu(next.dataset.menuTrigger);
+      next.focus();
+      return;
+    }
+    if (!menu.classList.contains('open')) toggleMenu(menu.dataset.menu);
+    const items = [...menu.querySelectorAll('li button:enabled')].filter(b=>b.getClientRects().length);
+    const i = items.indexOf(event.target);
+    items[((event.key==='ArrowUp' ? (i<0 ? 0 : i)-1 : i+1)+items.length)%items.length]?.focus();
+  };
+  for (const trigger of document.querySelectorAll('[data-menu-trigger]')) {
+    trigger.onmouseenter = () => {
+      const open = document.querySelector('.menu.open');
+      if (open && !open.contains(trigger)) toggleMenu(trigger.dataset.menuTrigger);
+    };
+    trigger.addEventListener('click', (event) => {
+      event.stopPropagation();
+      toggleMenu(trigger.dataset.menuTrigger);
+    });
+  }
+  for (const button of document.querySelectorAll('.menu-dropdown [data-action]')) {
+    button.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      closeMenus();
+      handleAction(button.dataset.action);
+    });
+  }
+  document.addEventListener('click', event => {
+    if (!event.target.closest?.('.menu')) closeMenus();
+  });
+}
+
 function bindEvents() {
   el('diagram-filter').onchange = applyRelationshipFilter;
   bindNotes();
@@ -4652,44 +4695,6 @@ function bindEvents() {
     const next = event.key==='ArrowUp' ? (i<0 ? 0 : i)-1 : i+1;
     items[(next+items.length)%items.length]?.focus();
   };
-  el('menubar').onkeydown = event => {
-    const menu = event.target.closest('.menu');
-    if (!menu || !['ArrowLeft','ArrowRight','ArrowDown','ArrowUp','Escape'].includes(event.key)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const trigger = menu.querySelector('.menu-trigger');
-    if (event.key==='Escape') { closeMenus(); trigger.focus(); return; }
-    if (event.key==='ArrowLeft' || event.key==='ArrowRight') {
-      const tabs = [...el('menubar').querySelectorAll('.menu-trigger')];
-      const next = tabs[(tabs.indexOf(trigger)+(event.key==='ArrowLeft'?-1:1)+tabs.length)%tabs.length];
-      toggleMenu(next.dataset.menuTrigger);
-      next.focus();
-      return;
-    }
-    if (!menu.classList.contains('open')) toggleMenu(menu.dataset.menu);
-    const items = [...menu.querySelectorAll('li button:enabled')];
-    const i = items.indexOf(event.target);
-    items[((event.key==='ArrowUp' ? (i<0 ? 0 : i)-1 : i+1)+items.length)%items.length]?.focus();
-  };
-  for (const trigger of document.querySelectorAll('[data-menu-trigger]')) {
-    trigger.onmouseenter = () => {
-      const open = document.querySelector('.menu.open');
-      if (open && !open.contains(trigger)) toggleMenu(trigger.dataset.menuTrigger);
-    };
-    trigger.addEventListener('click', (event) => {
-      event.stopPropagation();
-      toggleMenu(trigger.dataset.menuTrigger);
-    });
-  }
-  for (const button of document.querySelectorAll('.menu-dropdown [data-action]')) {
-    button.addEventListener('click', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      closeMenus();
-      handleAction(button.dataset.action);
-    });
-  }
-
   el('model-search').addEventListener('input', (event) => renderSearchResults(event.target.value));
   el('model-search').addEventListener('focus', (event) => { if (event.target.value) renderSearchResults(event.target.value); });
   el('model-search').addEventListener('keydown', (event) => {
@@ -4915,7 +4920,6 @@ function bindEvents() {
   });
 
   document.addEventListener('click', (event) => {
-    if (!event.target.closest || !event.target.closest('.menu')) closeMenus();
     if (!event.target.closest || !event.target.closest('#context-menu')) hideContextMenu();
     if (!event.target.closest || !event.target.closest('#search-box')) closeSearchResults();
   });
@@ -5538,7 +5542,8 @@ function showProjects(message = '') {
   el('project-browse').onclick = () => browse(input.value.trim());
   el('project-cancel').onclick = () => dialog.close();
   for (const p of recentProjects()) row(recent, p.qeaPath, () => open(p.qeaPath,p.workspaceRoot));
-  dialog.showModal();
+  if (document.body.classList.contains('choosing-project')) dialog.show();
+  else dialog.showModal();
   input.select();
 }
 
@@ -5551,14 +5556,14 @@ async function environmentRequest(body={}) {
   return data;
 }
 
-function environmentBadge(data) {
-  const label=!data || data.blocked || data.warnings.length ? '配置需检查' :
-    data.missing ? '待配置 '+data.missing+' 项' : '环境配置';
-  el('env-badge').textContent=label;
-  el('env-badge').toggleAttribute('data-warning',label!=='环境配置');
-  el('project-env').textContent=label+'…';
+function updateEnvironmentWarning(data) {
+  const warning=el('env-warning');
+  warning.textContent=!data || data.blocked || data.warnings.length ? '环境配置需检查' :
+    data.missing ? '环境配置缺少 '+data.missing+' 项' : '';
+  warning.hidden=!warning.textContent;
 }
 
+let openEnvironment;
 function setupEnvironment() {
   const dialog=el('env-dialog'), list=el('env-fields'), message=el('env-message');
   const save=el('env-save'), reload=el('env-reload'), close=el('env-close');
@@ -5588,7 +5593,7 @@ function setupEnvironment() {
   }
   function render(data) {
     current=data;
-    environmentBadge(data);
+    updateEnvironmentWarning(data);
     list.replaceChildren();
     let group;
     for (const field of data.fields) {
@@ -5650,7 +5655,7 @@ function setupEnvironment() {
     catch (error) { el('env-summary').textContent=error.message; }
     finally { pending(false); }
   }
-  el('env-badge').onclick=el('project-env').onclick=reload.onclick=load;
+  openEnvironment=reload.onclick=load;
   close.onclick=()=>dialog.close();
   dialog.oncancel=event=>{if (busy) event.preventDefault();};
   dialog.onclose=()=>{list.replaceChildren(); current=null;};
@@ -5675,7 +5680,7 @@ function setupEnvironment() {
       message.textContent=error.message;
     } finally { pending(false); }
   };
-  environmentRequest().then(environmentBadge,()=>environmentBadge(null));
+  environmentRequest().then(updateEnvironmentWarning,()=>updateEnvironmentWarning(null));
 }
 
 async function initModeler() {
@@ -5687,6 +5692,7 @@ async function initModeler() {
   });
   projectId = new URLSearchParams(location.search).get('project');
   setupEnvironment();
+  bindMenus();
   try {
     const previous = recentProjects().find(p => p.projectId === projectId);
     const current = await api('/api/modeler/projects/current').catch(error => {
@@ -5694,6 +5700,7 @@ async function initModeler() {
       return projectRequest('open',previous.qeaPath,previous.workspaceRoot);
     });
     if (current.choose) {
+      document.body.classList.add('choosing-project');
       state.info = current;
       showProjects();
       el('project-cancel').disabled = true;
@@ -5709,6 +5716,7 @@ async function initModeler() {
       localStorage.setItem(projectHistory, JSON.stringify([current,...history].slice(0,10)));
     } catch { /* private browser */ }
   } catch (error) {
+    document.body.classList.add('choosing-project');
     showProjects(error.message);
     el('project-dialog').onclose = () => location.assign('/');
     return;

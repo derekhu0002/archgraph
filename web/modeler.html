@@ -550,8 +550,11 @@
       .dock-compass .hot,.dock-outer.hot { background:#ffdc94; border-color:#b77917 }
 
     }
-    #env-badge { color:white; background:#41688b; border:1px solid #9bb4cc; white-space:nowrap; padding:3px 8px; }
-    #env-badge[data-warning] { background:#fff1c6; border-color:#f3c86c; color:#73440a; }
+    #env-warning { color:#8a4600; background:#fff1c6; padding:2px 6px; white-space:nowrap; }
+    .choosing-project #project-dialog { position:fixed; inset:50px 0 0; margin:auto; max-height:calc(100vh - 60px); }
+    .choosing-project :is(#search-box,#workspace,#toolbar,#statusbar > :not(#env-warning),.menu:not([data-menu=file])) { display:none; }
+    .choosing-project #statusbar { margin-top:auto; }
+    .choosing-project #menu-file li:not(:has([data-action="environment"])) { display:none; }
     #env-dialog { width:min(810px,96vw); padding:0; max-height:94vh; border:1px solid #6683a1; color:#223548; background:#f3f5f8; box-shadow:0 9px 28px #193e6544; }
     #env-dialog::backdrop { background:#16375444; }
     #env-form { display:flex; flex-direction:column; max-height:92vh; font-size:13px; }
@@ -573,7 +576,6 @@
     @media(max-width:640px) {
       #env-fields label { grid-template-columns:minmax(0,1fr) auto; }
       #env-fields :is(input,select) { grid-row:2; grid-column:1/-1; }
-      #env-badge { font-size:11px; }
     }
     #project-dialog { width:min(620px,95vw); padding:14px; background:#f2f4f7; color:#223548; border:1px solid #7992aa; box-shadow:0 10px 32px #152c4344; font-size:13px; }
     #project-dialog h3 { margin:0 0 12px; font-size:15px; }
@@ -758,7 +760,6 @@
         </ul>
       </div>
     </nav>
-    <button id="env-badge" title="ArchGraph 环境配置">环境配置</button>
     <div id="search-box">
       <input id="model-search" type="search" placeholder="搜索元素 / 关系 / 图 (Ctrl+F)" autocomplete="off" aria-label="搜索模型">
       <div id="search-results" role="listbox" hidden></div>
@@ -1003,6 +1004,7 @@
   </main>
 
   <footer id="statusbar" role="status" aria-live="polite">
+    <span id="env-warning" hidden></span>
     <span id="save-status" class="save-status saved" title="保存当前修改 (Ctrl+S)">已保存</span>
     <span id="status-file" class="status-strong">文件: -</span>
     <span id="status-schema"></span>
@@ -1041,7 +1043,6 @@
     </form>
   </dialog>
   <dialog id="project-dialog" aria-labelledby="project-title">
-    <button id="project-env" type="button" style="float:right">环境配置…</button>
     <h3 id="project-title">打开项目</h3>
     <form id="project-form">
       <label for="project-path">本机 QEA 文件或工作区目录</label>

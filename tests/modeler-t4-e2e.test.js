@@ -2321,6 +2321,12 @@ test('AT-modeler-t4-25 GIVEN an empty launch directory WHEN choosing a project T
     server = await start(0);
     const page = await browser.newPage();
     await page.goto(server.url);
+    await page.waitForSelector('#project-dialog');
+    assert.equal(await page.locator('#project-env,#env-badge').count(),0);
+    await page.click('[data-menu-trigger="file"]');
+    await page.click('#menu-file [data-action="environment"]');
+    await page.waitForSelector('#env-dialog');
+    await page.click('#env-close');
     await page.click('#project-browse');
     await page.getByRole('button',{name:/workspace$/}).first().click();
     await page.click('#project-files button:text("example.qea")');
@@ -2633,7 +2639,11 @@ test('AT-modeler-t4-34 GIVEN missing settings WHEN saving environment THEN show 
     const page=await browser.newPage();
     page.setDefaultTimeout(8000);
     await page.goto(base);await waitLoaded(page);
-    await page.click('#env-badge');
+    assert.equal(await page.locator('#env-badge,#project-env').count(),0);
+    await page.waitForSelector('#env-warning:visible');
+    assert.equal(await page.getByRole('button',{name:/环境配置/}).count(),0);
+    await page.click('[data-menu-trigger="file"]');
+    await page.click('#menu-file [data-action="environment"]');
     await page.fill('#env-ARGO_NEO4J_DATABASE_USERNAME','alice');
     await page.fill('#env-ARGO_NEO4J_DATABASE_PASSWORD','test-only-value');
     await page.click('#env-save');
