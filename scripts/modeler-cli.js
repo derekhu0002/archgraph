@@ -105,7 +105,7 @@ async function startModeler(argv = [], options = {}) {
     env: options.env || process.env,
   });
   if (!parsed.choose) assertQeaModel(target.qeaPath);
-  const context = parsed.choose ? null : options.context || loadModelerSchema(workspaceRoot);
+  const context = parsed.choose ? null : options.context || loadModelerSchema(workspaceRoot,{multiple:true});
   const service = createModelerService({
     workspaceRoot,
     choose: parsed.choose,

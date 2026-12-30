@@ -530,6 +530,16 @@
     #project-dialog .project-list button:hover, #project-dialog .project-list button:focus { background:#dceefe; }
     #project-error { color:#a02323; overflow-wrap:anywhere; }
     #project-open { margin-left:auto; border-color:#3278b8; min-width:75px; }
+    #mdg-dialog { width:min(720px,96vw); max-height:90vh; background:#f3f5f8; border:1px solid #7891a8; color:#203347; padding:14px; box-shadow:0 9px 36px #192f4640; font-size:13px; }
+    #mdg-dialog h3 { margin:0 0 10px; }
+    #mdg-dialog .mdg-row { display:flex; gap:8px; align-items:center; margin:6px 0; }
+    #mdg-list { background:white; border:1px solid #b2becc; max-height:45vh; overflow:auto; }
+    #mdg-list .mdg-row { margin:0; padding:9px; border-bottom:1px solid #ddd; }
+    #mdg-list .mdg-row:hover { background:#e8f3ff; }
+    #mdg-path, #mdg-list .mdg-row div { flex:1; min-width:0; overflow-wrap:anywhere; }
+    #mdg-list small { display:block; color:#526476; margin-top:3px; }
+    #mdg-warning, #mdg-error { color:#a43610; white-space:pre-line; overflow-wrap:anywhere; }
+    #mdg-tools { max-width:100%; margin:4px; }
   </style>
 </head>
 <body>
@@ -543,6 +553,7 @@
           <li><button type="button" role="menuitem" data-action="focus-new-diagram">新建视图…</button></li>
           <li><button type="button" role="menuitem" data-action="refresh">刷新模型</button></li>
           <li><button type="button" role="menuitem" data-action="export-json">导出模型 JSON</button></li>
+          <li><button type="button" role="menuitem" data-action="technologies">MDG 技术管理…</button></li>
           <li class="menu-info" id="menu-file-path">当前文件: -</li>
         </ul>
       </div>
@@ -710,6 +721,7 @@
       </div>
       <aside id="toolbox" aria-label="工具箱 Toolbox" hidden>
         <h2 class="dock"><span>工具箱</span><button id="toolbox-close" title="关闭工具箱">×</button></h2>
+        <select hidden id="mdg-tools" aria-label="工具箱技术"></select>
         <div id="toolbox-tools">
           <input id="toolbox-search" type="search" placeholder="搜索 Search" aria-label="搜索元素类型" autocomplete="off">
           <button id="toolbox-groups" title="折叠或展开所有分组">☰</button>
@@ -829,6 +841,17 @@
 
   <div id="toast-container" aria-live="polite"></div>
 
+  <dialog id="mdg-dialog" aria-labelledby="mdg-title">
+    <h3 id="mdg-title">MDG 技术管理</h3>
+    <div id="mdg-usage"></div>
+    <p id="mdg-warning"></p>
+    <div id="mdg-list"></div>
+    <p>本机设置按项目保存。必需技术不可用时，项目将只读。移除注册会保留 XML 和模型数据。</p>
+    <select id="mdg-installed" style="max-width:100%" aria-label="发现的技术"></select>
+    <div class="mdg-row"><input id="mdg-path" aria-label="MDG XML 路径" placeholder="输入本机 MDG XML 完整路径"><button id="mdg-add">添加技术</button></div>
+    <div id="mdg-error" role="alert"></div>
+    <div style="text-align:right"><button id="mdg-close">关闭</button></div>
+  </dialog>
   <dialog id="project-dialog" aria-labelledby="project-title">
     <h3 id="project-title">打开项目</h3>
     <form id="project-form">

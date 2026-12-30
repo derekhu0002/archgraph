@@ -46,7 +46,7 @@ async function startFixture(prefix) {
   fs.copyFileSync(TEMPLATE, file);
   if (prefix === 'modeler-browser-') require('../argo/scripts/ea-mdg').writeMdgTechnology(dir);
   const context = modeler.loadModelerSchema(dir);
-  const service = createModelerService({ workspaceRoot: dir, qeaPath: file, source: 'root-*.qea', host: '127.0.0.1', port: 0, context });
+  const service = createModelerService({ settingsDir:dir, workspaceRoot: dir, qeaPath: file, source: 'root-*.qea', host: '127.0.0.1', port: 0, context });
   const { port } = await service.start();
   const base = `http://127.0.0.1:${port}`;
   return { dir, file, context, service, base, port };
@@ -2337,4 +2337,34 @@ test('AT-modeler-t4-25 GIVEN an empty launch directory WHEN choosing a project T
     await server?.service.stop();
     fs.rmSync(dir,{recursive:true,force:true});
   }
+});
+
+test('AT-modeler-t4-26 GIVEN a project WHEN registering a second MDG THEN the toolbox can switch profiles',async t=>{
+  const probe=probeBrowser();
+  if(!probe.ok) return t.skip(probe.reason);
+  const {service,dir,base}=await startFixture('modeler-browser-');
+  const other=require('../argo/scripts/ea-mdg').writeMdgTechnology(path.join(dir,'other'));
+  // Keep identical stereotype short names, but give the fixture a distinct ID and Profile.
+  const mapping = other.mapping;
+  fs.writeFileSync(other.technologyPath,fs.readFileSync(other.technologyPath,'utf8')
+    .replaceAll(mapping.profileName,'OtherProfile').replaceAll(mapping.diagramStereotype,'OtherView'));
+  mapping.profileName = mapping.technologyId = 'OtherProfile';
+  const browser=await probe.pw.chromium.launch({headless:true,executablePath:probe.executablePath});
+  try {
+    const page=await browser.newPage();
+    await page.goto(base);
+    await waitLoaded(page);
+    await page.click('[data-menu="file"] > button');
+    await page.click('[data-action="technologies"]');
+    await page.fill('#mdg-path',other.technologyPath);
+    await page.click('#mdg-add');
+    await page.waitForSelector('#mdg-list select:nth-of-type(1)');
+    await page.waitForFunction(()=>document.querySelectorAll('#mdg-list select').length===2);
+    await page.click('#mdg-close');
+    await page.reload();
+    await waitLoaded(page);
+    await page.waitForFunction(()=>document.querySelectorAll('#mdg-tools option').length>=3);
+    await page.evaluate(()=>{const s=document.querySelector('#mdg-tools');s.selectedIndex=2;s.dispatchEvent(new Event('change'));});
+    assert.ok((await page.locator('#toolbox-list').innerHTML()).includes(other.mapping.profileName));
+  } finally {await browser.close();await service.stop();fs.rmSync(dir,{recursive:true,force:true});}
 });

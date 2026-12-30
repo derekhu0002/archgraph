@@ -25,3 +25,18 @@ test('GIVEN generated MDG WHEN the XML changes THEN diagram alias, tools and Qui
   fs.writeFileSync(technologyPath, xml.slice(0, -50));
   assert.throws(() => loadModelerSchema(dir), /MDG/);
 });
+
+test('AT-modeler-t1-06 GIVEN a native profile WHEN parsing toolbox pages THEN skip images and resolve namespaced tools and multiple bases',t=>{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),'native-mdg-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const file = path.join(dir,'Native.xml');
+  const section = (name,items)=>`<UMLProfile><Documentation name="${name}"/><Content><Stereotypes>${items}</Stereotypes></Content></UMLProfile>`;
+  fs.writeFileSync(file,`<MDG.Technology><Documentation id="Native" name="Native"/>
+    <UMLProfiles>${section('Domain','<Stereotype name="Thing"><AppliesTo><Apply type="Class"/><Apply type="Object"/></AppliesTo></Stereotype>')}</UMLProfiles>
+    <UIToolboxes>${section('Tools','<Stereotype name="image"/><Stereotype name="Objects"><AppliesTo><Apply type="ToolboxPage"/></AppliesTo><TaggedValues><Tag name="Domain::Thing" default="Thing"/></TaggedValues></Stereotype>')}</UIToolboxes>
+    <DiagramProfile>${section('Domain','<Stereotype name="Plan"><AppliesTo><Apply type="Diagram_Logical"><Property name="diagramID" value="plan"/><Property name="toolbox" value="Domain::Tools"/></Apply></AppliesTo></Stereotype>')}</DiagramProfile>
+    </MDG.Technology>`);
+  const tech = require('../scripts/modeler-mdg').readExtension(file);
+  assert.equal(tech.mdg.diagrams[0].pages[0].tools[0].type,'Domain::Thing');
+  assert.equal(tech.mapping.elements['Domain::Thing'].baseType,'Class');
+});

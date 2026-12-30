@@ -191,3 +191,76 @@ test('AT-modeler-t1-04 GIVEN same-name QEA workspaces WHEN opening and writing T
     assert.equal(model.diagrams.filter(d=>d.name==='B only').length,Number(id===b.projectId));
   }
 });
+
+test('AT-modeler-t1-05 GIVEN two MDGs WHEN switching tools and disabling a profile THEN QEA references survive and required technologies guard writes', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),'multi-mdg-'));
+  const file = path.join(dir,'model.qea');
+  fs.copyFileSync(TEMPLATE,file);
+  const {writeMdgTechnology} = require('../argo/scripts/ea-mdg');
+  const a = writeMdgTechnology(dir);
+  const b = writeMdgTechnology(path.join(dir,'second'));
+  // Keep identical stereotype short names, but give the fixture a distinct ID and Profile.
+  const mapping = b.mapping;
+  fs.writeFileSync(b.technologyPath,fs.readFileSync(b.technologyPath,'utf8')
+    .replaceAll(mapping.profileName,'OtherProfile').replaceAll(mapping.diagramStereotype,'OtherView'));
+  mapping.profileName = mapping.technologyId = 'OtherProfile';
+  const service = createModelerService({workspaceRoot:dir,port:0,settingsDir:dir});
+  t.after(async()=>{await service.stop(); fs.rmSync(dir,{recursive:true,force:true});});
+  const origin = 'http://127.0.0.1:'+(await service.start()).port;
+  const get = (route,body) => jsonFetch(origin+'/api/modeler/'+route,body && {
+    method:'POST',headers:{origin,'Content-Type':'application/json','X-Modeler-Open':'1'},body:JSON.stringify(body)});
+  const configure = p => get('technologies',p);
+  const saved = await configure({add:b.technologyPath});
+  assert.equal(saved.status,200,JSON.stringify(saved.payload).slice(0,200));
+  const info = (await get('info')).payload;
+  assert.equal(info.schema.mdg.diagrams.length,2);
+  const packageGuid = (await get('model')).payload.packages[0].ea_guid;
+  const type = b.mapping.profileName+'::'+b.mapping.elements['Business Actor'].stereotype;
+  const view = await get('mutations',{mutations:[{type:'addDiagram',packageGuid,diagram:{name:'Mixed',type:'OtherView'}}]});
+  assert.equal(view.status,200);
+  const diagramGuid = view.payload.results[0].diagram.ea_guid;
+  const inspect = new DatabaseSync(file,{readOnly:true});
+  try {
+    assert.match(inspect.prepare('SELECT StyleEx FROM t_diagram WHERE ea_guid=?').get(diagramGuid).StyleEx,/MDGDgm=OtherProfile Diagram::OtherView;/);
+  } finally { inspect.close(); }
+  const add = (type,x=0) => ({type:'addElement',packageGuid,diagramGuid,
+    geometry:{left:x,top:100,right:x+120,bottom:20},element:{name:type,type}});
+  const target = b.mapping.profileName+'::'+b.mapping.elements['Business Object'].stereotype;
+  const result = await get('mutations',{mutations:[add('Business Actor'),add(type,160),add(target,320)]});
+  assert.equal(result.status,200,JSON.stringify(result.payload).slice(0,200));
+  const model = (await get('model')).payload;
+  assert.ok(model.elements.some(e=>e.type===type));
+  assert.ok(model.elements.some(e=>e.type==='Business Actor'));
+  assert.equal(model.diagrams.find(d=>d.ea_guid===diagramGuid).geometry.elements.length,3);
+  const [,sourceGuid,targetGuid] = result.payload.results.map(r=>r.element.ea_guid);
+  const relation = b.mapping.profileName+'::'+b.mapping.relationships.Association.stereotype;
+  const link = await get('mutations',{mutations:[{type:'addRelationship',diagramGuid,relationship:{name:'test',type:relation,sourceGuid,targetGuid}}]});
+  assert.equal(link.status,200,link.payload.error);
+  assert.equal(link.payload.results[0].relationship.type,relation);
+  const check = () => {
+    const db = new DatabaseSync(file,{readOnly:true});
+    try { return db.prepare("SELECT Description FROM t_xref WHERE Name='Stereotypes'").all().map(x=>x.Description); }
+    finally {db.close();}
+  };
+  const before = check();
+  assert.ok(before.some(s=>s.includes('FQName='+type+';')));
+  assert.equal((await configure({id:b.mapping.technologyId,mode:'disabled'})).status,200);
+  assert.ok((await get('technologies')).payload.missing.includes(b.mapping.profileName));
+  assert.equal((await get('mutations',{mutations:[add('Business Actor')]})).status,200);
+  assert.deepEqual(check().filter(s=>s.includes(type)),before.filter(s=>s.includes(type)));
+  assert.equal((await configure({id:b.mapping.technologyId,mode:'required'})).status,200);
+  fs.unlinkSync(b.technologyPath);
+  assert.equal((await get('mutations',{mutations:[add('Business Actor')]})).status,409);
+  assert.equal((await get('technologies')).payload.blocked,true);
+  // GIVEN native EA project options WHEN reading the registry THEN QEA policy takes precedence.
+  const db = new DatabaseSync(file);
+  db.prepare('INSERT INTO t_genopt (AppliesTo,"Option") VALUES (?,?)').run('MDGRequire',a.mapping.technologyId+',MissingNative');
+  db.prepare('INSERT INTO t_genopt (AppliesTo,"Option") VALUES (?,?)').run('MDGBlklist',b.mapping.technologyId);
+  db.close();
+  const native = (await get('technologies')).payload;
+  assert.equal(native.rows.find(r=>r.id===a.mapping.technologyId).mode,'required');
+  assert.equal(native.rows.find(r=>r.id===b.mapping.technologyId).mode,'disabled');
+  assert.ok(native.rows.find(r=>r.id==='MissingNative').error);
+  assert.equal(native.blocked,true);
+  assert.equal((await configure({id:a.mapping.technologyId,mode:'disabled'})).status,400);
+});

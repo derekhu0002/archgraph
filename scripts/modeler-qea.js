@@ -119,7 +119,7 @@ function assertQeaModel(qeaPath) {
 
 const { loadTechnology, resolveDiagram } = require('./modeler-mdg');
 
-function loadModelerSchema(workspaceRoot) {
+function loadModelerSchema(workspaceRoot, options = {}) {
   const { bundle, ontology } = loadSchemaBundleAndOntology(workspaceRoot);
   const technology = mdg.writeMdgTechnology(workspaceRoot, { writeTechnology: false });
   const enums = resolveTypeEnums(bundle);
@@ -131,7 +131,7 @@ function loadModelerSchema(workspaceRoot) {
     endpointFilters: filters || [],
     typeMapping: technology.mapping,
     technologyPath: technology.technologyPath,
-    ...loadTechnology(technology),
+    ...loadTechnology(technology, options),
     elementTypes: enums.elementTypes,
     relationshipTypes: enums.relationshipTypes,
     language: bundle.config?.language || ontology.language || '',
@@ -172,7 +172,7 @@ function readModelerModel(qeaPath, options = {}) {
     }));
 
     const diagramRows = db.prepare(
-      'SELECT d.Diagram_ID, d.Package_ID, d.Diagram_Type, d.Name, d.Notes, d.Stereotype, d.ea_guid, o.ea_guid AS ownerGuid '
+      'SELECT d.Diagram_ID, d.Package_ID, d.Diagram_Type, d.Name, d.Notes, d.Stereotype, d.StyleEx, d.ea_guid, o.ea_guid AS ownerGuid '
       + 'FROM t_diagram d LEFT JOIN t_object o ON o.Object_ID=d.ParentID ORDER BY d.Diagram_ID',
     ).all();
     const diagramMetaByGuid = new Map(diagramRows.map((row) => [
@@ -181,7 +181,7 @@ function readModelerModel(qeaPath, options = {}) {
         name: text(row.Name),
         parentElementGuid: row.ownerGuid || null,
         type: text(row.Diagram_Type),
-        stereotype: text(row.Stereotype),
+        stereotype: diagramStereotype(row,typeMapping),
         description: text(row.Notes),
         packageGuid: packageGuidById.get(Number(row.Package_ID)) || null,
       },
@@ -297,6 +297,7 @@ function readModelerModel(qeaPath, options = {}) {
       if (!attributes.has(row.owner)) attributes.set(row.owner, []);
       attributes.get(row.owner).push(attributeOut(row));
     }
+    const refs = new Map(db.prepare("SELECT Client,Description FROM t_xref WHERE Name='Stereotypes'").all().map(r=>[r.Client,r.Description]));
     const parentByGuid = new Map();
     for (const row of db.prepare(
       'SELECT o.ea_guid AS guid, p.ea_guid AS parentGuid FROM t_object o '
@@ -312,12 +313,14 @@ function readModelerModel(qeaPath, options = {}) {
       packages,
       elements: doc.elements.map((element) => ({
         ...element,
+        type:qualifiedType(typeMapping,'elements',refs.get(element.ea_guid),element.type),
         attributes: attributes.get(element.ea_guid) || [],
         properties: { ...(elementProps.get(text(element.ea_guid)) || {}) },
         parentGuid: parentByGuid.get(text(element.ea_guid)) || null,
       })),
       relationships: doc.relationships.map((relationship) => ({
         ...relationship,
+        type:qualifiedType(typeMapping,'relationships',refs.get(relationship.ea_guid),relationship.type),
         properties: { ...(relationshipProps.get(text(relationship.ea_guid)) || {}) },
       })),
       diagrams,
@@ -478,10 +481,47 @@ function validateDiagramType(type) {
   return value;
 }
 
+function qualifiedType(mapping, kind, description, fallback) {
+  const fq = /FQName=([^;]+::[^;]+);/.exec(description)?.[1];
+  if (!fq) return fallback;
+  if (mapping?.[kind]?.[fq]?.fq===fq) return fq;
+  if (fq.startsWith(mapping?.profileName + '::')) {
+    return semanticQea.canonicalType(mapping,kind,fq.split('::')[1],fallback);
+  }
+  return fq;
+}
+
+function rowType(db,context,kind,row) {
+  const ref = db.prepare("SELECT Description FROM t_xref WHERE Name='Stereotypes' AND Client=?").get(row.ea_guid);
+  return qualifiedType(context.typeMapping,kind,ref?.Description,
+    semanticQea.canonicalType(context.typeMapping,kind,row.Stereotype,row.Object_Type || row.Connector_Type));
+}
+
+function writeProfile(db,context,guid,entry,connector=false) {
+  const refs = db.prepare("SELECT XrefID, Description FROM t_xref WHERE Client=? AND Name='Stereotypes'").all(guid);
+  const fq = entry?.fq || (context.mdg && entry && context.typeMapping.profileName + '::' + entry.stereotype);
+  if (!fq && !refs.length) return;
+  const text = '@STEREO;Name=' + entry?.stereotype + ';FQName=' + fq + ';@ENDSTEREO;';
+  if (refs.length) {
+    const old = refs[0].Description;
+    if (old?.includes('FQName='+fq+';')) return;
+    const previous = /FQName=([^;]+);/.exec(old)?.[1];
+    if (!fq || refs.length!==1 || !previous || !/^@STEREO;[^@]*@ENDSTEREO;$/.test(old) ||
+        ![context.typeMapping.profileName,...(context.rows||[]).filter(r=>!r.error && r.mode!=='disabled').flatMap(r=>r.profiles)].includes(previous.split('::')[0])) {
+      throw new Error('Cannot replace unknown or multiple stereotypes');
+    }
+    db.prepare('UPDATE t_xref SET Description=? WHERE XrefID=?').run(
+      old.replace(/;Name=[^;]*;/,()=>';Name='+entry.stereotype+';').replace(';FQName='+previous+';',()=>';FQName='+fq+';'),refs[0].XrefID);
+  } else {
+    db.prepare("INSERT INTO t_xref (XrefID,Name,Type,Description,Client,Supplier) VALUES (?,'Stereotypes',?,?,?,'<none>')")
+      .run(newGuid(),connector?'connector property':'element property',text,guid);
+  }
+}
+
 function validateElementType(context, type) {
   const value = text(type).trim();
   if (!value) throw new Error('element.type is required');
-  if (!context.ontology.isSupportedElementType(value)) {
+  if (!context.extra?.get(value)?.mapping.elements[value] && (context.off || !context.ontology.isSupportedElementType(value))) {
     throw new Error('element type is not declared by the workspace ontology: ' + value);
   }
   const mapped = context.typeMapping?.elements?.[value];
@@ -493,7 +533,7 @@ function validateElementType(context, type) {
 
 // Local filters can only narrow the schema. Both the picker and the writer use this check.
 function relationshipErrors(context, type, source, target) {
-  const errors = context.ontology.validateRelationshipEndpointTypes?.({ id: 'modeler', type }, source, target);
+  const errors = context.extra?.has(type) ? [] : context.ontology.validateRelationshipEndpointTypes?.({ id: 'modeler', type }, source, target);
   if (errors?.length) return errors;
   if (context.allows && !context.allows(source.type, type, target.type)) {
     return [type + ' violates MDG constraints: ' + source.type + ' → ' + target.type];
@@ -515,14 +555,14 @@ function relationshipOptions(context, source, target) {
     !relationshipErrors(context, type, { type: source }, { type: target }).length);
 }
 
-function validateRelationshipType(context, type, sourceRow, targetRow) {
+function validateRelationshipType(db, context, type, sourceRow, targetRow) {
   const value = text(type).trim();
   if (!value) throw new Error('relationship.type is required');
-  if (!context.ontology.isSupportedRelationshipType(value)) {
+  if (!context.extra?.get(value)?.mapping.relationships[value] && (context.off || !context.ontology.isSupportedRelationshipType(value))) {
     throw new Error('relationship type is not declared by the workspace ontology: ' + value);
   }
   const endpoint = row => ({
-    type: semanticQea.canonicalType(context.typeMapping, 'elements', row.Stereotype, row.Object_Type),
+    type: rowType(db,context,'elements',row),
     name: text(row.Name),
   });
   const errors = relationshipErrors(context, value, endpoint(sourceRow), endpoint(targetRow));
@@ -659,7 +699,7 @@ function elementOut(db, row, context) {
   return {
     ea_guid: text(row.ea_guid),
     name: text(row.Name),
-    type: semanticQea.canonicalType(context.typeMapping, 'elements', row.Stereotype, row.Object_Type),
+    type: rowType(db,context,'elements',row),
     description: text(row.Note),
     status: text(row.Status),
     alias: text(row.Alias),
@@ -678,7 +718,7 @@ function relationshipOut(db, row, context) {
   return {
     ea_guid: text(row.ea_guid),
     name: text(row.Name),
-    type: semanticQea.canonicalType(context.typeMapping, 'relationships', row.Stereotype, row.Connector_Type),
+    type: rowType(db,context,'relationships',row),
     description: text(row.Notes),
     direction: text(row.Direction),
     properties: readTagMap(db, 't_connectortag', 'ElementID', row.Connector_ID),
@@ -688,13 +728,26 @@ function relationshipOut(db, row, context) {
   };
 }
 
+function diagramStereotype(row,mapping) {
+  const fq = /(?:^|;)MDGDgm=([^;]+);?/.exec(row.StyleEx)?.[1];
+  const known = mapping?.diagramProfiles?.find(d=>d.diagramProfile+'::'+d.stereotype===fq);
+  return known?.stereotype || text(row.Stereotype) || fq || '';
+}
+
+function diagramStyle(style,profile) {
+  const token = 'MDGDgm='+profile.diagramProfile+'::'+profile.stereotype;
+  const prior = text(style);
+  if (/(^|;)MDGDgm=/.test(prior)) return prior.replace(/(^|;)MDGDgm=[^;]*/,(_,prefix)=>prefix+token);
+  return prior + (prior && !prior.endsWith(';') ? ';' : '') + token + ';';
+}
+
 function diagramOut(db, row, context) {
   const pkg = db.prepare('SELECT ea_guid FROM t_package WHERE Package_ID=?').get(row.Package_ID);
   return {
     ea_guid: text(row.ea_guid),
     name: text(row.Name),
     type: text(row.Diagram_Type),
-    stereotype: text(row.Stereotype),
+    stereotype: diagramStereotype(row,context.typeMapping),
     description: text(row.Notes),
     packageGuid: pkg ? text(pkg.ea_guid) : null,
     parentElementGuid: row.ParentID ? db.prepare('SELECT ea_guid FROM t_object WHERE Object_ID=?').get(row.ParentID)?.ea_guid : null,
@@ -918,6 +971,7 @@ function addElement(db, mutation, context) {
   db.prepare(
     'INSERT INTO t_object (Object_Type,Name,Alias,Note,Package_ID,Stereotype,Status,ea_guid,ParentID) VALUES (?,?,?,?,?,?,?,?,?)',
   ).run(baseType, text(element.name), text(element.alias), text(element.description), pkg.Package_ID, stereotype, status, eaGuid, parentId);
+  writeProfile(db,context,eaGuid,mapped);
   const objectRow = db.prepare('SELECT * FROM t_object WHERE ea_guid=?').get(eaGuid);
   if (element.properties !== undefined) {
     applyTagPatch(db, 't_objectproperties', 'Object_ID', objectRow.Object_ID, element.properties);
@@ -951,6 +1005,7 @@ function updateElement(db, mutation, context) {
   if (Object.hasOwn(patch, 'alias')) { set.push('Alias=?'); args.push(text(patch.alias)); }
   if (Object.hasOwn(patch, 'type')) {
     const mapped = validateElementType(context, patch.type);
+    writeProfile(db,context,row.ea_guid,mapped);
     set.push('Object_Type=?');
     args.push(mapped?.baseType || syncLib.elementObjectType(patch.type));
     set.push('Stereotype=?');
@@ -1006,6 +1061,7 @@ function removeElement(db, mutation, context) {
     db.prepare('DELETE FROM t_diagramlinks WHERE ConnectorID=?').run(connector.Connector_ID);
     db.prepare('DELETE FROM t_connectorconstraint WHERE ConnectorID=?').run(connector.Connector_ID);
     db.prepare('DELETE FROM t_connectortag WHERE ElementID=?').run(connector.Connector_ID);
+    db.prepare("DELETE FROM t_xref WHERE Client=? AND Name='Stereotypes'").run(connector.ea_guid);
     db.prepare('DELETE FROM t_connector WHERE Connector_ID=?').run(connector.Connector_ID);
   }
   db.prepare('DELETE FROM t_diagramobjects WHERE Object_ID=?').run(row.Object_ID);
@@ -1013,6 +1069,7 @@ function removeElement(db, mutation, context) {
   db.prepare('DELETE FROM t_objecttests WHERE Object_ID=?').run(row.Object_ID);
   db.prepare('DELETE FROM t_objectproperties WHERE Object_ID=?').run(row.Object_ID);
   db.prepare('DELETE FROM t_objectconstraint WHERE Object_ID=?').run(row.Object_ID);
+  db.prepare("DELETE FROM t_xref WHERE Client=? AND Name='Stereotypes'").run(row.ea_guid);
   db.prepare('DELETE FROM t_object WHERE Object_ID=?').run(row.Object_ID);
   return { deleted, removedRelationships, memberships };
 }
@@ -1025,7 +1082,7 @@ function addRelationship(db, mutation, context) {
   }
   const source = resolveObjectRow(db, { guid: relationship.sourceGuid });
   const target = resolveObjectRow(db, { guid: relationship.targetGuid });
-  const mapped = validateRelationshipType(context, relationship.type, source, target);
+  const mapped = validateRelationshipType(db, context, relationship.type, source, target);
   const baseRelation = syncLib.relationshipMap(relationship.type, context.bundle.config?.eaRelationshipSemantics);
   const semantics = mapped
     ? {
@@ -1054,6 +1111,7 @@ function addRelationship(db, mutation, context) {
     0,
     eaGuid,
   );
+  writeProfile(db,context,eaGuid,mapped,true);
   const style = normalizeLinkStyle(mutation, 'Mode=2;');
   const routePath = mutation.mode === 1 ? '' : normalizeRouteInput(mutation);
   const linkGeometry = normalizeLinkGeometry(mutation);
@@ -1104,10 +1162,11 @@ function updateRelationship(db, mutation, context) {
   if (Object.hasOwn(patch, 'description')) { set.push('Notes=?'); args.push(text(patch.description)); }
   const effectiveType = Object.hasOwn(patch, 'type')
     ? patch.type
-    : semanticQea.canonicalType(context.typeMapping, 'relationships', row.Stereotype, row.Connector_Type);
+    : rowType(db,context,'relationships',row);
   if (Object.hasOwn(patch, 'type') || endpointsChanged) {
-    const mapped = validateRelationshipType(context, effectiveType, source, target);
+    const mapped = validateRelationshipType(db, context, effectiveType, source, target);
     if (Object.hasOwn(patch, 'type')) {
+      writeProfile(db,context,row.ea_guid,mapped,true);
       const baseRelation = syncLib.relationshipMap(effectiveType, context.bundle.config?.eaRelationshipSemantics);
       const semantics = mapped
         ? {
@@ -1140,6 +1199,7 @@ function removeRelationship(db, mutation, context) {
   db.prepare('DELETE FROM t_diagramlinks WHERE ConnectorID=?').run(row.Connector_ID);
   db.prepare('DELETE FROM t_connectorconstraint WHERE ConnectorID=?').run(row.Connector_ID);
   db.prepare('DELETE FROM t_connectortag WHERE ElementID=?').run(row.Connector_ID);
+  db.prepare("DELETE FROM t_xref WHERE Client=? AND Name='Stereotypes'").run(row.ea_guid);
   db.prepare('DELETE FROM t_connector WHERE Connector_ID=?').run(row.Connector_ID);
   return { deleted };
 }
@@ -1150,6 +1210,7 @@ function addDiagram(db, mutation, context) {
   if (!text(diagram.name).trim()) throw new Error('addDiagram requires diagram.name');
   const eaGuid = resolveProvidedGuid(diagram.ea_guid || diagram.eaGuid || mutation.ea_guid) || newGuid();
   assertGuidFree(db, 't_diagram', eaGuid);
+  if (context.off && !context.mdg) throw new Error('Cannot create diagram while workspace technology is disabled');
   const profile = context.mdg && resolveDiagram(context, diagram);
   const stereotype = profile?.stereotype || text(diagram.stereotype) || text(context.typeMapping?.diagramStereotype);
   const diagramType = profile?.type || validateDiagramType(text(diagram.type).trim() || 'Logical');
@@ -1165,6 +1226,7 @@ function addDiagram(db, mutation, context) {
   db.prepare(
     'INSERT INTO t_diagram (Package_ID,ParentID,Diagram_Type,Name,Notes,Stereotype,ea_guid) VALUES (?,?,?,?,?,?,?)',
   ).run(pkg.Package_ID, parentId, diagramType, text(diagram.name), text(diagram.description), stereotype, eaGuid);
+  if (profile) db.prepare('UPDATE t_diagram SET StyleEx=? WHERE ea_guid=?').run(diagramStyle('',profile),eaGuid);
   const row = db.prepare('SELECT * FROM t_diagram WHERE ea_guid=?').get(eaGuid);
   return { diagram: diagramOut(db, row, context) };
 }
@@ -1184,6 +1246,8 @@ function updateDiagram(db, mutation, context) {
     const profile = resolveDiagram(context, patch);
     set.push('Diagram_Type=?', 'Stereotype=?');
     args.push(profile.type, profile.stereotype);
+    set.push('StyleEx=?');
+    args.push(diagramStyle(row.StyleEx,profile));
   } else {
     if (Object.hasOwn(patch, 'type')) { set.push('Diagram_Type=?'); args.push(validateDiagramType(patch.type)); }
     if (Object.hasOwn(patch, 'stereotype')) { set.push('Stereotype=?'); args.push(text(patch.stereotype)); }

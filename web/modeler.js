@@ -1180,7 +1180,16 @@ function renderToolbox() {
   const oldScroll = list.scrollTop;
   const folded = new Set(Array.from(list.querySelectorAll('details:not([open])'), group => group.dataset.page));
   const mdg = state.schema.mdg;
-  const profile = mdg?.diagrams.find(d => d.stereotype === state.currentDiagram?.stereotype)
+  const selector = el('mdg-tools');
+  const key = state.currentDiagram?.ea_guid || '';
+  const selected = selector.dataset.diagram === key ? selector.value : '';
+  selector.dataset.diagram = key;
+  selector.hidden = !mdg || mdg.diagrams.length < 2;
+  selector.replaceChildren(new Option('自动 · 跟随当前图',''));
+  for (const d of mdg?.diagrams || []) selector.add(new Option(d.alias + ' · ' + d.technology,d.stereotype));
+  selector.value = selected;
+  selector.onchange = renderToolbox;
+  const profile = mdg?.diagrams.find(d => d.stereotype === (selector.value || state.currentDiagram?.stereotype))
     || (mdg?.diagrams.length === 1 ? mdg.diagrams[0] : null);
   const pages = profile?.pages || (mdg ? [] : defaultToolPages());
   list.replaceChildren();
@@ -3785,6 +3794,7 @@ function showContextMenu(menu, clientX, clientY) {
 
 function handleAction(action, payload) {
   switch (action) {
+    case 'technologies': return manageTechnologies();
     case 'open-project': return showProjects();
     case 'focus-new-diagram':
     case 'new-diagram':
@@ -4475,7 +4485,7 @@ function bindEvents() {
   window.addEventListener('keydown', (event) => {
     const tag = (event.target && event.target.tagName) || '';
     const editing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag);
-    if (el('project-dialog').open || el('model-action').open || el('usage-dialog').open || el('appearance-dialog').open || el('route-dialog').open || el('attribute-dialog').open || el('browser-dialog').open || (!relationshipMenu.hidden && event.key !== 'Escape')) return;
+    if (el('mdg-dialog').open || el('project-dialog').open || el('model-action').open || el('usage-dialog').open || el('appearance-dialog').open || el('route-dialog').open || el('attribute-dialog').open || el('browser-dialog').open || (!relationshipMenu.hidden && event.key !== 'Escape')) return;
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'c' &&
         !editing && !event.target.isContentEditable && !inspectorTarget && el('dialog-backdrop').hidden &&
         window.getSelection()?.isCollapsed && state.graph && state.selection) {
@@ -4855,6 +4865,82 @@ function installDocks() {
 }
 
 
+function missingMessage(data) {
+  const missing = [...data.missing,...data.unknownDiagrams];
+  return [data.blocked ? '缺少必需技术，项目只读。' : '',
+    missing.length ? '未加载的 Profile 或图类型：' + missing.join('、') : ''].filter(Boolean).join('\n');
+}
+
+async function manageTechnologies() {
+  const dialog = el('mdg-dialog');
+  const list = el('mdg-list');
+  const error = el('mdg-error');
+  const input = el('mdg-path');
+  if (!dialog.open) dialog.showModal();
+  el('mdg-close').onclick = () => dialog.close();
+  el('mdg-add').onclick = () => update({add:input.value.trim().replace(/^"|"$/g,'')});
+  async function update(body) {
+    error.textContent = '';
+    if (body && (state.busy || state.dirty || noteDrafts.size)) {
+      error.textContent = '请先保存模型修改';
+      return;
+    }
+    list.inert = true;
+    el('mdg-add').disabled = true;
+    try {
+      const data = await api('/api/modeler/technologies',body && {
+        method:'POST',headers:{'Content-Type':'application/json','X-Modeler-Open':'1'},body:JSON.stringify(body),
+      });
+      if (body) {
+        input.value = '';
+        el('mdg-tools').value = '';
+        await refresh();
+      }
+      el('mdg-usage').textContent = '模型引用的 Profile · ' + (data.used.join('、') || '未检测到');
+      el('mdg-warning').textContent = missingMessage(data);
+      const installed = el('mdg-installed');
+      installed.replaceChildren(new Option('从工作区或 EA 目录选择技术…',''));
+      for (const [id,file] of data.available) installed.add(new Option(id,file));
+      installed.hidden = !data.available.length;
+      installed.onchange = () => { input.value = installed.value; };
+      list.replaceChildren();
+      for (const tech of data.rows) {
+        const row = document.createElement('div');
+        row.className = 'mdg-row';
+        const title = document.createElement('div');
+        title.textContent = (tech.name || tech.id) + '  ' + (tech.version || '') + (tech.local ? ' · 工作区' : '');
+        const limits = tech.limited ? '仅支持声明式工具和连接规则，不执行插件或脚本。跳过条目数 ' + tech.skipped : '';
+        for (const value of [tech.id,tech.path,tech.error,limits,tech.limited && !tech.hasRules && '未解析到可用连接规则，禁止新建此技术的关系'].filter(Boolean)) {
+          const detail = document.createElement('small');
+          detail.textContent = value;
+          title.append(detail);
+        }
+        const mode = document.createElement('select');
+        mode.setAttribute('aria-label',tech.id);
+        mode.add(new Option('已启用','enabled'));
+        mode.add(new Option('必需','required'));
+        mode.add(new Option('已禁用','disabled'));
+        if (!tech.local) mode.add(new Option('移除注册','remove'));
+        mode.value = tech.mode;
+        if (tech.native) {
+          mode.disabled = true;
+          title.append(' · 由 EA 项目选项指定');
+        }
+        mode.onchange = () => {
+          const choice = mode.value;
+          mode.value = tech.mode;
+          update({id:tech.id,mode:choice});
+        };
+        row.append(title,mode);
+        list.append(row);
+      }
+      if (!data.rows.length) list.textContent = '暂无已注册技术';
+    } catch (e) { error.textContent = e.message; }
+    finally { list.inert = false; el('mdg-add').disabled = false; }
+  }
+  return update();
+}
+
 const projectHistory = 'archgraph.modeler.projects.v1';
 function recentProjects() {
   try {
@@ -4996,7 +5082,10 @@ async function initModeler() {
   bindEvents();
   setSaveState('saved');
   showLoading(true, '加载模型中…');
-  refresh({ showLoading: true }).catch((error) => {
+  refresh({ showLoading: true }).then(async () => {
+    const warning = missingMessage(await api('/api/modeler/technologies'));
+    if (warning) feedback(warning + ' 请打开文件 → MDG 技术管理', 'error');
+  }).catch((error) => {
     setSaveState('error');
     feedback(`加载失败：${error.message}`, 'error');
   });

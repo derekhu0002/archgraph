@@ -33,13 +33,51 @@ const props = node => Object.fromEntries(all(apply(node), 'Property').map(({ att
 
 function interpret(root, mapping) {
   const doc = one(root, 'Documentation').attrs;
-  const profile = one(one(root, 'UMLProfiles'), 'UMLProfile');
+  const profiles = all(one(root, 'UMLProfiles'), 'UMLProfile').filter(p=>mapping || all(one(p,'Content'),'Stereotypes').length);
+  const profile = profiles[0];
+  const external = !mapping;
+  const native = external && !doc.notes?.startsWith('Generated from ontology ');
+  const skipped = new Set();
+  if (native) {
+    // Only modelable metaclasses are selectable. Ignore image definitions and add-in actions.
+    const tags = all(root,'UIToolboxes').flatMap(s=>all(s,'UMLProfile')).flatMap(stereotypes)
+      .flatMap(n=>all(n,'TaggedValues')).flatMap(n=>all(n,'Tag'));
+    for (const p of profiles) {
+      const content = one(one(p,'Content'),'Stereotypes');
+      const prefix = one(p,'Documentation').attrs.name+'::';
+      content.children = content.children.filter(n=>{
+        if (n.name!=='Stereotype') return false;
+        const applies = all(n,'AppliesTo')[0];
+        const choices = applies ? all(applies,'Apply').filter(a=>!['Attribute','Operation','Port','Property'].includes(a.attrs.type)) : [];
+        if (!choices.length) { skipped.add(prefix+n.attrs.name); return false; }
+        const preferred = choices.find(a=>tags.some(t=>t.attrs.name===prefix+n.attrs.name+'(UML::'+a.attrs.type+')'));
+        applies.children = [preferred || choices[0]];
+        return true;
+      });
+    }
+  }
+  if (external) {
+    if (!doc.id || !profile) throw new Error('Missing technology ID or profile');
+    mapping = { technologyId:doc.id, profileName:one(profile,'Documentation').attrs.name, elements:{}, relationships:{} };
+    for (const p of profiles) {
+      const name = one(p,'Documentation').attrs.name;
+      for (const node of stereotypes(p)) {
+        const stereotype = node.attrs.name;
+        if (!name || !stereotype || /[;@]/.test(name+stereotype)) throw new Error('Invalid stereotype');
+        const base = apply(node).attrs.type;
+        const relation = node.attrs.notes?.startsWith('ArchGraph relationship type:') ||
+          /^(Association|Aggregation|Dependency|Generalization|Realisation|Realization|Connector|Abstraction|ControlFlow|ObjectFlow|InformationFlow|Usage|Trace|Include|Extend|Transition|Message|CommunicationPath)$/i.test(base);
+        const type = name + '::' + stereotype;
+        mapping[relation ? 'relationships' : 'elements'][type] = { stereotype, profile:name, fq:type };
+      }
+    }
+  }
   const namespace = one(profile, 'Documentation').attrs.name;
   if (doc.id !== mapping.technologyId || namespace !== mapping.profileName) throw new Error('Workspace profile mismatch');
   const entries = new Map();
   for (const kind of ['elements', 'relationships']) {
     for (const [type, entry] of Object.entries(mapping[kind])) {
-      entries.set(namespace + '::' + entry.stereotype, { kind, type, entry });
+      entries.set(entry.fq || namespace + '::' + entry.stereotype, { kind, type, entry });
     }
   }
   function resolve(ref, kind) {
@@ -48,8 +86,8 @@ function interpret(root, mapping) {
     return item;
   }
   const rules = new Map();
-  for (const node of stereotypes(profile)) {
-    const item = resolve(namespace + '::' + node.attrs.name);
+  for (const p of profiles) for (const node of stereotypes(p)) {
+    const item = resolve(one(p,'Documentation').attrs.name + '::' + node.attrs.name);
     const { entry, type, kind } = item;
     const base = apply(node).attrs.type;
     if (!base || item.loaded) throw new Error('Invalid or duplicate stereotype ' + type);
@@ -78,43 +116,49 @@ function interpret(root, mapping) {
     if (!item.loaded) throw new Error('Missing stereotype for ' + item.type);
   }
   const toolboxes = new Map();
-  for (const box of all(one(root, 'UIToolboxes'), 'UMLProfile')) {
+  for (const box of all(root,'UIToolboxes').flatMap(section=>all(section,'UMLProfile'))) {
     const name = one(box, 'Documentation').attrs.name;
     if (toolboxes.has(name)) throw new Error('Duplicate toolbox ' + name);
-    toolboxes.set(name, stereotypes(box).map(page => {
-      if (apply(page).attrs.type !== 'ToolboxPage') throw new Error('Expected ToolboxPage');
-      const tools = all(one(page, 'TaggedValues'), 'Tag').map(({ attrs }) => {
+    toolboxes.set(name, stereotypes(box).filter(page=>!native ||
+      all(page,'AppliesTo').some(s=>all(s,'Apply').some(a=>a.attrs.type==='ToolboxPage'))).map(page => {
+      if (!native && apply(page).attrs.type !== 'ToolboxPage') throw new Error('Expected ToolboxPage');
+      const tools = all(page,'TaggedValues').flatMap(s=>all(s,'Tag')).flatMap(({ attrs }) => {
         const [ref, base] = attrs.name.split('(UML::');
+        if (native && !entries.has(ref)) { skipped.add(ref); return []; }
         const { kind, type, entry } = resolve(ref);
-        if (base !== entry.baseType + ')') throw new Error('Tool base mismatch ' + ref);
+        if (native && base && base!==entry.baseType+')') { skipped.add(attrs.name); return []; }
+        if (!native && base !== entry.baseType + ')') throw new Error('Tool base mismatch ' + ref);
         return { kind, type, label: attrs.default || type };
       });
       return { name: page.attrs.alias || page.attrs.name, tools };
     }));
   }
-  const diagrams = stereotypes(one(one(root, 'DiagramProfile'), 'UMLProfile')).map(node => {
+  const diagrams = all(root,'DiagramProfile').flatMap(section=>all(section,'UMLProfile').flatMap(p=>
+    stereotypes(p).map(node=>({node,diagramProfile:one(p,'Documentation').attrs.name})))).map(({node,diagramProfile}) => {
     const { alias, diagramID, toolbox } = props(node);
     const base = /^Diagram_(.+)$/.exec(apply(node).attrs.type);
     const stereotype = node.attrs.name;
-    const pages = toolboxes.get(toolbox);
+    const pages = toolboxes.get(toolbox) || (native && toolboxes.get(toolbox?.split('::').pop()));
     if (!base || !stereotype || !pages?.length || !diagramID) throw new Error('Invalid diagram profile ' + stereotype);
-    return { type: base[1], stereotype, alias: alias || stereotype, diagramID, toolbox, pages };
+    return { type: base[1], stereotype, diagramProfile, alias: alias || stereotype, diagramID, toolbox, pages };
   });
-  if (!diagrams.length || new Set(diagrams.map(d => d.stereotype)).size !== diagrams.length) {
+  if ((!external && !diagrams.length) || new Set(diagrams.map(d => d.stereotype)).size !== diagrams.length) {
     throw new Error('Missing or ambiguous diagram stereotype');
   }
   return {
-    mdg: { id: doc.id, name: doc.name, version: doc.version, profile: namespace, diagrams },
+    ...(external ? {mapping} : {}),
+    mdg: { skipped:skipped.size, native, profiles:profiles.map(p=>one(p,'Documentation').attrs.name), id: doc.id, name: doc.name, version: doc.version, profile: namespace, diagrams },
+    hasRules:[...rules.values()].some(r=>r.size),
     allows: (source, relation, target) => rules.get(source)?.get(relation)?.has(target) === true,
     diagramTypes: diagrams.map(d => d.stereotype),
   };
 }
 
-function loadTechnology({ technologyPath, mapping }) {
+function loadTechnology({ technologyPath, mapping }, options = {}) {
   try {
     if (!fs.existsSync(technologyPath)) {
       const dir = path.dirname(technologyPath);
-      if (fs.existsSync(dir) && fs.readdirSync(dir).some(n => /^ArchGraph_.*\.xml$/i.test(n))) {
+      if (!options.multiple && fs.existsSync(dir) && fs.readdirSync(dir).some(n => /^ArchGraph_.*\.xml$/i.test(n))) {
         throw new Error('No matching technology for this workspace');
       }
       return {};
@@ -134,4 +178,118 @@ function resolveDiagram(context, input) {
   return matches[0];
 }
 
-module.exports = { loadTechnology, resolveDiagram };
+
+function readExtension(file) {
+  if (path.extname(file).toLowerCase() !== '.xml' || !fs.statSync(file).isFile()) throw new Error('请选择 MDG XML 文件');
+  return loadTechnology({technologyPath:file});
+}
+
+function references(file) {
+  const db = new (require('node:sqlite').DatabaseSync)(file,{readOnly:true});
+  const used = new Set(), diagrams = new Set();
+  try {
+    for (const {Description} of db.prepare("SELECT Description FROM t_xref WHERE Name='Stereotypes'").iterate()) {
+      for (const m of String(Description).matchAll(/FQName=([^;:]+)::/g)) used.add(m[1]);
+    }
+    for (const {StyleEx} of db.prepare('SELECT StyleEx FROM t_diagram').iterate()) {
+      const id = /(?:^|;)MDGDgm=([^;:]+)/.exec(StyleEx)?.[1];
+      if (id) diagrams.add(id);
+    }
+    return { used:[...used], diagrams:[...diagrams] };
+  } finally { db.close(); }
+}
+
+// Local installation paths are preferences. Only model semantics belong in SQLite.
+function projectPolicy(file) {
+  const db = new (require('node:sqlite').DatabaseSync)(file,{readOnly:true});
+  const policy = new Map();
+  try {
+    for (const row of db.prepare(`SELECT AppliesTo, "Option" AS ids FROM t_genopt
+        WHERE AppliesTo IN ('MDGRequire','MDGBlklist')`).all()) {
+      for (const id of String(row.ids || '').split(',').map(x=>x.trim()).filter(Boolean)) {
+        policy.set(id,row.AppliesTo==='MDGRequire' ? 'required' : 'disabled');
+      }
+    }
+    return policy;
+  } finally { db.close(); }
+}
+
+function installed(base) {
+  const dirs = [path.dirname(base.technologyPath)];
+  if (process.env.APPDATA) dirs.push(path.join(process.env.APPDATA,'Sparx Systems','EA','MDGTechnologies'));
+  for (const root of [process.env.ProgramFiles,process.env['ProgramFiles(x86)']].filter(Boolean)) {
+    for (const edition of ['EA','EA Trial']) dirs.push(path.join(root,'Sparx Systems',edition,'MDGTechnologies'));
+  }
+  const files = new Map();
+  for (const dir of dirs) {
+    if (!fs.existsSync(dir)) continue;
+    for (const entry of fs.readdirSync(dir,{withFileTypes:true})) {
+      if (!entry.isFile() || !/\.xml$/i.test(entry.name)) continue;
+      const file = path.join(dir,entry.name);
+      let fd;
+      try {
+        fd = fs.openSync(file,'r');
+        const buf = Buffer.alloc(8192);
+        const head = buf.toString('utf8',0,fs.readSync(fd,buf));
+        const id = /<Documentation\s[^>]*?\bid=["']([^"']+)["']/.exec(head)?.[1];
+        if (id && !files.has(id)) files.set(id,file);
+      } catch { /* unreadable technology */ }
+      finally { if (fd!==undefined) fs.closeSync(fd); }
+    }
+  }
+  return files;
+}
+
+function composeTechnologies(base, settings, policy = new Map()) {
+  const rows = [], active = [], profiles = new Set(), diagrams = new Set();
+  const mapping = {...base.typeMapping, elements:{...base.typeMapping.elements}, relationships:{...base.typeMapping.relationships}};
+  const extra = new Map();
+  const primaryId = base.typeMapping.technologyId;
+  const configured = new Map(settings.map(row=>[row.id,row]));
+  if (base.mdg && !configured.has(primaryId)) configured.set(primaryId,{id:primaryId,mode:'enabled'});
+  const files = policy.size ? installed(base) : new Map();
+  for (const [id,mode] of policy) {
+    configured.set(id,{id,mode,native:true,path:configured.get(id)?.path || files.get(id)});
+  }
+  const primary = configured.get(primaryId);
+  configured.delete(primaryId);
+  for (const row of [primary,...configured.values()].filter(Boolean)) {
+    const local = row.id === primaryId;
+    const file = local && (base.mdg || !row.path) ? base.technologyPath : row.path;
+    const record = {...row,path:file,local};
+    rows.push(record);
+    try {
+      if (!file) throw new Error('未找到对应的 XML');
+      const tech = !local ? readExtension(file) : base.mdg ? base :
+        loadTechnology({technologyPath:file,mapping});
+      if (tech.mdg?.id !== row.id) throw new Error('缺失或技术 ID 不匹配');
+      const {mdg} = tech;
+      Object.assign(record,{name:mdg.name,version:mdg.version,profiles:mdg.profiles,skipped:mdg.skipped,limited:mdg.native,hasRules:tech.hasRules});
+      if (row.mode === 'disabled') continue;
+      if (mdg.profiles.some(p=>profiles.has(p))) throw new Error('Profile 名称冲突');
+      if (mdg.diagrams.some(d=>diagrams.has(d.stereotype))) throw new Error('Diagram 构造型冲突');
+      mdg.profiles.forEach(p=>profiles.add(p));
+      mdg.diagrams.forEach(d=>diagrams.add(d.stereotype));
+      active.push(tech);
+      if (!local) for (const kind of ['elements','relationships']) {
+        Object.assign(mapping[kind],tech.mapping[kind]);
+        for (const type of Object.keys(tech.mapping[kind])) extra.set(type,tech);
+      }
+    } catch (err) { record.error = err.message; }
+  }
+  const blocked = rows.some(r=>r.mode==='required' && r.error);
+  const primaryTech = active.find(t=>t.mdg.id===primaryId);
+  const off = primary?.mode==='disabled' || !!rows.find(r=>r.local && r.error);
+  const list = active.flatMap(t=>t.mdg.diagrams.map(d=>({...d,technology:t.mdg.id})));
+  mapping.diagramProfiles = list;
+  const mdg = list.length ? {...active[0].mdg,diagrams:list} : undefined;
+  const types = (kind,key) => [...(off ? [] : base[key]),...Object.keys(mapping[kind]).filter(k=>extra.has(k))];
+  return {...base, mdg, typeMapping:mapping, extra, off, rows, blocked,
+    elementTypes:types('elements','elementTypes'), relationshipTypes:types('relationships','relationshipTypes'),
+    diagramTypes:mdg ? list.map(d=>d.stereotype) : base.diagramTypes,
+    allows:(s,r,t)=>extra.has(r) ? extra.get(r).allows(s,r,t) :
+      !off && !extra.has(s) && !extra.has(t) && (!primaryTech?.allows || primaryTech.allows(s,r,t)),
+  };
+}
+
+module.exports = { installed, projectPolicy, loadTechnology, resolveDiagram, composeTechnologies, references, readExtension };

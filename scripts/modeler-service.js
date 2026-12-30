@@ -5,6 +5,7 @@
 // EA-compatible working-model layer (backup + cross-process lock + transaction).
 
 const http = require('node:http');
+const technologies = require('./modeler-mdg');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -114,19 +115,66 @@ function createProject(options) {
   const projectId = require('node:crypto').createHash('sha256')
     .update(JSON.stringify([workspaceRoot, qeaPath])).digest('hex');
   const identity = { projectId, workspaceRoot, qeaPath };
-  let context = options.context || loadModelerSchema(workspaceRoot);
-  function technologyStamp(schema) {
-    if (!schema.technologyPath) return null;
-    const stat = fs.statSync(schema.technologyPath, { throwIfNoEntry: false });
-    return stat ? [stat.mtimeMs, stat.ctimeMs, stat.size].join('/') : null;
+  const settingsFile = path.join(options.settingsDir || path.join(require('node:os').homedir(),'.argo','modeler'), projectId+'.json');
+  let settings = fs.existsSync(settingsFile) ? JSON.parse(fs.readFileSync(settingsFile,'utf8')) : [];
+  let base = options.context || loadModelerSchema(workspaceRoot,{multiple:true});
+  let policy = technologies.projectPolicy(qeaPath);
+  let context = technologies.composeTechnologies(base,settings,policy);
+  function technologyStamp() {
+    return JSON.stringify([base.technologyPath,...context.rows.map(s=>s.path)].map(file=>{
+      const stat = file && fs.statSync(file,{throwIfNoEntry:false});
+      return stat && [stat.mtimeMs,stat.ctimeMs,stat.size];
+    }));
   }
-  let stamp = technologyStamp(context);
+  let stamp = technologyStamp();
   function refreshTechnology() {
-    if (technologyStamp(context) === stamp) return;
-    const next = loadModelerSchema(workspaceRoot);
-    if (context.mdg && !next.mdg) throw new Error('Missing workspace MDG technology');
-    context = next;
-    stamp = technologyStamp(next);
+    const latest = technologies.projectPolicy(qeaPath);
+    if (technologyStamp() === stamp && JSON.stringify([...latest]) === JSON.stringify([...policy])) return;
+    policy = latest;
+    const next = loadModelerSchema(workspaceRoot,{multiple:true});
+    if (base.mdg && !next.mdg && !settings.some(s=>s.id===base.mdg.id)) {
+      settings = [...settings,{id:base.mdg.id,path:base.technologyPath,mode:'required'}];
+    }
+    base = next;
+    context = technologies.composeTechnologies(base,settings,policy);
+    stamp = technologyStamp();
+  }
+  function technologyStatus() {
+    const refs = technologies.references(qeaPath);
+    const enabled = context.rows.filter(r=>!r.error && r.mode!=='disabled');
+    const missing = refs.used.filter(p=>!enabled.some(r=>r.profiles.includes(p)));
+    const unknownDiagrams = refs.diagrams.filter(id=>!context.mdg?.diagrams.some(d=>d.diagramID===id || d.technology===id || d.diagramProfile===id));
+    const available = [...technologies.installed(base)].filter(([id])=>!context.rows.some(r=>r.id===id && !r.error));
+    return {...refs,rows:context.rows,available,missing,unknownDiagrams,blocked:context.blocked};
+  }
+  function configure(body) {
+    const next = settings.slice();
+    let id = body.id;
+    let file;
+    if (body.add) {
+      file = localPath(body.add);
+      id = technologies.readExtension(file).mdg.id;
+    }
+    const existing = context.rows.find(r=>r.id===id);
+    if (policy.has(id) && (!file || policy.get(id)==='disabled')) throw new Error('该技术由 EA 项目选项控制');
+    if (!existing && !file) throw new Error('未知的 MDG 技术');
+    if (file && existing?.local && !existing.error && file!==base.technologyPath) throw new Error('不能覆盖工作区技术');
+    const mode = body.mode || (existing?.mode==='required' ? 'required' : 'enabled');
+    if (!['disabled','enabled','required','remove'].includes(mode)) throw new Error('未知的技术状态');
+    const updated = next.filter(s=>s.id!==id);
+    if (mode!=='remove') updated.push({id,path:file || existing.path,mode});
+    else if (existing?.local) throw new Error('工作区技术只能禁用');
+    const candidate = technologies.composeTechnologies(base,updated,policy);
+    const error = candidate.rows.find(r=>r.error && r.id===id);
+    if (error && mode!=='disabled' && mode!=='remove') throw new Error(error.error);
+    fs.mkdirSync(path.dirname(settingsFile),{recursive:true});
+    const temp = settingsFile+'.'+require('node:crypto').randomUUID();
+    fs.writeFileSync(temp,JSON.stringify(updated),{flag:'wx'});
+    fs.renameSync(temp,settingsFile);
+    settings = updated;
+    context = candidate;
+    stamp = technologyStamp();
+    return technologyStatus();
   }
 
   function readModel() {
@@ -157,6 +205,8 @@ function createProject(options) {
   }
 
   async function mutate(mutations, dryRun) {
+    refreshTechnology();
+    if (context.blocked) throw new HttpError(409,'缺少必需的 MDG 技术，请先在文件菜单中配置');
     return applyModelerMutations({
       qeaPath,
       workspaceRoot,
@@ -182,6 +232,12 @@ function createProject(options) {
   async function handle(req, res, url, pathname) {
     try {
       if (pathname.startsWith('/api/modeler/')) refreshTechnology();
+      if (pathname === '/api/modeler/technologies') {
+        if (req.method==='GET') return sendJson(res,200,technologyStatus());
+        if (!localManagementRequest(req)) return sendJson(res,403,{error:'仅允许本机操作'});
+        try { return sendJson(res,200,configure(await readJsonBody(req,16384))); }
+        catch (err) { return sendJson(res,400,{error:err.message}); }
+      }
       if (req.method === 'GET' && pathname === '/api/modeler/info') {
         return sendJson(res, 200, info());
       }
@@ -440,6 +496,14 @@ function createProject(options) {
   return { identity, handle, info, mutate, qeaPath, workspaceRoot, get context() { return context; } };
 }
 
+function localManagementRequest(req) {
+  const authority = req.headers.host;
+  return !(req.method !== 'POST' || req.headers['x-modeler-open'] !== '1' ||
+          !['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress) ||
+          !/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(authority) ||
+          req.headers.origin !== 'http://' + authority);
+}
+
 function localPath(input) {
   if (typeof input !== 'string' || !path.isAbsolute(input) || /^[\\/]{2}/.test(input)) {
     throw new Error('请选择本机的绝对路径');
@@ -480,11 +544,7 @@ function createModelerService(options = {}) {
 
     const route = pathname;
     if (route === '/api/modeler/projects/open' || route === '/api/modeler/projects/browse') {
-      const authority = req.headers.host;
-      if (req.method !== 'POST' || req.headers['x-modeler-open'] !== '1' ||
-          !['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress) ||
-          !/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(authority) ||
-          req.headers.origin !== 'http://' + authority) {
+      if (!localManagementRequest(req)) {
         return sendJson(res, 403, { error:'仅允许本机建模工具打开项目' });
       }
       try {
@@ -504,7 +564,7 @@ function createModelerService(options = {}) {
         if (!fs.statSync(workspaceRoot).isDirectory()) throw new Error('工作区目录无效');
         const qeaPath = stat.isDirectory() ? resolveQeaTarget({ workspaceRoot, env:{} }).qeaPath : target;
         if (!/\.qea$/i.test(qeaPath) || !fs.statSync(qeaPath).isFile()) throw new Error('请选择 .qea 文件');
-        const project = createProject({ workspaceRoot, qeaPath, staticDir:options.staticDir });
+        const project = createProject({ workspaceRoot, qeaPath, settingsDir:options.settingsDir });
         project.info(); // Validate the model before publishing a binding.
         projects.set(project.identity.projectId, project);
         return sendJson(res, 200, project.identity);
