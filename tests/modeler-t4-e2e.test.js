@@ -2267,3 +2267,74 @@ test('AT-modeler-t4-23: Ctrl+C copies a cropped diagram selection as a PNG Clipb
     assert.equal(other.header.slice(0,-1).join(''),'diagram: ' + name);
     assert.ok(other.height > single.height);
   }));
+
+test('AT-modeler-t4-24 GIVEN File Open WHEN switching and reopening recent workspaces THEN tabs stay independent', async t => {
+  const probe = probeBrowser();
+  if (!probe.ok) return t.skip(probe.reason);
+  const {service,dir,file,base} = await startFixture('modeler-projects-');
+  const other = path.join(dir,'second','isolated.qea');
+  fs.mkdirSync(path.dirname(other));
+  fs.copyFileSync(TEMPLATE,other);
+  require('../argo/scripts/ea-mdg').writeMdgTechnology(path.dirname(other));
+  const browser = await probe.pw.chromium.launch({headless:true,executablePath:probe.executablePath});
+  try {
+    const page = await browser.newPage();
+    await page.goto(base);
+    await waitLoaded(page);
+    await page.click('[data-menu="file"] > button');
+    await page.click('[data-action="open-project"]');
+    await page.fill('#project-path',other+'missing');
+    await page.click('#project-open');
+    await page.waitForSelector('#project-error:not(:empty)');
+    await page.fill('#project-path',other);
+    await page.check('#project-new-tab');
+    const opened = page.context().waitForEvent('page');
+    await page.click('#project-open');
+    const second = await opened;
+    await waitLoaded(second);
+    assert.ok((await second.textContent('#menu-file-path')).includes(other));
+    assert.ok((await page.textContent('#menu-file-path')).includes(file));
+    await second.reload();
+    await waitLoaded(second);
+    await second.keyboard.press('Control+o');
+    await second.locator('#project-recent button').filter({hasText:file}).click();
+    await second.waitForFunction(p=>document.querySelector('#menu-file-path')?.textContent.includes(p),file);
+  } finally {
+    await browser.close();
+    await service.stop();
+    fs.rmSync(dir,{recursive:true,force:true});
+  }
+});
+
+test('AT-modeler-t4-25 GIVEN an empty launch directory WHEN choosing a project THEN the service restores it after restart', async t => {
+  const probe = probeBrowser();
+  if (!probe.ok) return t.skip(probe.reason);
+  const {startModeler} = require('../scripts/modeler-cli');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),'modeler-choose-'));
+  const file = path.join(dir,'workspace','example.qea');
+  fs.mkdirSync(path.dirname(file));
+  fs.copyFileSync(TEMPLATE,file);
+  const start = port => startModeler(['--choose','--workspace',dir,'--port',String(port)]);
+  const browser = await probe.pw.chromium.launch({headless:true,executablePath:probe.executablePath});
+  let server;
+  try {
+    server = await start(0);
+    const page = await browser.newPage();
+    await page.goto(server.url);
+    await page.click('#project-browse');
+    await page.getByRole('button',{name:/workspace$/}).first().click();
+    await page.click('#project-files button:text("example.qea")');
+    await page.click('#project-open');
+    await waitLoaded(page);
+    const port = server.address.port;
+    await server.service.stop();
+    server = await start(port);
+    await page.reload();
+    await waitLoaded(page);
+    assert.ok((await page.textContent('#menu-file-path')).includes(file));
+  } finally {
+    await browser.close();
+    await server?.service.stop();
+    fs.rmSync(dir,{recursive:true,force:true});
+  }
+});

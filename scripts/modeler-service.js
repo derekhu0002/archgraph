@@ -104,18 +104,16 @@ function statusForError(error) {
   return 500;
 }
 
-function createModelerService(options = {}) {
-  const host = options.host || process.env.MODELER_HOST || DEFAULT_HOST;
-  const port = options.port !== undefined
-    ? options.port
-    : process.env.MODELER_PORT ? Number(process.env.MODELER_PORT) : DEFAULT_PORT;
+function createProject(options) {
   const workspaceRoot = path.resolve(options.workspaceRoot || process.cwd());
   const target = options.qeaPath
     ? { qeaPath: path.resolve(options.qeaPath), workspaceRoot, source: options.source || 'explicit' }
     : resolveQeaTarget({ workspaceRoot, qea: options.qea, env: options.env || process.env });
   const qeaPath = target.qeaPath;
   assertQeaModel(qeaPath);
-  const staticDir = path.resolve(options.staticDir || path.join(REPO_ROOT, 'web'));
+  const projectId = require('node:crypto').createHash('sha256')
+    .update(JSON.stringify([workspaceRoot, qeaPath])).digest('hex');
+  const identity = { projectId, workspaceRoot, qeaPath };
   let context = options.context || loadModelerSchema(workspaceRoot);
   function technologyStamp(schema) {
     if (!schema.technologyPath) return null;
@@ -138,8 +136,7 @@ function createModelerService(options = {}) {
   function info() {
     const model = readModel();
     return {
-      workspaceRoot,
-      qeaPath,
+      ...identity,
       qeaFile: path.basename(qeaPath),
       source: target.source,
       schema: {
@@ -182,30 +179,8 @@ function createModelerService(options = {}) {
     };
   }
 
-  async function handle(req, res) {
-    const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-    let pathname;
+  async function handle(req, res, url, pathname) {
     try {
-      pathname = decodeURIComponent(url.pathname);
-    } catch {
-      return sendJson(res, 400, { error: '非法的 URL 编码' });
-    }
-    try {
-      if (req.method === 'GET' && (pathname === '/' || pathname === '/index.html' || pathname === '/modeler.html')) {
-        return serveStatic(res, path.join(staticDir, 'modeler.html'), staticDir);
-      }
-      if (req.method === 'GET' && (pathname === '/modeler.js' || pathname === '/modeler-routes.js' || pathname === '/modeler-connectors.js' || pathname === '/app.js' || pathname === '/style.css')) {
-        const targetName = pathname === '/modeler.js' ? 'modeler.js' : pathname.slice(1);
-        return serveStatic(res, path.join(staticDir, targetName), staticDir);
-      }
-      if (req.method === 'GET' && pathname.startsWith('/vendor/')) {
-        return serveStatic(res, path.join(staticDir, pathname.slice(1)), staticDir);
-      }
-      if (req.method === 'GET' && pathname === '/favicon.ico') {
-        res.writeHead(204);
-        return res.end();
-      }
-
       if (pathname.startsWith('/api/modeler/')) refreshTechnology();
       if (req.method === 'GET' && pathname === '/api/modeler/info') {
         return sendJson(res, 200, info());
@@ -462,6 +437,91 @@ function createModelerService(options = {}) {
     }
   }
 
+  return { identity, handle, info, mutate, qeaPath, workspaceRoot, get context() { return context; } };
+}
+
+function localPath(input) {
+  if (typeof input !== 'string' || !path.isAbsolute(input) || /^[\\/]{2}/.test(input)) {
+    throw new Error('请选择本机的绝对路径');
+  }
+  return path.resolve(input);
+}
+
+function createModelerService(options = {}) {
+  const host = options.host || process.env.MODELER_HOST || DEFAULT_HOST;
+  const port = options.port !== undefined
+    ? options.port
+    : process.env.MODELER_PORT ? Number(process.env.MODELER_PORT) : DEFAULT_PORT;
+  const staticDir = path.resolve(options.staticDir || path.join(REPO_ROOT, 'web'));
+  const primary = options.choose ? null : createProject(options);
+  const projects = new Map(primary ? [[primary.identity.projectId, primary]] : []);
+  async function handle(req, res) {
+    const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    let pathname;
+    try {
+      pathname = decodeURIComponent(url.pathname);
+    } catch {
+      return sendJson(res, 400, { error: '非法的 URL 编码' });
+    }
+    if (req.method === 'GET' && (pathname === '/' || pathname === '/index.html' || pathname === '/modeler.html')) {
+      return serveStatic(res, path.join(staticDir, 'modeler.html'), staticDir);
+    }
+    if (req.method === 'GET' && (pathname === '/modeler.js' || pathname === '/modeler-routes.js' || pathname === '/modeler-connectors.js' || pathname === '/app.js' || pathname === '/style.css')) {
+      const targetName = pathname === '/modeler.js' ? 'modeler.js' : pathname.slice(1);
+      return serveStatic(res, path.join(staticDir, targetName), staticDir);
+    }
+    if (req.method === 'GET' && pathname.startsWith('/vendor/')) {
+      return serveStatic(res, path.join(staticDir, pathname.slice(1)), staticDir);
+    }
+    if (req.method === 'GET' && pathname === '/favicon.ico') {
+      res.writeHead(204);
+      return res.end();
+    }
+
+    const route = pathname;
+    if (route === '/api/modeler/projects/open' || route === '/api/modeler/projects/browse') {
+      const authority = req.headers.host;
+      if (req.method !== 'POST' || req.headers['x-modeler-open'] !== '1' ||
+          !['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress) ||
+          !/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(authority) ||
+          req.headers.origin !== 'http://' + authority) {
+        return sendJson(res, 403, { error:'仅允许本机建模工具打开项目' });
+      }
+      try {
+        const body = await readJsonBody(req, 16384);
+        const target = localPath(body.path);
+        const stat = fs.statSync(target);
+        if (route.endsWith('/browse')) {
+          const dir = stat.isDirectory() ? target : path.dirname(target);
+          const entries = fs.readdirSync(dir, { withFileTypes:true })
+            .filter(e => e.isDirectory() || (e.isFile() && /\.qea$/i.test(e.name)))
+            .map(e => ({ name:e.name, path:path.join(dir,e.name), folder:e.isDirectory() }))
+            .sort((a,b) => b.folder-a.folder || a.name.localeCompare(b.name));
+          return sendJson(res, 200, { dir, parent:path.dirname(dir), entries });
+        }
+        const workspaceRoot = stat.isDirectory() ? target :
+          body.workspaceRoot ? localPath(body.workspaceRoot) : path.dirname(target);
+        if (!fs.statSync(workspaceRoot).isDirectory()) throw new Error('工作区目录无效');
+        const qeaPath = stat.isDirectory() ? resolveQeaTarget({ workspaceRoot, env:{} }).qeaPath : target;
+        if (!/\.qea$/i.test(qeaPath) || !fs.statSync(qeaPath).isFile()) throw new Error('请选择 .qea 文件');
+        const project = createProject({ workspaceRoot, qeaPath, staticDir:options.staticDir });
+        project.info(); // Validate the model before publishing a binding.
+        projects.set(project.identity.projectId, project);
+        return sendJson(res, 200, project.identity);
+      } catch (error) {
+        return sendJson(res, 400, { error:error.message });
+      }
+    }
+    const id = req.headers['x-modeler-project'];
+    const project = id === undefined ? primary : projects.get(id);
+    if (!project && id === undefined && route === '/api/modeler/projects/current') {
+      return sendJson(res, 200, { choose:true, workspaceRoot:options.workspaceRoot });
+    }
+    if (!project) return sendJson(res, 409, { error:'项目未打开，请重新打开项目' });
+    if (route === '/api/modeler/projects/current') return sendJson(res, 200, project.identity);
+    return project.handle(req, res, url, pathname);
+  }
+
   const server = http.createServer((req, res) => {
     handle(req, res).catch((error) => {
       if (!res.headersSent) sendJson(res, 500, { error: error.message || String(error) });
@@ -486,15 +546,10 @@ function createModelerService(options = {}) {
   }
 
   return {
-    server,
-    start,
-    stop,
-    handle,
-    info,
-    mutate,
-    qeaPath,
-    workspaceRoot,
-    get context() { return context; },
+    server, start, stop, handle,
+    info:primary?.info, mutate:primary?.mutate,
+    qeaPath:primary?.qeaPath, workspaceRoot:primary?.workspaceRoot,
+    get context() { return primary?.context; },
   };
 }
 

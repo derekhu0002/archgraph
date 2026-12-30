@@ -520,6 +520,16 @@
       .dock-compass .hot,.dock-outer.hot { background:#ffdc94; border-color:#b77917 }
 
     }
+    #project-dialog { width:min(620px,95vw); padding:14px; background:#f2f4f7; color:#223548; border:1px solid #7992aa; box-shadow:0 10px 32px #152c4344; font-size:13px; }
+    #project-dialog h3 { margin:0 0 12px; font-size:15px; }
+    #project-dialog .project-row { display:flex; align-items:center; gap:6px; margin-top:6px; }
+    #project-path { flex:1; min-width:0; }
+    #project-dialog .project-list { margin:6px 0 10px; overflow:auto; max-height:19vh; border:1px solid #bfcbd6; background:white; }
+    #project-dialog .project-list:empty { display:none; }
+    #project-dialog .project-list button { display:block; width:100%; height:auto; border:none; text-align:left; background:white; padding:5px 8px; white-space:normal; overflow-wrap:anywhere; }
+    #project-dialog .project-list button:hover, #project-dialog .project-list button:focus { background:#dceefe; }
+    #project-error { color:#a02323; overflow-wrap:anywhere; }
+    #project-open { margin-left:auto; border-color:#3278b8; min-width:75px; }
   </style>
 </head>
 <body>
@@ -529,6 +539,7 @@
       <div class="menu" data-menu="file">
         <button type="button" class="menu-trigger" data-menu-trigger="file" aria-haspopup="menu" aria-expanded="false">文件</button>
         <ul class="menu-dropdown" id="menu-file" role="menu" aria-label="文件">
+          <li><button type="button" role="menuitem" data-action="open-project">打开项目…　Ctrl+O</button></li>
           <li><button type="button" role="menuitem" data-action="focus-new-diagram">新建视图…</button></li>
           <li><button type="button" role="menuitem" data-action="refresh">刷新模型</button></li>
           <li><button type="button" role="menuitem" data-action="export-json">导出模型 JSON</button></li>
@@ -818,6 +829,19 @@
 
   <div id="toast-container" aria-live="polite"></div>
 
+  <dialog id="project-dialog" aria-labelledby="project-title">
+    <h3 id="project-title">打开项目</h3>
+    <form id="project-form">
+      <label for="project-path">本机 QEA 文件或工作区目录</label>
+      <div class="project-row"><input id="project-path" required autocomplete="off"><button type="button" id="project-browse">浏览…</button></div>
+      <div id="project-files" class="project-list"></div>
+      <div style="margin-top:12px">最近打开的项目</div>
+      <div id="project-recent" class="project-list"></div>
+      <div id="project-error" role="alert"></div>
+      <div class="project-row"><label><input type="checkbox" id="project-new-tab"> 在新标签页打开</label>
+        <button id="project-open">打开</button><button type="button" id="project-cancel">取消</button></div>
+    </form>
+  </dialog>
   <dialog id="appearance-dialog" aria-labelledby="appearance-title">
     <form id="appearance-form">
       <header id="appearance-title">元素外观</header>

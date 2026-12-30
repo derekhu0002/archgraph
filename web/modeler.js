@@ -46,12 +46,13 @@ const STORAGE_KEYS = {
 
 const el = (id) => document.getElementById(id);
 
+let projectId;
 function safeStorageGet(key) {
-  try { return window.localStorage.getItem(key); } catch { return null; }
+  try { return window.localStorage.getItem(key + projectId); } catch { return null; }
 }
 
 function safeStorageSet(key, value) {
-  try { window.localStorage.setItem(key, value); } catch { /* storage is best-effort */ }
+  try { window.localStorage.setItem(key + projectId, value); } catch { /* storage is best-effort */ }
 }
 
 function toast(message, kind = 'info') {
@@ -450,7 +451,9 @@ function newEaGuid() {
 }
 
 async function api(path, options) {
-  const response = await fetch(path, options);
+  const headers = new Headers(options?.headers);
+  if (projectId) headers.set('X-Modeler-Project', projectId);
+  const response = await fetch(path, { ...options, headers });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(payload.error || `HTTP ${response.status}`);
   return payload;
@@ -565,7 +568,7 @@ function renderRecentViews() {
 const openSheets = new Map();
 
 function sheetStorageKey() {
-  return 'archgraph.modeler.openSheets:' + state.info.qeaPath;
+  return 'archgraph.modeler.openSheets:' + projectId;
 }
 
 function restoreSheets() {
@@ -1845,7 +1848,7 @@ function bindNotes() {
     setSaveState(noteDrafts.size || state.dirty ? 'dirty' : 'saved');
   };
   window.addEventListener('beforeunload', event => {
-    if (!noteDrafts.size) return;
+    if (!noteDrafts.size && !state.dirty) return;
     event.preventDefault();
     event.returnValue = true;
   });
@@ -3782,6 +3785,7 @@ function showContextMenu(menu, clientX, clientY) {
 
 function handleAction(action, payload) {
   switch (action) {
+    case 'open-project': return showProjects();
     case 'focus-new-diagram':
     case 'new-diagram':
       if (state.schema.mdg && browserOwner && !browserOwner.readonly) return createInBrowser(browserOwner, 'diagram');
@@ -4471,7 +4475,7 @@ function bindEvents() {
   window.addEventListener('keydown', (event) => {
     const tag = (event.target && event.target.tagName) || '';
     const editing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag);
-    if (el('model-action').open || el('usage-dialog').open || el('appearance-dialog').open || el('route-dialog').open || el('attribute-dialog').open || el('browser-dialog').open || (!relationshipMenu.hidden && event.key !== 'Escape')) return;
+    if (el('project-dialog').open || el('model-action').open || el('usage-dialog').open || el('appearance-dialog').open || el('route-dialog').open || el('attribute-dialog').open || el('browser-dialog').open || (!relationshipMenu.hidden && event.key !== 'Escape')) return;
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'c' &&
         !editing && !event.target.isContentEditable && !inspectorTarget && el('dialog-backdrop').hidden &&
         window.getSelection()?.isCollapsed && state.graph && state.selection) {
@@ -4850,7 +4854,125 @@ function installDocks() {
   syncDocks();
 }
 
-function initModeler() {
+
+const projectHistory = 'archgraph.modeler.projects.v1';
+function recentProjects() {
+  try {
+    return JSON.parse(localStorage.getItem(projectHistory) || '[]')
+      .filter(p => p?.projectId && p.workspaceRoot && p.qeaPath);
+  } catch { return []; }
+}
+
+function projectRequest(action, target, workspaceRoot) {
+  return api('/api/modeler/projects/' + action, {
+    method:'POST', headers:{'Content-Type':'application/json','X-Modeler-Open':'1'},
+    body:JSON.stringify({path:target, workspaceRoot}),
+  });
+}
+
+function showProjects(message = '') {
+  const dialog = el('project-dialog');
+  const input = el('project-path');
+  const error = el('project-error');
+  const separate = el('project-new-tab');
+  const files = el('project-files');
+  const recent = el('project-recent');
+  const submit = el('project-open');
+  files.replaceChildren();
+  recent.replaceChildren();
+  input.value = state.info?.workspaceRoot || '';
+  error.textContent = message;
+  separate.checked = false;
+  let pending = false;
+  function row(list, label, action) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.onclick = action;
+    list.append(button);
+  }
+  async function browse(target) {
+    error.textContent = '';
+    try {
+      const {dir,parent,entries} = await projectRequest('browse', target);
+      input.value = dir;
+      files.replaceChildren();
+      if (dir !== parent) row(files, '↑  上一级目录', () => browse(parent));
+      for (const entry of entries) {
+        row(files, entry.folder ? '▸  ' + entry.name : entry.name, () => {
+          if (entry.folder) return browse(entry.path);
+          input.value = entry.path;
+          submit.focus();
+        });
+      }
+      files.scrollTop = 0;
+    } catch (e) { error.textContent = e.message; }
+  }
+  async function open(target, root) {
+    if (pending) return;
+    const newTab = separate.checked;
+    const blocked = () => !newTab && (state.busy || state.dirty || noteDrafts.size);
+    const warning = '请先保存当前修改，或选择在新标签页打开。';
+    if (blocked()) { error.textContent = warning; return; }
+    pending = submit.disabled = true;
+    try {
+      const project = await projectRequest('open', target, root);
+      if (!dialog.open || dialog.onsubmit !== onSubmit) return;
+      if (blocked()) { error.textContent = warning; return; }
+      const url = '/?project=' + project.projectId;
+      if (newTab) {
+        if (!window.open(url, '_blank')) throw new Error('请允许此站点打开新标签页');
+        dialog.close();
+      } else location.assign(url);
+    } catch (e) { error.textContent = e.message; }
+    finally { pending = submit.disabled = false; }
+  }
+  function onSubmit(event) {
+    event.preventDefault();
+    open(input.value.trim().replace(/^"|"$/g,''));
+  }
+  dialog.onsubmit = onSubmit;
+  el('project-browse').onclick = () => browse(input.value.trim());
+  el('project-cancel').onclick = () => dialog.close();
+  for (const p of recentProjects()) row(recent, p.qeaPath, () => open(p.qeaPath,p.workspaceRoot));
+  dialog.showModal();
+  input.select();
+}
+
+async function initModeler() {
+  window.addEventListener('keydown', event => {
+    if (event.ctrlKey && event.key.toLowerCase() === 'o') {
+      event.preventDefault();
+      if (!document.querySelector('dialog[open]')) showProjects();
+    }
+  });
+  projectId = new URLSearchParams(location.search).get('project');
+  try {
+    const previous = recentProjects().find(p => p.projectId === projectId);
+    const current = await api('/api/modeler/projects/current').catch(error => {
+      if (!previous) throw error;
+      return projectRequest('open',previous.qeaPath,previous.workspaceRoot);
+    });
+    if (current.choose) {
+      state.info = current;
+      showProjects();
+      el('project-cancel').disabled = true;
+      el('project-dialog').oncancel = event => event.preventDefault();
+      el('project-dialog').onclose = () => showProjects();
+      return;
+    }
+    if (!current.projectId || (projectId && current.projectId !== projectId)) throw new Error('项目标识不匹配');
+    projectId = current.projectId;
+    document.title = current.qeaPath + ' — ArchGraph Modeler';
+    try {
+      const history = recentProjects().filter(p => p.projectId !== projectId);
+      localStorage.setItem(projectHistory, JSON.stringify([current,...history].slice(0,10)));
+    } catch { /* private browser */ }
+  } catch (error) {
+    showProjects(error.message);
+    el('project-dialog').onclose = () => location.assign('/');
+    return;
+  }
   installDocks();
   loadRecentDiagrams();
   const prefs = readPanelPrefs();

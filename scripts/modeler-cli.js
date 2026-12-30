@@ -19,6 +19,7 @@ Options:
   --qea <file>        Explicit .qea model file (inside or outside the workspace)
   --port <n>          Local HTTP port (default: ${DEFAULT_PORT}, 0 = ephemeral)
   --host <host>       Bind address (default: ${DEFAULT_HOST})
+  --choose            Start with the project picker and no default database
   --no-open           Do not open the browser automatically
   -h, --help          Show this help
 
@@ -40,6 +41,8 @@ function parseModelerArgs(argv = []) {
     const arg = argv[index];
     if (arg === '--help' || arg === '-h') {
       parsed.help = true;
+    } else if (arg === '--choose') {
+      parsed.choose = true;
     } else if (arg === '--no-open') {
       parsed.noOpen = true;
     } else if (arg === '--workspace' || arg === '-w') {
@@ -95,15 +98,17 @@ async function startModeler(argv = [], options = {}) {
   const parsed = parseModelerArgs(argv);
   if (parsed.help) return { help: true, usage: USAGE };
   const workspaceRoot = path.resolve(options.workspaceRoot || parsed.workspace);
-  const target = resolveQeaTarget({
+  if (parsed.choose && parsed.qea) throw new Error('--choose cannot be combined with --qea');
+  const target = parsed.choose ? { source:'picker', qeaPath:null } : resolveQeaTarget({
     workspaceRoot,
     qea: parsed.qea !== undefined ? parsed.qea : options.qea,
     env: options.env || process.env,
   });
-  assertQeaModel(target.qeaPath);
-  const context = options.context || loadModelerSchema(workspaceRoot);
+  if (!parsed.choose) assertQeaModel(target.qeaPath);
+  const context = parsed.choose ? null : options.context || loadModelerSchema(workspaceRoot);
   const service = createModelerService({
     workspaceRoot,
+    choose: parsed.choose,
     qeaPath: target.qeaPath,
     source: target.source,
     host: parsed.host,
@@ -134,8 +139,8 @@ async function runModeler(argv = [], options = {}) {
   const { service, address, url, target, schema } = started;
   process.stdout.write(
     `ArchGraph modeler 已启动: ${url}\n`
-    + `数据源 (.qea): ${target.qeaPath} (source=${target.source})\n`
-    + `工作区 schema: ${schema.language}\n`,
+    + (schema ? `数据源 (.qea): ${target.qeaPath} (source=${target.source})\n`
+    + `工作区 schema: ${schema.language}\n` : `请选择项目\n`),
   );
   if (!started.parsed.noOpen && options.openBrowser !== false) openBrowser(url);
   if (options.wait === false) return started;

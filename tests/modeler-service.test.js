@@ -155,3 +155,39 @@ test('modeler-service: HTTP API serves the .qea-backed modeler and persists EA g
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('AT-modeler-t1-04 GIVEN same-name QEA workspaces WHEN opening and writing THEN project ids isolate transactions', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'projects-'));
+  const file = name => path.join(root, name, 'same.qea');
+  for (const name of ['a','b']) {
+    fs.mkdirSync(path.dirname(file(name)));
+    fs.copyFileSync(TEMPLATE, file(name));
+  }
+  const service = createModelerService({ workspaceRoot:path.dirname(file('a')), port:0 });
+  t.after(async () => { await service.stop(); fs.rmSync(root, { recursive:true }); });
+  const base = 'http://127.0.0.1:' + (await service.start()).port + '/api/modeler/';
+  const open = (target, origin=base.split('/api')[0]) => jsonFetch(base+'projects/open', {
+    method:'POST', headers:{'Content-Type':'application/json','X-Modeler-Open':'1',origin},
+    body:JSON.stringify({path:target}),
+  });
+  assert.equal((await open(file('b'),'http://elsewhere.invalid')).status,403);
+  assert.equal((await open(file('missing'))).status,400);
+  const a = (await jsonFetch(base+'info')).payload;
+  require('../argo/scripts/ea-mdg').writeMdgTechnology(path.dirname(file('b')));
+  const b = (await open(path.dirname(file('b')))).payload;
+  fs.copyFileSync(TEMPLATE,path.join(root,'b','second.qea'));
+  assert.equal((await open(path.dirname(file('b')))).status,400);
+  assert.equal(b.qeaPath,file('b'));
+  assert.notEqual(a.projectId,b.projectId);
+  const headers = {'X-Modeler-Project':b.projectId,'Content-Type':'application/json'};
+  assert.ok((await jsonFetch(base+'info',{headers})).payload.schema.mdg);
+  assert.ok(!(await jsonFetch(base+'info')).payload.schema.mdg);
+  const packageGuid = (await jsonFetch(base+'model',{headers})).payload.packages[0].ea_guid;
+  const body = JSON.stringify({mutations:[{type:'addDiagram',packageGuid,diagram:{name:'B only'}}]});
+  assert.equal((await jsonFetch(base+'mutations',{method:'POST',headers,body})).status,200);
+  assert.equal((await jsonFetch(base+'mutations',{method:'POST',headers:{...headers,'X-Modeler-Project':'unknown'},body})).status,409);
+  for (const id of [a.projectId,b.projectId]) {
+    const model = (await jsonFetch(base+'model',{headers:{'X-Modeler-Project':id}})).payload;
+    assert.equal(model.diagrams.filter(d=>d.name==='B only').length,Number(id===b.projectId));
+  }
+});
