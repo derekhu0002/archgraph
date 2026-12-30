@@ -1355,8 +1355,8 @@ test('AT-modeler-t4-09: workspace docking and auto hide', async t => {
     // WHEN dragging Notes to each edge of the workspace
     const workspace = await page.locator('#workspace').boundingBox();
     const notes = () => page.locator('#notes-pane').boundingBox();
-    async function dock(x, y) {
-      const handle = await page.locator('#notes-pane header strong').boundingBox();
+    async function dock(x, y, title = '#notes-pane header strong') {
+      const handle = await page.locator(title).boundingBox();
       await page.mouse.move(handle.x + 8, handle.y + 8);
       await page.mouse.down();
       await page.mouse.move(workspace.x + workspace.width * x, workspace.y + workspace.height * y, { steps: 12 });
@@ -1389,8 +1389,31 @@ test('AT-modeler-t4-09: workspace docking and auto hide', async t => {
     assert.ok((await doc()).height < before.height);
     await page.click('#reset-docks');
     assert.equal((await doc()).height, before.height);
+    // GIVEN the overview WHEN Properties closes THEN it stays usable on its own.
+    const map = page.locator('#overview-pane #overview');
+    assert.ok(await map.isVisible());
+    await page.click('#btn-toggle-right');
+    assert.ok(await page.isHidden('#right'));
+    assert.ok(await map.isVisible());
+    await page.click('#btn-toggle-right');
+    // WHEN docked separately THEN it keeps its side and zoom controls across reload.
+    for (const [x,y,side] of [[.02,.5,'left'],[.5,.02,'top'],[.98,.5,'right'],[.5,.98,'bottom']]) {
+      await dock(x,y,'#overview-pane .dock-title');
+      assert.ok(await page.isVisible('.dock-stack.' + side + ' > #overview-pane #overview'));
+      assert.ok(await page.isVisible('.dock-stack.right > #right'));
+      assert.ok(await page.isVisible('.dock-stack.right > #notes-pane'));
+    }
+    await page.reload();
+    await page.waitForSelector('.dock-stack.bottom > #overview-pane #overview');
+    await waitLoaded(page);
+    await createViewViaUi(page, 'Docked preview');
+    await createElementViaUi(page, 'Preview target', 'Business Actor', '');
+    const zoom = async () => parseInt(await page.textContent('#zoom-display'), 10);
+    const scale = await zoom();
+    await page.click('#map-out');
+    assert.ok(await zoom() < scale);
     await page.click('#toolbox-tab');
-    for (const id of ['left', 'right', 'toolbox']) {
+    for (const id of ['overview-pane', 'left', 'right', 'toolbox']) {
       await page.click('#' + id + ' .dock-pin');
       await page.locator('[data-reveal="' + id + '"]').hover();
       await page.click('#' + id + ' .dock-pin');

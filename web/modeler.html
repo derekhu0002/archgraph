@@ -286,7 +286,7 @@
     .map-tools { display:flex; align-items:center; gap:3px; }
     .map-tools button { font-size:16px; border:none; color:#275b82; }
     #map-scale { min-width:0; accent-color:#608ab1; }
-    #overview { width:100%; display:block; background:white; cursor:crosshair; }
+    #overview { width:100%; aspect-ratio:540/288; display:block; background:white; cursor:crosshair; }
     #views li, #tree li, #recent-views li { padding:2px 3px; border-radius:0; gap:2px; }
     #views li.indent:before { flex:none; }
     #views li.indent { justify-content:flex-start; }
@@ -400,15 +400,22 @@
       .dock-stack.right { grid-area:2/5; flex-direction:column }
       .dock-stack.top { grid-area:1/1/2/6 }
       .dock-stack.bottom { grid-area:3/1/4/6 }
-      .dock-stack > :is(#left,#right,#toolbox,#notes-pane) { flex:1 1 0; min-width:0; width:auto; margin:0; border:1px solid #bfc5cb }
+      .dock-stack > :is(#left,#right,#toolbox,#notes-pane,#overview-pane) { flex:1 1 0; min-width:0; width:auto; margin:0; border:1px solid #bfc5cb }
       .dock-stack > #right { order:1 }
       .dock-stack > #notes-pane { order:2 }
       .dock-stack > #toolbox { order:3 }
+      .dock-stack > #overview-pane { order:4 }
+      .dock-stack:is(.left,.right) > #overview-pane { flex-grow:.58 }
+      .docking #overview-pane {
+        display:flex; flex-direction:column; min-height:0; overflow:auto; padding:0 5px 4px; background:#f1f1f1
+      }
+      .docking #overview { aspect-ratio:auto; flex:1 1 0; min-height:48px; height:0 }
+      .docking #map-scale { flex:1 }
       .dock-stack:is(.left,.right) > #notes-pane { flex-grow:.55 }
       .docking #notes-pane { background:#f1f1f1; padding:0 5px 4px }
       .docking #notes-pane:not(.flyout),.docking #notes-pane.peek { display:flex; flex-direction:column }
       .docking #shared-notes { flex:1; min-height:40px; max-height:none; resize:none }
-      .docking :is(#left,#right,#notes-pane,#toolbox) .dock-title {
+      .docking :is(#left,#right,#notes-pane,#toolbox,#overview-pane) .dock-title {
         display:flex; align-items:center; gap:3px; flex:none; margin:0 -5px 3px; padding:2px 5px;
         background:#e2e5e8; color:#37414b; font:16px/24px "Segoe UI","Microsoft YaHei UI",sans-serif;
         cursor:move; user-select:none; touch-action:none; position:sticky; top:0; z-index:2
@@ -682,13 +689,15 @@
         </div>
       </form>
 
-      <h2 class="dock">Pan &amp; Zoom</h2>
-      <div class="map-tools">
-        <button id="map-in" title="放大">⊕</button><button id="map-out" title="缩小">⊖</button>
-        <button id="map-fit" title="适应画布">⛶</button>
-        <input type="range" min="10" max="250" value="100" id="map-scale" aria-label="缩放比例">
-      </div>
-      <canvas id="overview" width="540" height="288" title="点击定位画布"></canvas>
+      <section id="overview-pane" aria-label="Pan &amp; Zoom">
+        <h2 class="dock">Pan &amp; Zoom</h2>
+        <div class="map-tools">
+          <button id="map-in" title="放大">⊕</button><button id="map-out" title="缩小">⊖</button>
+          <button id="map-fit" title="适应画布">⛶</button>
+          <input type="range" min="10" max="250" value="100" id="map-scale" aria-label="缩放比例">
+        </div>
+        <canvas id="overview" width="540" height="288" title="点击定位画布"></canvas>
+      </section>
       <h2>新建元素</h2>
       <form id="create-element-form">
         <label>名称</label><input id="new-el-name" placeholder="元素名称">

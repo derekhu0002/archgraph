@@ -162,6 +162,12 @@ function updateZoomStatus() {
 // Render the overview in view coordinates, including routed edge bends.
 function drawOverview() {
   const map = el('overview');
+  // Match the backing store to the dock so wide and tall previews keep their aspect ratio.
+  if (!map.clientWidth || !map.clientHeight) return;
+  const width = Math.round(map.clientWidth * devicePixelRatio);
+  const height = Math.round(map.clientHeight * devicePixelRatio);
+  if (map.width !== width) map.width = width;
+  if (map.height !== height) map.height = height;
   const ctx = map.getContext('2d');
   ctx.clearRect(0, 0, map.width, map.height);
   map.onclick = null;
@@ -3809,6 +3815,7 @@ function bindEvents() {
     state.graph?.zoomTo(Number(event.target.value) / 100);
     updateZoomStatus();
   };
+  new ResizeObserver(drawOverview).observe(el('overview'));
   new ResizeObserver(updateCanvasChrome).observe(el('graph-container'));
   el('btn-refresh').addEventListener('click', () => {
     showLoading(true, '刷新模型中…');
@@ -4145,6 +4152,7 @@ function installDocks() {
   const sides = ['left', 'right', 'top', 'bottom'];
   const panels = [
     ['left', '浏览器', 'left'], ['right', '特性', 'right'],
+    ['overview-pane', 'Pan & Zoom', 'right'],
     ['notes-pane', '注释', 'right'], ['toolbox', '工具箱', 'home'],
   ];
   function make(parent, tag, cls) {
