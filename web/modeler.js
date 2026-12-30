@@ -188,6 +188,7 @@ function drawOverview() {
   const geometry = state.currentDiagram.geometry;
   for (const link of geometry.links) {
     const edge = view.getState(model.getCell(edgeCellId(link.ea_guid)));
+    ctx.globalAlpha = edge?.shape?.node?.classList.contains('relationship-dimmed') ? .29 : 1;
     ctx.beginPath();
     for (const pt of edge?.absolutePoints || []) if (pt) ctx.lineTo(pt.x, pt.y);
     ctx.stroke();
@@ -195,10 +196,12 @@ function drawOverview() {
   for (const node of geometry.elements) {
     const box = view.getState(model.getCell(vertexCellId(node.ea_guid)));
     if (!box) continue;
+    ctx.globalAlpha = box.shape?.node?.classList.contains('relationship-dimmed') ? .29 : 1;
     ctx.fillStyle = 'white';
     ctx.fillRect(box.x, box.y, box.width, box.height);
     ctx.strokeRect(box.x, box.y, box.width, box.height);
   }
+  ctx.globalAlpha = 1;
   const {clientWidth: w, clientHeight: h} = graph.container;
   ctx.fillStyle = 'rgba(68,130,184,.14)';
   ctx.strokeStyle = '#2879be';
@@ -2085,7 +2088,48 @@ function parseCellId(id) {
   return null;
 }
 
+// Use rendered terminals only: hidden connectors must not introduce neighbors.
+// Keep the original selection separate from the expanded set to stop after one hop.
+function applyRelationshipFilter() {
+  const graph = state.graph;
+  if (!graph) return;
+  const container = graph.container;
+  const previous = container.querySelectorAll('.relationship-dimmed');
+  for (const node of previous) node.classList.remove('relationship-dimmed');
+  const model = graph.getDataModel(), view = graph.getView();
+  const roots = new Set(), bright = new Set();
+  if (el('diagram-filter').value === 'relationships') {
+    for (const { kind, eaGuid } of state.multiSelection) {
+      const cell = model.getCell(kind === 'element' ? vertexCellId(eaGuid) : edgeCellId(eaGuid));
+      if (!cell) continue;
+      bright.add(cell);
+      if (kind === 'element') roots.add(cell);
+    }
+  }
+  if (roots.size) {
+    const { elements, links } = state.currentDiagram.geometry;
+    const dim = cell => {
+      if (!cell || bright.has(cell)) return;
+      const rendered = view.getState(cell);
+      rendered?.shape?.node?.classList.add('relationship-dimmed');
+      rendered?.text?.node?.classList.add('relationship-dimmed');
+    };
+    for (const link of links) {
+      const edge = model.getCell(edgeCellId(link.ea_guid));
+      if (!edge) continue;
+      const from = edge.getTerminal(true), to = edge.getTerminal(false);
+      if (roots.has(from) || roots.has(to)) {
+        bright.add(from);
+        bright.add(to);
+      } else dim(edge);
+    }
+    for (const item of elements) dim(model.getCell(vertexCellId(item.ea_guid)));
+  }
+  if (roots.size || previous.length) drawOverview();
+}
+
 function applySelectionMarkers() {
+  applyRelationshipFilter();
   connectors.displayHandles();
   if (!state.graph) return;
   const container = el('graph-container');
@@ -3969,6 +4013,7 @@ function bindSplitter(splitterId, side) {
 }
 
 function bindEvents() {
+  el('diagram-filter').onchange = applyRelationshipFilter;
   bindNotes();
   connectors.bind();
   bindToolbox();
@@ -4336,7 +4381,7 @@ function bindEvents() {
       if (!el('dialog-backdrop').hidden) { event.preventDefault(); closeDialog(); return; }
       if (!el('context-menu').hidden) { event.preventDefault(); hideContextMenu(); return; }
       if (!el('search-results').hidden) { closeSearchResults(); return; }
-      if (editing) { event.target.blur(); return; }
+      if (editing && event.target.id !== 'diagram-filter') { event.target.blur(); return; }
       handleAction('escape');
       return;
     }

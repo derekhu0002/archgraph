@@ -2119,3 +2119,60 @@ test('AT-modeler-t4-21: float, resize and split docks relative to a diagram or a
     assert.equal(await page.locator('.floating').count(),0);
     assert.deepEqual(route(),before);
   }));
+
+test('AT-modeler-t4-22: toolbar relationship filter highlights one hop only on selection', t =>
+  connectorScenario(t, async ({ page, sourceGuid, targetGuid, shape, route }) => {
+    // GIVEN Source → Target → Third with a separate branch into Source
+    const model = await fetchModel(new URL(page.url()).origin);
+    const diagramGuid = await page.inputValue('#diagram-quick-switch');
+    const packageGuid = model.packages.find(p => !p.parentGuid).ea_guid;
+    const guid = () => '{' + require('node:crypto').randomUUID().toUpperCase() + '}';
+    const third = guid(), incoming = guid(), far = guid(), near = guid();
+    const node = (ea_guid,name,left,top) => ({ type:'addElement', diagramGuid, packageGuid,
+      element:{ ea_guid,name,type:'Application Component' },
+      geometry:{ left,top,right:left+155,bottom:top-75 } });
+    const link = (ea_guid,sourceGuid,targetGuid,name) => ({ type:'addRelationship', diagramGuid,
+      relationship:{ ea_guid,sourceGuid,targetGuid,name,type:'Association' } });
+    const result = await page.request.post(new URL('/api/modeler/mutations', page.url()).href,
+      { data:{ mutations:[node(third,'Third',780,-340),node(incoming,'Incoming',60,-360),
+        link(far,targetGuid,third,'far'),link(near,incoming,sourceGuid,'near')] } });
+    assert.equal(result.status(),200,await result.text());
+    await page.reload();
+    await waitLoaded(page);
+    await page.click('#btn-fit');
+    const before = route();
+    const filter = page.locator('#toolbar #diagram-filter');
+    const label = id => page.locator('[data-connector-label="' + id + '"]');
+    const opacity = loc => loc.evaluate(n => {
+      let opacity = 1;
+      for (; n && n.id !== 'graph-container'; n=n.parentElement) opacity *= Number(getComputedStyle(n).opacity);
+      return opacity;
+    });
+    // WHEN the toolbar filter is off THEN ordinary selection does not fade anything
+    await shape(sourceGuid).click();
+    assert.equal(await opacity(shape(third)),1);
+    assert.equal(await filter.inputValue(),'none');
+    await filter.selectOption('relationships');
+    // THEN both directions stay bright, while the second hop including its labels fades
+    for (const id of [incoming,sourceGuid,targetGuid,near]) assert.equal(await opacity(shape(id)),1);
+    assert.equal(await opacity(label(near)),1);
+    for (const loc of [shape(third),shape(far),label(far),page.locator('.node-caption b').filter({hasText:'Third'})]) {
+      const alpha = await opacity(loc);
+      assert.ok(alpha>0 && alpha<.5);
+    }
+    await page.click('#btn-zoom-out');
+    assert.ok(await opacity(label(far)) < .5);
+    await shape(third).click();
+    assert.equal(await opacity(shape(far)),1);
+    assert.ok(await opacity(shape(sourceGuid)) < .5);
+    await page.locator('.browser-node[data-id="' + sourceGuid + '"]').click();
+    assert.ok(await opacity(shape(far)) < .5);
+    await filter.selectOption('none');
+    assert.equal(await opacity(shape(far)),1);
+    assert.equal(await shape(sourceGuid).getAttribute('data-modeler-selected'),'true');
+    await filter.selectOption('relationships');
+    await page.keyboard.press('Escape');
+    assert.equal(await opacity(shape(third)),1);
+    assert.equal(await opacity(label(far)),1);
+    assert.deepEqual(route(),before);
+  }));
