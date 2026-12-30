@@ -1444,9 +1444,8 @@ function setElementAppearance(db, mutation) {
 
 function setElementGeometry(db, mutation, context) {
   const diagram = resolveDiagramRow(db, mutation);
-  assertDraftDiagram(db, diagram);
+  // Bounds belong to an existing diagram occurrence, including canonical projections.
   const row = resolveObjectRow(db, { guid: mutation.guid, id: mutation.id });
-  assertDraftElement(db, row);
   const membership = db.prepare('SELECT rowid AS row_id FROM t_diagramobjects WHERE Diagram_ID=? AND Object_ID=?').get(diagram.Diagram_ID, row.Object_ID);
   if (!membership) throw new Error('element is not a member of this diagram: ' + (mutation.guid || mutation.id));
   const geometry = layoutLib.normalizeRect(mutation.geometry);

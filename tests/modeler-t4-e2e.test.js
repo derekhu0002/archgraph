@@ -2524,3 +2524,34 @@ test('AT-modeler-t4-30 GIVEN collapsed tree WHEN Alt+G or Find in Project Browse
     await page.locator('#context-menu').getByText(/在项目浏览器/).click({timeout:4000});
     await check(targetGuid);
   }));
+
+test('AT-modeler-t4-31 GIVEN canonical element WHEN dragging and resizing in draft and canonical diagrams THEN bounds persist and undo works', t =>
+  connectorScenario(t, async ({page,file,shape,sourceGuid,center,save,drag,attached}) => {
+    const db = new (require('node:sqlite').DatabaseSync)(file);
+    try {
+      db.prepare("INSERT INTO t_objectproperties (Object_ID,Property,Value,ea_guid) SELECT Object_ID,'schema_id','protected','{TAG-PROTECTED}' FROM t_object WHERE ea_guid=?").run(sourceGuid);
+      for (const canonical of [false,true]) {
+        if (canonical) db.exec("UPDATE t_diagram SET StyleEx='schema_view_id=protected;'");
+        await page.reload();
+        await waitLoaded(page);
+        const node = shape(sourceGuid);
+        const read = () => db.prepare('SELECT RectLeft x,RectRight-RectLeft w,RectTop-RectBottom h FROM t_diagramobjects JOIN t_object USING(Object_ID) WHERE ea_guid=?').get(sourceGuid);
+        const before = read();
+        const start = await center(node);
+        await save(()=>drag(start,45,25));
+        const moved = read();
+        assert.ok(moved.x > before.x);
+        const b = await node.boundingBox();
+        await save(()=>drag([b.x+b.width,b.y+b.height],32,24));
+        const resized = read();
+        assert.ok(resized.w>moved.w && resized.h>moved.h);
+        await save(()=>page.click('#btn-undo'));
+        assert.deepEqual(read(),moved);
+        await save(()=>page.click('#btn-redo'));
+        await page.reload();
+        await waitLoaded(page);
+        assert.deepEqual(read(),resized);
+        await attached('canonical bounds');
+      }
+    } finally { db.close(); }
+  }));

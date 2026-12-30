@@ -2488,7 +2488,7 @@ function vertexStyle(element, placed) {
     dashed: canonical ? 1 : 0,
     fontColor: colorHex(appearance.BFol, '#141414'),
     fontSize: appearance.fontsz > 0 ? appearance.fontsz * 96 / 720 : 11,
-    movable: canonical ? 0 : 1,
+    movable: 1,
     resizable: 0,
   };
 }
@@ -2763,18 +2763,6 @@ async function saveElementBounds(resizedGuid) {
       bottom: top - height,
     };
     if (next.left === previous.left && next.top === previous.top && next.right === previous.right && next.bottom === previous.bottom) continue;
-    const element = findElement(placed.ea_guid);
-    if (element && element.provenance === 'canonical-projection') {
-      state.suppressMove = true;
-      try {
-        geometry.x = previous.left;
-        geometry.y = -previous.top;
-        geometry.width = previous.right - previous.left;
-        geometry.height = previous.top - previous.bottom;
-      } finally { state.suppressMove = false; }
-      feedback('canonical 投影对象只读，位置未保存', 'error');
-      continue;
-    }
     if (left !== Math.round(geometry.x) || top !== Math.round(-geometry.y)) {
       state.suppressMove = true;
       try {
@@ -2793,9 +2781,10 @@ async function saveElementBounds(resizedGuid) {
   for (const link of diagram.geometry.links.filter(isVisibleLink)) {
     const rel = findRelationship(link.ea_guid);
     if (!movedIds.has(rel?.source_id) && !movedIds.has(rel?.target_id)) continue;
+    if (diagram.provenance === 'canonical-projection' || rel?.provenance === 'canonical-projection') continue;
     const stripEndpoints = connectors.legacyMove(link);
     if (stripEndpoints) forward.push(stripEndpoints);
-    if (stripEndpoints || (link.mode === 2 && rel?.provenance !== 'canonical-projection')) inverse.push(connectors.snapshot(link));
+    if (stripEndpoints || link.mode === 2) inverse.push(connectors.snapshot(link));
   }
   await runCommand({ label: resizedGuid ? '调整元素大小' : '移动元素', forward, inverse, viewport: connectors.viewport() });
 }
@@ -3917,7 +3906,7 @@ function openAboutDialog() {
     `<p>数据源：<code>${info.qeaPath || info.qeaFile || '-'}</code></p>`,
     `<p>工作区：<code>${info.workspaceRoot || '-'}</code></p>`,
     `<p>工作区 schema：${info.schema ? info.schema.language : '-'}</p>`,
-    '<p>Modeler 直接读写工作区 .qea 草稿（EA 兼容 SQLite 模型）；canonical 投影只读。所有修改通过备份 + 锁 + 事务原子写入 .qea。</p>',
+    '<p>Modeler 直接读写工作区 .qea 草稿（EA 兼容 SQLite 模型）；canonical 模型内容只读，图中元素可移动和调整大小。所有修改通过备份 + 锁 + 事务原子写入 .qea。</p>',
   ].join(''));
 }
 
@@ -4173,8 +4162,7 @@ function handleAction(action, payload) {
 }
 
 function canResize(guid) {
-  return state.currentDiagram?.provenance !== 'canonical-projection' &&
-    findElement(guid)?.provenance !== 'canonical-projection' && !state.connectMode;
+  return Boolean(state.currentDiagram && findElement(guid) && !state.connectMode);
 }
 
 function updateResizeOutline() {

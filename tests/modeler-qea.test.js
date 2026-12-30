@@ -399,6 +399,17 @@ test('modeler-qea: canonical projection rows are read-only for element/relations
     });
     const workingGuid = working.results[0].element.ea_guid;
 
+    // GIVEN the same protected element on two diagrams WHEN changing bounds THEN only that occurrence changes.
+    const seed = new DatabaseSync(file);
+    seed.prepare('INSERT INTO t_diagramobjects (Diagram_ID,Object_ID,RectLeft,RectTop,RectRight,RectBottom) VALUES (?,?,10,-10,110,-80)')
+      .run(canonicalDiagram.diagramId,canonicalElement.objectId);
+    seed.close();
+    const move = (diagramGuid,left) => ({type:'setElementGeometry',diagramGuid,guid:canonicalElement.eaGuid,
+      geometry:{left,top:-60,right:left+180,bottom:-180}});
+    const apply = mutations => modeler.applyModelerMutations({qeaPath:file,workspaceRoot:dir,context,mutations});
+    await apply([move(canonicalDiagram.eaGuid,70),move(diagramGuid,210)]);
+    await assert.rejects(apply([{...move(canonicalDiagram.eaGuid,40),guid:workingGuid}]),/not a member/);
+    await assert.rejects(apply([move(diagramGuid,20),{type:'removeElement',guid:canonicalElement.eaGuid}]),/read-only/i);
     const attempts = [
       { type: 'updateElement', guid: canonicalElement.eaGuid, patch: { name: 'Hacked' } },
       { type: 'updateElement', id: canonicalElement.schemaId, patch: { name: 'Hacked' } },
@@ -407,7 +418,8 @@ test('modeler-qea: canonical projection rows are read-only for element/relations
       { type: 'removeRelationship', guid: canonicalRelationship.eaGuid },
       { type: 'updateDiagram', guid: canonicalDiagram.eaGuid, patch: { name: 'Hacked' } },
       { type: 'removeDiagram', guid: canonicalDiagram.eaGuid },
-      { type: 'setElementGeometry', diagramGuid, guid: canonicalElement.eaGuid, geometry: { left: 1, top: 2, right: 11, bottom: 1 } },
+      { type: 'removeExistingElementFromDiagram', diagramGuid: canonicalDiagram.eaGuid, guid: canonicalElement.eaGuid },
+      { type: 'setElementAppearance', diagramGuid, guid: canonicalElement.eaGuid, appearance:{BCol:123} },
       { type: 'addExistingElementToDiagram', diagramGuid: canonicalDiagram.eaGuid, guid: workingGuid },
       { type: 'layoutDiagram', diagramGuid: canonicalDiagram.eaGuid, mode: 'relayout' },
     ];
@@ -419,6 +431,8 @@ test('modeler-qea: canonical projection rows are read-only for element/relations
       );
     }
     const db = new DatabaseSync(file, { readOnly: true });
+    assert.deepEqual(db.prepare('SELECT RectLeft,RectTop,RectRight,RectBottom FROM t_diagramobjects WHERE Object_ID=? ORDER BY RectLeft')
+      .all(canonicalElement.objectId).map(r=>Object.values(r)),[[70,-60,250,-180],[210,-60,390,-180]]);
     assert.equal(db.prepare('SELECT Name FROM t_object WHERE ea_guid=?').get(canonicalElement.eaGuid).Name, 'Canonical Element');
     assert.equal(db.prepare('SELECT Name FROM t_connector WHERE ea_guid=?').get(canonicalRelationship.eaGuid).Name, 'canonical relation');
     assert.equal(db.prepare('SELECT Name FROM t_diagram WHERE ea_guid=?').get(canonicalDiagram.eaGuid).Name, 'Canonical View');
