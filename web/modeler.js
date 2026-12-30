@@ -669,9 +669,6 @@ function renderSheets() {
   const active = diagramLocator(state.currentDiagram);
   if (active && !openSheets.has(active)) openSheets.set(active, null);
   strip.replaceChildren();
-  const picker = el('open-diagrams');
-  picker.replaceChildren();
-  picker.onchange = () => showDiagramTab(picker.value);
   for (const id of openSheets.keys()) {
     const diagram = findDiagram(id);
     if (!diagram) { openSheets.delete(id); continue; }
@@ -686,7 +683,6 @@ function renderSheets() {
     tab.textContent = diagram.name || diagram.view_name || id;
     tab.title = tab.textContent + ' · ' + diagramLabel(diagram);
     tab.onclick = () => showDiagramTab(id);
-    picker.add(new Option(tab.title, id));
     const close = document.createElement('button');
     close.className = 'close-sheet';
     close.textContent = '×';
@@ -707,9 +703,15 @@ function renderSheets() {
     sessionStorage.setItem(sheetStorageKey(), JSON.stringify({ ids:[...openSheets.keys()], active }));
   } catch { /* tabs still work in memory */ }
   el('canvas-wrap').inert = !el('sql-search').hidden;
-  picker.disabled = !picker.length;
-  picker.value = el('sql-search').hidden ? active : '';
   projectSearch?.tab(strip);
+  const picker = el('open-diagrams');
+  const tabs = [...strip.querySelectorAll('[role="tab"]')];
+  picker.replaceChildren(...tabs.map(tab => new Option(
+    tab.title || tab.textContent, tab.dataset.diagram || tab.textContent,
+    false, tab.getAttribute('aria-selected') === 'true'
+  )));
+  picker.disabled = !tabs.length;
+  picker.onchange = () => tabs[picker.selectedIndex]?.click();
   strip.onwheel = event => {
     if (strip.scrollWidth <= strip.clientWidth) return;
     event.preventDefault();
