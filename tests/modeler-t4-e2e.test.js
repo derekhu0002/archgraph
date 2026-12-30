@@ -2354,17 +2354,31 @@ test('AT-modeler-t4-26 GIVEN a project WHEN registering a second MDG THEN the to
     const page=await browser.newPage();
     await page.goto(base);
     await waitLoaded(page);
-    await page.click('[data-menu="file"] > button');
-    await page.click('[data-action="technologies"]');
+    await page.click('#toolbox-tab');
+    await page.click('#toolbox-pages');
+    await page.click('#mdg-tools [data-manage]');
     await page.fill('#mdg-path',other.technologyPath);
     await page.click('#mdg-add');
-    await page.waitForSelector('#mdg-list select:nth-of-type(1)');
     await page.waitForFunction(()=>document.querySelectorAll('#mdg-list select').length===2);
+    for (const width of [1280,390]) {
+      await page.setViewportSize({width,height:760});
+      const layout = await page.locator('#mdg-list').evaluate(list=>({
+        width:list.querySelector('.mdg-row div').clientWidth,
+        overflow:list.scrollWidth-list.clientWidth,
+        control:list.querySelector('select').getBoundingClientRect().right <= list.getBoundingClientRect().right,
+      }));
+      assert.ok(layout.width>135 && layout.overflow<=1 && layout.control,JSON.stringify(layout));
+    }
+    await page.setViewportSize({width:1280,height:760});
     await page.click('#mdg-close');
     await page.reload();
     await waitLoaded(page);
-    await page.waitForFunction(()=>document.querySelectorAll('#mdg-tools option').length>=3);
-    await page.evaluate(()=>{const s=document.querySelector('#mdg-tools');s.selectedIndex=2;s.dispatchEvent(new Event('change'));});
+    await page.click('#toolbox-pages');
+    await page.click('#mdg-tools [data-page="OtherView"]');
     assert.ok((await page.locator('#toolbox-list').innerHTML()).includes(other.mapping.profileName));
+    await page.click('#toolbox-pages');
+    assert.equal(await page.getAttribute('#mdg-tools [data-page="OtherView"]','aria-pressed'),'true');
+    await page.click('#mdg-tools [data-page=""]');
+    assert.ok(!(await page.locator('#toolbox-list').innerHTML()).includes(other.mapping.profileName));
   } finally {await browser.close();await service.stop();fs.rmSync(dir,{recursive:true,force:true});}
 });

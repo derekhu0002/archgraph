@@ -1173,6 +1173,8 @@ function defaultToolPages() {
   return pages;
 }
 
+let toolboxOverride = null;
+
 function renderToolbox() {
   const list = el('toolbox-list');
   const query = el('toolbox-search').value.trim().toLowerCase();
@@ -1180,17 +1182,11 @@ function renderToolbox() {
   const oldScroll = list.scrollTop;
   const folded = new Set(Array.from(list.querySelectorAll('details:not([open])'), group => group.dataset.page));
   const mdg = state.schema.mdg;
-  const selector = el('mdg-tools');
-  const key = state.currentDiagram?.ea_guid || '';
-  const selected = selector.dataset.diagram === key ? selector.value : '';
-  selector.dataset.diagram = key;
-  selector.hidden = !mdg || mdg.diagrams.length < 2;
-  selector.replaceChildren(new Option('自动 · 跟随当前图',''));
-  for (const d of mdg?.diagrams || []) selector.add(new Option(d.alias + ' · ' + d.technology,d.stereotype));
-  selector.value = selected;
-  selector.onchange = renderToolbox;
-  const profile = mdg?.diagrams.find(d => d.stereotype === (selector.value || state.currentDiagram?.stereotype))
+  const key = state.currentDiagram ? diagramLocator(state.currentDiagram) : '';
+  if (toolboxOverride?.diagram !== key) toolboxOverride = null;
+  const profile = mdg?.diagrams.find(d => d.stereotype === (toolboxOverride?.page || state.currentDiagram?.stereotype))
     || (mdg?.diagrams.length === 1 ? mdg.diagrams[0] : null);
+  el('toolbox-pages').title = '切换工具箱页面 · ' + (toolboxOverride ? profile?.alias : '自动跟随当前图');
   const pages = profile?.pages || (mdg ? [] : defaultToolPages());
   list.replaceChildren();
   for (const page of pages) {
@@ -1250,6 +1246,49 @@ function bindToolbox() {
   el('toolbox-tab').onclick = toggle;
   el('toolbox-close').onclick = () => setToolboxOpen(false);
   el('toolbox-search').oninput = renderToolbox;
+  const pages = el('mdg-tools');
+  const trigger = el('toolbox-pages');
+  pages.addEventListener('beforetoggle', event => {
+    if (event.newState !== 'open') return;
+    pages.replaceChildren();
+    function choice(label, page) {
+      const button = document.createElement('button');
+      button.textContent = label;
+      button.dataset.page = page;
+      button.setAttribute('aria-pressed',String((toolboxOverride?.page || '') === page));
+      button.onclick = () => {
+        pages.hidePopover();
+        toolboxOverride = page ? { page, diagram:state.currentDiagram ? diagramLocator(state.currentDiagram) : '' } : null;
+        el('toolbox-search').value = '';
+        list.replaceChildren();
+        renderToolbox();
+        list.scrollTop = 0;
+      };
+      pages.append(button);
+    }
+    choice('自动跟随当前图','');
+    let group;
+    for (const d of state.schema?.mdg?.diagrams || []) {
+      if (group !== d.technology) {
+        group = d.technology;
+        const heading = document.createElement('strong');
+        heading.textContent = group;
+        pages.append(heading);
+      }
+      choice(d.alias,d.stereotype);
+    }
+    const manage = document.createElement('button');
+    manage.dataset.manage = '';
+    manage.textContent = '管理 MDG 技术…';
+    manage.onclick = () => { pages.hidePopover(); manageTechnologies(); };
+    pages.append(manage);
+    const rect = trigger.getBoundingClientRect();
+    const above = rect.bottom > innerHeight / 2;
+    pages.style.left = Math.max(4,Math.min(rect.left,innerWidth - 310)) + 'px';
+    pages.style.top = above ? 'auto' : rect.bottom + 'px';
+    pages.style.bottom = above ? (innerHeight - rect.top) + 'px' : 'auto';
+    pages.style.maxHeight = Math.min(innerHeight * .65,(above ? rect.top : innerHeight - rect.bottom) - 5) + 'px';
+  });
   el('toolbox-groups').onclick = () => {
     const open = !list.querySelector('details[open]');
     for (const group of list.children) group.open = open;
@@ -4893,7 +4932,7 @@ async function manageTechnologies() {
       });
       if (body) {
         input.value = '';
-        el('mdg-tools').value = '';
+        toolboxOverride = null;
         await refresh();
       }
       el('mdg-usage').textContent = '模型引用的 Profile · ' + (data.used.join('、') || '未检测到');

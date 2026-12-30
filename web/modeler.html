@@ -539,7 +539,21 @@
     #mdg-path, #mdg-list .mdg-row div { flex:1; min-width:0; overflow-wrap:anywhere; }
     #mdg-list small { display:block; color:#526476; margin-top:3px; }
     #mdg-warning, #mdg-error { color:#a43610; white-space:pre-line; overflow-wrap:anywhere; }
-    #mdg-tools { max-width:100%; margin:4px; }
+    #mdg-list .mdg-row { display:grid; grid-template-columns:minmax(0,1fr) 100px; }
+    #mdg-list select { min-width:0; width:100%; }
+    #mdg-list small { overflow-wrap:anywhere; }
+    #mdg-usage { overflow-wrap:anywhere; }
+    #mdg-add { flex-shrink:0; }
+    #mdg-tools { position:fixed; inset:auto; margin:0; padding:3px; width:min(304px,95vw); max-height:65vh; overflow:auto; background:white; color:#233442; border:1px solid #9ba9b5; box-shadow:2px 4px 12px #12283d29; font-size:12px; }
+    #mdg-tools button { display:block; width:100%; text-align:left; padding:5px 8px; border:none; background:white; white-space:normal; overflow-wrap:anywhere; }
+    #mdg-tools button::before { display:inline-block; width:18px; content:''; }
+    #mdg-tools button[aria-pressed=true]::before { content:'✓'; color:#1266ae; }
+    #mdg-tools button:hover, #mdg-tools button:focus-visible { background:#dcefff; }
+    #mdg-tools strong { display:block; padding:4px 8px; background:#edf1f5; overflow-wrap:anywhere; }
+    #mdg-tools [data-manage] { border-top:1px solid #ced6df; }
+    #toolbox-tools #toolbox-pages { flex:none; }
+    #toolbox-search { flex:1; }
+    @media (max-width:340px) { #mdg-list .mdg-row { grid-template-columns:1fr; } }
   </style>
 </head>
 <body>
@@ -721,10 +735,11 @@
       </div>
       <aside id="toolbox" aria-label="工具箱 Toolbox" hidden>
         <h2 class="dock"><span>工具箱</span><button id="toolbox-close" title="关闭工具箱">×</button></h2>
-        <select hidden id="mdg-tools" aria-label="工具箱技术"></select>
+
         <div id="toolbox-tools">
           <input id="toolbox-search" type="search" placeholder="搜索 Search" aria-label="搜索元素类型" autocomplete="off">
-          <button id="toolbox-groups" title="折叠或展开所有分组">☰</button>
+          <button id="toolbox-groups" title="折叠或展开所有分组">↕</button>
+          <button id="toolbox-pages" aria-label="切换工具箱页面" title="切换工具箱页面" popovertarget="mdg-tools">☰</button>
         </div>
         <div id="toolbox-list"></div>
         <div id="toolbox-note">拖动元素到画布</div>
@@ -841,6 +856,7 @@
 
   <div id="toast-container" aria-live="polite"></div>
 
+  <div id="mdg-tools" popover aria-label="工具箱页面"></div>
   <dialog id="mdg-dialog" aria-labelledby="mdg-title">
     <h3 id="mdg-title">MDG 技术管理</h3>
     <div id="mdg-usage"></div>
