@@ -947,7 +947,7 @@ test('AT-modeler-t4-06：共享 Notes 跟随选择，编辑已有属性并保留
     assert.equal(await page.inputValue('#attribute-name'), 'discard', 'switching rows retains unsaved edits');
     await page.click('#attribute-cancel');
     assert.equal(fieldRow(field).Name, 'level');
-    await page.locator('#attribute-list summary').filter({ hasText: 'level' }).dblclick();
+    await page.locator('#attribute-list tr[data-attribute-key]').filter({ hasText: 'level' }).dblclick();
     await page.fill('#attribute-name', 'rank');
     await page.fill('#attribute-type', 'String');
     await page.selectOption('#attribute-scope', 'Public');
@@ -973,7 +973,7 @@ test('AT-modeler-t4-06：共享 Notes 跟随选择，编辑已有属性并保留
     assert.equal(fieldRow(duplicate).Notes, 'duplicate updated');
     // WHEN saving two drafts from the editor by keyboard THEN undo reverts both in one step.
     await node(element).click();
-    await page.locator('#attribute-list summary').filter({ hasText: 'rank' }).dblclick();
+    await page.locator('#attribute-list tr[data-attribute-key]').filter({ hasText: 'rank' }).dblclick();
     await page.fill('#attribute-value', 'low');
     await siblings.nth(2).click();
     await page.fill('#attribute-value', 'second sibling');
@@ -1948,12 +1948,28 @@ test('AT-modeler-t4-19: attributes independently follow browser and canvas selec
     const select = id => page.locator('.browser-node[data-id="' + id + '"]').click();
     // WHEN creating from the dock THEN the selected owner's list and shared Notes follow
     await select(sourceGuid);
+    const doc = await page.locator('#document').boundingBox();
+    assert.ok((await pane.boundingBox()).y >= doc.y+doc.height-1);
+    assert.deepEqual(await pane.locator('th').allTextContents(), ['名称','类型','作用域','构造型','别名','初始值']);
     await pane.locator('#add-attribute').click();
     await page.fill('#attribute-name','capacity');
     await page.fill('#attribute-type','Integer');
+    await page.fill('#attribute-alias','容量');
+    await page.fill('#attribute-stereotype','measure');
+    await page.fill('#attribute-value','25');
     await page.click('#attribute-save');
     await page.waitForSelector('#attribute-dialog', { state:'hidden' });
-    const row = pane.locator('summary').filter({ hasText:'capacity' });
+    const row = pane.locator('tr[data-attribute-key]').filter({ hasText:'capacity' });
+    assert.deepEqual(await row.locator('td').allTextContents(), ['capacity','Integer','Private','measure','容量','25']);
+    await row.locator('td').nth(4).click();
+    await page.keyboard.press('F2');
+    await row.locator('input').fill('容量上限');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('#attribute-list tr[data-attribute-key]')?.cells[4].textContent === '容量上限');
+    await page.reload();
+    await waitLoaded(page);
+    await select(sourceGuid);
+    assert.equal(await row.locator('td').nth(4).innerText(),'容量上限');
     await row.click();
     assert.match(await page.innerText('#notes-owner'), /capacity/);
     await page.click('#btn-fit');
@@ -2033,6 +2049,7 @@ test('AT-modeler-t4-21: float, resize and split docks relative to a diagram or a
   connectorScenario(t, async ({ page, route }) => {
     // GIVEN an open diagram and independent pinned panes
     const box = id => page.locator('#' + id).boundingBox();
+    await page.click('#attributes-pane .dock-pin');
     const before = route(), browser = await box('left');
     const move = async (id,target,side,cancel = false) => {
       const handle = await page.locator('#' + id + ' .dock-title').boundingBox();
@@ -2098,6 +2115,7 @@ test('AT-modeler-t4-21: float, resize and split docks relative to a diagram or a
     await move('notes-pane','document','right');
     assert.ok((await box('notes-pane')).x > (await box('document')).x);
     await page.click('#reset-docks');
-    assert.equal(await page.locator('.dock-split,.floating').count(),0);
+    assert.equal(await page.locator('.dock-split').count(),1, 'default Features split');
+    assert.equal(await page.locator('.floating').count(),0);
     assert.deepEqual(route(),before);
   }));

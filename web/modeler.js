@@ -985,9 +985,7 @@ function renderViews() {
       field.onclick = () => {
         selectOwner(entry);
         selectAttribute(guid, attr);
-        const details = el('attribute-list').children[index];
-        details.open = true;
-        details.scrollIntoView({ block: 'nearest' });
+        el('feature-rows').rows[index]?.scrollIntoView({ block:'nearest' });
       };
       body.append(field);
     });
@@ -1570,6 +1568,7 @@ function openAttribute(guid, attr = null) {
   const error = el('attribute-error');
   const fields = {
     name: el('attribute-name'), type: el('attribute-type'), scope: el('attribute-scope'),
+    alias: el('attribute-alias'), stereotype: el('attribute-stereotype'),
     value: el('attribute-value'), description: el('attribute-notes'),
   };
   const rows = [];
@@ -1612,7 +1611,7 @@ function openAttribute(guid, attr = null) {
     const tr = table.insertRow();
     for (let i = 0; i < 3; i++) tr.insertCell();
     const draft = original ? { ...original } : {
-      ea_guid: newEaGuid(), name: '', type: 'int', scope: 'Private', value: '', description: '',
+      ea_guid: newEaGuid(), name: '', type: 'int', scope: 'Private', stereotype:'', alias:'', value: '', description: '',
     };
     const row = { tr, original, draft };
     rows.push(row);
@@ -1788,7 +1787,7 @@ function bindAttributeRow(node, guid, attr) {
     openAttribute(guid, attr);
   };
   node.onkeydown = event => {
-    if (event.key !== 'Enter' && event.key !== 'F2') return;
+    if (event.target !== node || (event.key !== 'Enter' && (event.key !== 'F2' || node.tagName === 'TR'))) return;
     event.preventDefault();
     openAttribute(guid, attr);
   };
@@ -1926,37 +1925,79 @@ function renderTrace(element) {
   if (!tree.childElementCount) tree.textContent = '暂无关联元素';
 }
 
+const featureFields = ['name','type','scope','stereotype','alias','value'];
+
+function editFeatureCell(cell, guid, attr) {
+  if (state.busy || cell.querySelector('input,select')) return;
+  if (state.dirty) return toast('请先保存正在编辑的特性', 'info');
+  const field = featureFields[cell.cellIndex];
+  const old = attr[field] || '';
+  const input = document.createElement(field === 'scope' ? 'select' : 'input');
+  if (field === 'scope') populateSelect(input, [...new Set(['Public','Private','Protected','Package',old])]);
+  if (field === 'type') input.setAttribute('list','attribute-types');
+  input.value = old;
+  input.setAttribute('aria-label',cell.closest('table').tHead.rows[0].cells[cell.cellIndex].textContent);
+  cell.replaceChildren(input);
+  input.focus();
+  input.select?.();
+  input.onkeydown = async event => {
+    event.stopPropagation();
+    if (event.isComposing || !['Enter','Escape'].includes(event.key)) return;
+    event.preventDefault();
+    const value = field === 'name' ? input.value.trim() : input.value;
+    if (event.key === 'Enter' && !value && field === 'name') return toast('请填写属性名称','error');
+    input.onblur = null;
+    cell.textContent = old;
+    cell.parentNode.focus();
+    if (event.key === 'Escape' || value === old) return;
+    const update = v => ({ type:'updateAttribute', guid, attributeGuid:attr.ea_guid, attributeId:attr.id,
+      patch:{ [field]:v } });
+    state.pendingSelection = { kind:'element', eaGuid:guid };
+    const result = await runCommand({ label:'更新属性 ' + attr.name, forward:[update(value)], inverse:[update(old)] });
+    if (result) selectAttribute(guid, findElement(guid)?.attributes.find(a => attrKey(a) === attrKey(attr)));
+  };
+  input.onblur = () => { cell.textContent = old; };
+}
+
 function renderAttributes(item) {
-  const list = el('attribute-list');
+  const list = el('feature-rows');
   list.replaceChildren();
   const add = el('add-attribute');
   const readonly = item?.provenance === 'canonical-projection';
   add.disabled = !item || readonly;
-  add.onclick = null;
+  add.onclick = item ? () => openAttribute(item.ea_guid) : null;
   el('attributes-owner').textContent = el('attributes-owner').title = item?.name || (item ? '未命名元素' : '请选择元素');
-  if (item) {
-    add.onclick = () => openAttribute(item.ea_guid);
-    for (const attr of item.attributes || []) {
-      const details = document.createElement('details');
-      const label = document.createElement('summary');
-      label.textContent = attributeLabel(attr) + (attr.value ? ' = ' + attr.value.slice(0, 60) : '');
-      bindAttributeRow(label, item.ea_guid, attr);
-      label.onclick = () => selectAttribute(item.ea_guid, attr);
-      const edit = document.createElement('button');
-      edit.type = 'button';
-      edit.textContent = readonly ? '查看' : '编辑';
-      edit.onclick = event => {
-        event.preventDefault();
-        selectAttribute(item.ea_guid, attr);
-        openAttribute(item.ea_guid, attr);
-      };
-      label.append(edit);
-      const notes = document.createElement('pre');
-      notes.textContent = attributeDetails(attr);
-      details.append(label, notes);
-      list.append(details);
+  if (!item) return;
+  for (const attr of item.attributes || []) {
+    const row = list.insertRow();
+    row.tabIndex = 0;
+    bindAttributeRow(row,item.ea_guid,attr);
+    for (const field of featureFields) {
+      const cell = row.insertCell();
+      cell.textContent = attr[field] || '';
+      cell.title = cell.textContent + (readonly ? '' : '　F2 编辑，Enter 保存，Esc 取消');
     }
-    if (!list.childElementCount) list.textContent = '暂无属性';
+    const choose = cell => {
+      list.querySelector('.active')?.classList.remove('active');
+      cell.classList.add('active');
+      row.focus();
+      selectAttribute(item.ea_guid,attr);
+    };
+    row.onclick = event => { if (event.target.tagName === 'TD') choose(event.target); };
+    row.addEventListener('keydown', event => {
+      if (event.target !== row) return;
+      const cell = row.querySelector('.active') || row.cells[0];
+      if (event.key === 'F2' && !readonly) {
+        event.preventDefault();
+        choose(cell);
+        editFeatureCell(cell,item.ea_guid,attr);
+      } else if (event.key.startsWith('Arrow')) {
+        event.preventDefault();
+        const dx = Number(event.key === 'ArrowRight') - Number(event.key === 'ArrowLeft');
+        const dy = Number(event.key === 'ArrowDown') - Number(event.key === 'ArrowUp');
+        list.rows[row.sectionRowIndex+dy]?.cells[cell.cellIndex+dx]?.click();
+      }
+    });
   }
 }
 
@@ -4331,7 +4372,7 @@ function installDocks() {
   const panels = [
     ['left', '浏览器', 'left'], ['right', '特性', 'right'],
     ['trace-pane', '追溯', 'right', true],
-    ['attributes-pane', '属性', 'left'],
+    ['attributes-pane', '特征', 'bottom'],
     ['overview-pane', 'Pan & Zoom', 'right'],
     ['notes-pane', '注释', 'right'], ['toolbox', '工具箱', 'home'],
   ];
@@ -4555,6 +4596,7 @@ function installDocks() {
       auto: saved?.[id]?.auto ?? autoHide,
     };
     const prior = saved?.[id];
+    if (!prior && id === 'attributes-pane') Object.assign(item, { target:'document', ratio:.21, order:0 });
     if (prior?.float && ['x','y','w','h'].every(k => Number.isFinite(prior.float[k]))) item.float = prior.float;
     else if (prior?.target === 'document' || panels.some(p => p[0] === prior?.target && p[0] !== id)) {
       Object.assign(item, { target:prior.target, order:Number(prior.order)||0, ratio:Number(prior.ratio)||.5 });
@@ -4637,6 +4679,7 @@ function installDocks() {
     for (const { item, home, autoHide } of items) {
       for (const field of Object.keys(item)) delete item[field];
       Object.assign(item, { side: home, auto: autoHide });
+      if (item === layout['attributes-pane']) Object.assign(item, { target:'document', ratio:.21, order:0 });
     }
     for (const side of ['left','right']) document.documentElement.style.removeProperty('--' + side + '-width');
     safeStorageSet('archgraph.modeler.sizes', '{}');

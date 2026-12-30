@@ -836,7 +836,8 @@ function removeEmptyPackage(db, mutation) {
 function attributeOut(row) {
   return {
     id: row.ID, ea_guid: text(row.ea_guid), name: text(row.Name), type: text(row.Type),
-    scope: text(row.Scope), value: text(row.Default), description: text(row.Notes),
+    // EA Attribute.Alias is stored in t_attribute.Style.
+    alias: text(row.Style), scope: text(row.Scope), value: text(row.Default), description: text(row.Notes),
     lowerBound: text(row.LowerBound), upperBound: text(row.UpperBound),
     static: Boolean(row.IsStatic), collection: Boolean(row.IsCollection), ordered: Boolean(row.IsOrdered),
     stereotype: text(row.Stereotype), classifier: text(row.Classifier),
@@ -853,11 +854,11 @@ function addAttribute(db, mutation) {
   const guid = resolveProvidedGuid(attr.ea_guid) || newGuid();
   assertGuidFree(db, 't_attribute', guid);
   const pos = db.prepare('SELECT COALESCE(MAX(Pos),0)+16 AS next FROM t_attribute WHERE Object_ID=?').get(owner.Object_ID).next;
-  db.prepare('INSERT INTO t_attribute (Object_ID,ea_guid,Name,Type,Scope,"Default",Notes,Pos,LowerBound,UpperBound,IsStatic,IsCollection,IsOrdered,Stereotype,Classifier) '
-    + 'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(owner.Object_ID, guid, name, text(attr.type ?? 'String'),
+  db.prepare('INSERT INTO t_attribute (Object_ID,ea_guid,Name,Type,Scope,"Default",Notes,Pos,LowerBound,UpperBound,IsStatic,IsCollection,IsOrdered,Stereotype,Classifier,Style) '
+    + 'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(owner.Object_ID, guid, name, text(attr.type ?? 'String'),
     text(attr.scope ?? 'Public'), text(attr.value), text(attr.description), pos, text(attr.lowerBound),
     text(attr.upperBound), Number(!!attr.static), Number(!!attr.collection), Number(!!attr.ordered),
-    text(attr.stereotype), text(attr.classifier));
+    text(attr.stereotype), text(attr.classifier), text(attr.alias));
   return { attribute: attributeOut(db.prepare('SELECT * FROM t_attribute WHERE ea_guid=?').get(guid)) };
 }
 
@@ -873,7 +874,7 @@ function updateAttribute(db, mutation) {
     : db.prepare("SELECT ID FROM t_attribute WHERE Object_ID=? AND ID=? AND COALESCE(ea_guid,'')=''").get(owner.Object_ID, mutation.attributeId);
   if (!row) throw new Error('attribute not found on this element');
   const patch = mutation.patch || {};
-  const columns = { name: 'Name', type: 'Type', scope: 'Scope', value: '"Default"', description: 'Notes' };
+  const columns = { name: 'Name', type: 'Type', scope: 'Scope', stereotype: 'Stereotype', alias: 'Style', value: '"Default"', description: 'Notes' };
   const updates = [], values = [];
   for (const [field, column] of Object.entries(columns)) {
     if (!Object.hasOwn(patch, field)) continue;

@@ -277,11 +277,7 @@
     #shared-notes { display:block; width:100%; resize:vertical; height:clamp(75px,16vh,180px); max-height:40vh; min-height:42px; font:13px/1.45 "Segoe UI","Microsoft YaHei UI",sans-serif; padding:6px; color:#222; background:#fff; }
     #shared-notes:read-only { background:#f6f6f6; }
     #notes-state { font-size:11px; color:#67502a; }
-    #views .attribute-row[aria-current=true], #attribute-list summary[aria-current=true] { background:#cde6fc; outline:1px solid #92b8dd; }
-    #attribute-list summary { display:flex; gap:3px; align-items:center; }
-    #attribute-list summary button { margin-left:auto; flex:none; }
-    #attribute-list summary:before { content:'▸'; }
-    #attribute-list details[open] summary:before { content:'▾'; }
+    #views .attribute-row[aria-current=true], #attribute-list tr[aria-current=true] { background:#cde6fc; outline:1px solid #92b8dd; }
     #package-properties { padding:10px 4px; overflow-wrap:anywhere; }
     .map-tools { display:flex; align-items:center; gap:3px; }
     .map-tools button { font-size:16px; border:none; color:#275b82; }
@@ -399,10 +395,21 @@
       :is(#trace-pane,#attributes-pane).shown { position:absolute; right:0; bottom:0; z-index:40; height:45%; width:min(340px,95vw); border:1px solid #7992aa; }
       #close-trace, #close-attributes { float:right }
     }
-    #attribute-list { flex:1; min-height:30px; overflow:auto; margin:4px 0; border:1px solid #c5cad0; background:white; }
-    #attribute-list details { padding:4px; border-bottom:1px solid #eee; overflow-wrap:anywhere; }
-    #attribute-list summary { cursor:pointer; }
-    #attribute-list pre { font:inherit; white-space:pre-wrap; margin:4px; }
+    #attributes-pane .feature-tabs { display:flex; gap:12px; align-items:center; padding:0 4px; font-size:12px; border-bottom:1px solid #aaa; margin-bottom:6px }
+    .feature-tabs span { padding:4px 1px; color:#22557e; border-bottom:2px solid #447eb2 }
+    #attributes-owner { font-weight:400; color:#606c77; text-align:right }
+    #attribute-list { flex:1; min-height:38px; overflow:auto; margin:0 -4px; background:white; font:12px "Segoe UI","Microsoft YaHei UI",sans-serif }
+    #attribute-list table { border-collapse:separate; border-spacing:0; table-layout:fixed; width:100%; min-width:540px }
+    #attribute-list th,#attribute-list td { height:22px; padding:1px 5px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; text-align:left; font-weight:400; border-right:1px solid #eee }
+    #attribute-list th { position:sticky; top:0; background:#e7e7e7; border:1px solid #ccc; border-right:none; color:#333 }
+    #attribute-list tr[data-attribute-key]:hover { background:#e7f2fb }
+    #attribute-list tr[aria-current=true] { background:#d3d3d3; outline:none }
+    #attribute-list tr[data-attribute-key] td:first-child:before { content:'♦'; color:#5683ac; margin-right:4px }
+    #attribute-list td.active { outline:1px solid #656565; outline-offset:-1px; background:white }
+    #attribute-list td:has(input,select):before { display:none }
+    #attribute-list :is(input,select) { padding:0; font:inherit; height:20px; margin:0; width:100% }
+    #add-attribute { background:none; padding:0; color:#757575; font:italic 12px "Microsoft YaHei UI"; border:0 }
+    #add-attribute:hover { color:#125395 }
     #views .attribute-row { display:block; height:21px; padding:0 4px 0 18px; white-space:nowrap; border:none; background:transparent; }
     #views .attribute-row:hover { background:#dfefff; }
     .node-caption .attribute-line { border-top:1px solid #888; margin-top:3px; text-align:left; }
@@ -628,10 +635,16 @@
       <strong id="trace-root"></strong>
       <ul id="trace-tree" aria-label="关联元素"></ul>
     </section>
-    <section id="attributes-pane" aria-label="属性 Attributes">
-      <h2 class="dock">属性 (Attributes)<button id="close-attributes" title="关闭属性窗口">×</button></h2>
-      <div class="row"><strong id="attributes-owner">请选择元素</strong><button type="button" id="add-attribute" disabled>＋ 新建属性</button></div>
-      <div id="attribute-list"></div>
+    <section id="attributes-pane" aria-label="特征 属性">
+      <h2 class="dock">特征<button id="close-attributes" title="关闭特征窗口">×</button></h2>
+      <div class="feature-tabs"><span>属性</span><strong id="attributes-owner">请选择元素</strong></div>
+      <div id="attribute-list">
+        <table aria-label="属性列表">
+          <thead><tr><th>名称</th><th>类型</th><th>作用域</th><th>构造型</th><th>别名</th><th>初始值</th></tr></thead>
+          <tbody id="feature-rows"></tbody>
+          <tfoot><tr><td colspan="6"><button id="add-attribute" disabled>新属性…</button></td></tr></tfoot>
+        </table>
+      </div>
     </section>
     <aside id="left" aria-label="模型浏览器">
       <h2 class="dock">浏览器</h2>
@@ -831,8 +844,10 @@
         <label for="attribute-name">名称</label><input id="attribute-name" required autofocus>
         <label for="attribute-type">类型</label><input id="attribute-type" list="attribute-types">
         <datalist id="attribute-types"><option>int</option><option>String</option><option>Boolean</option><option>Integer</option><option>double</option></datalist>
-        <label for="attribute-scope">可见性</label><select id="attribute-scope"></select>
-        <label for="attribute-value">默认值</label><textarea id="attribute-value" rows="1"></textarea>
+        <label for="attribute-scope">作用域</label><select id="attribute-scope"></select>
+        <label for="attribute-stereotype">构造型</label><input id="attribute-stereotype">
+        <label for="attribute-alias">别名</label><input id="attribute-alias">
+        <label for="attribute-value">初始值</label><textarea id="attribute-value" rows="1"></textarea>
       </div>
       <label for="attribute-notes">注释 (Notes)</label><textarea id="attribute-notes" rows="5"></textarea>
       <div class="row">
