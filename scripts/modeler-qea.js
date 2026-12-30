@@ -158,6 +158,11 @@ function readModelerModel(qeaPath, options = {}) {
 
   const db = new DatabaseSync(qeaPath, { readOnly: true });
   try {
+    const testsByOwner = new Map();
+    for (const row of db.prepare('SELECT t.*,o.ea_guid AS owner FROM t_objecttests t JOIN t_object o USING(Object_ID) ORDER BY t.Object_ID,t.TestClass,t.Test').all()) {
+      if (!testsByOwner.has(row.owner)) testsByOwner.set(row.owner, []);
+      testsByOwner.get(row.owner).push(testCaseOut(row));
+    }
     const packageRows = db.prepare(
       'SELECT p.Package_ID,p.Parent_ID,p.Name,p.ea_guid,COALESCE(p.Notes,o.Note) AS Notes,o.Object_ID '
       + "FROM t_package p LEFT JOIN t_object o ON o.ea_guid=p.ea_guid AND o.Object_Type='Package' ORDER BY p.Package_ID",
@@ -167,6 +172,8 @@ function readModelerModel(qeaPath, options = {}) {
       ea_guid: text(row.ea_guid),
       name: text(row.Name),
       description: text(row.Notes),
+      testCases: testsByOwner.get(row.ea_guid) || [],
+      hasTestOwner: Boolean(row.Object_ID),
       provenance: row.Object_ID && isCanonicalObject(db, row.Object_ID) ? 'canonical-projection' : 'qea-working-model',
       parentGuid: row.Parent_ID ? (packageGuidById.get(Number(row.Parent_ID)) || null) : null,
     }));
@@ -305,6 +312,7 @@ function readModelerModel(qeaPath, options = {}) {
       elements: doc.elements.map((element) => ({
         ...element,
         type:qualifiedType(typeMapping,'elements',refs.get(element.ea_guid),element.type),
+        testCases: testsByOwner.get(element.ea_guid) || [],
         attributes: attributes.get(element.ea_guid) || [],
         properties: { ...(elementProps.get(text(element.ea_guid)) || {}) },
         parentGuid: parentByGuid.get(text(element.ea_guid)) || null,
@@ -922,6 +930,7 @@ function removeEmptyPackage(db, mutation) {
       db.prepare('SELECT 1 FROM t_object WHERE Package_ID=? OR ParentID=?').get(pkg.Package_ID, obj.Object_ID) ||
       db.prepare('SELECT 1 FROM t_diagram WHERE Package_ID=? OR ParentID=?').get(pkg.Package_ID, obj.Object_ID) ||
       db.prepare('SELECT 1 FROM t_diagramobjects WHERE Object_ID=?').get(obj.Object_ID) ||
+      db.prepare('SELECT 1 FROM t_objecttests WHERE Object_ID=?').get(obj.Object_ID) ||
       db.prepare('SELECT 1 FROM t_objectproperties WHERE Object_ID=?').get(obj.Object_ID) ||
       db.prepare('SELECT 1 FROM t_connector WHERE Start_Object_ID=? OR End_Object_ID=?').get(obj.Object_ID, obj.Object_ID)) {
     throw new Error('cannot undo creation of a non-empty or referenced package');
@@ -929,6 +938,42 @@ function removeEmptyPackage(db, mutation) {
   db.prepare('DELETE FROM t_object WHERE Object_ID=?').run(obj.Object_ID);
   db.prepare('DELETE FROM t_package WHERE Package_ID=?').run(pkg.Package_ID);
   return { guid: pkg.ea_guid };
+}
+
+function testCaseOut(row) {
+  return { name:row.Test, testClass:row.TestClass, type:row.TestType, status:row.Status,
+    notes:row.Notes, input:row.InputData, acceptance:row.AcceptanceCriteria, results:row.Results,
+    runBy:row.RunBy, checkBy:row.CheckBy, dateRun:row.DateRun };
+}
+
+function writeTestCase(db, mutation) {
+  const owner = resolveObjectRow(db, mutation);
+  assertDraftElement(db, owner);
+  const previous = mutation.previous;
+  const id = owner.Object_ID;
+  // EA identifies tests by owner, name and class. Never replace another test on rename.
+  const key = [id, previous?.name, previous?.testClass];
+  const where = ' WHERE Object_ID=? AND Test=? AND TestClass=?';
+  if (mutation.type !== 'addTestCase') {
+    if (!previous) throw new Error('需要原测试用例');
+    const current = db.prepare('SELECT * FROM t_objecttests' + where).get(...key);
+    if (!current || Object.entries(testCaseOut(current)).some(([k,v])=>previous[k]!==v))
+      throw new Error('测试用例已变化，请刷新后重试');
+    if (mutation.type === 'removeTestCase') {
+      db.prepare('DELETE FROM t_objecttests' + where).run(...key);
+      return {guid:owner.ea_guid,removed:previous};
+    }
+  }
+  const tc = mutation.testCase || {};
+  if (!text(tc.name).trim() || !Number.isInteger(tc.testClass)) throw new Error('需要测试名称和类别');
+  const fields = [tc.name,tc.testClass,tc.type,tc.status,tc.notes,tc.input,tc.acceptance,tc.results,tc.runBy,tc.checkBy,tc.dateRun]
+    .map(v=>v??null);
+  if (mutation.type === 'addTestCase') {
+    db.prepare('INSERT INTO t_objecttests (Object_ID,Test,TestClass,TestType,Status,Notes,InputData,AcceptanceCriteria,Results,RunBy,CheckBy,DateRun) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(id,...fields);
+  } else {
+    db.prepare('UPDATE t_objecttests SET Test=?,TestClass=?,TestType=?,Status=?,Notes=?,InputData=?,AcceptanceCriteria=?,Results=?,RunBy=?,CheckBy=?,DateRun=?' + where).run(...fields,...key);
+  }
+  return {guid:owner.ea_guid,testCase:testCaseOut(db.prepare('SELECT * FROM t_objecttests'+where).get(id,tc.name,tc.testClass))};
 }
 
 function attributeOut(row) {
@@ -1565,6 +1610,9 @@ function dispatchMutation(db, mutation, context) {
     case 'addPackage': return addPackage(db, mutation);
     case 'updatePackage': return updatePackage(db, mutation);
     case 'removeEmptyPackage': return removeEmptyPackage(db, mutation);
+    case 'addTestCase':
+    case 'updateTestCase':
+    case 'removeTestCase': return writeTestCase(db, mutation);
     case 'addAttribute': return addAttribute(db, mutation);
     case 'updateAttribute': return updateAttribute(db, mutation);
     case 'removeAttribute': return removeAttribute(db, mutation);

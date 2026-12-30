@@ -385,7 +385,28 @@
     @media (max-width:510px) {
       #attribute-dialog .attribute-fields { grid-template-columns:auto minmax(0,1fr); }
     }
-    #trace-pane, #attributes-pane { display:flex; flex-direction:column; min-height:0; background:#f1f1f1; padding:0 5px 2px; overflow:auto }
+    #trace-pane, #tests-pane, #attributes-pane { display:flex; flex-direction:column; min-height:0; background:#f1f1f1; padding:0 5px 2px; overflow:auto }
+    #tests-pane header { display:flex; gap:6px; align-items:center; margin:3px 0; }
+    #test-owner { flex:1; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+    #test-list { flex:1; min-height:45px; overflow:auto; background:white; border:1px solid #b7c3ce; }
+    #test-list table { width:100%; border-spacing:0; font:inherit; }
+    #test-list :is(td,th) { text-align:left; white-space:nowrap; padding:3px 7px; border-right:1px solid #ddd; border-bottom:1px solid #eee; max-width:420px; overflow:hidden; text-overflow:ellipsis; }
+    #test-list th { position:sticky; top:0; font-weight:400; background:#e8edf4; }
+    #test-rows tr:hover { background:#edf6fd; }
+    #test-rows tr[aria-selected=true] { background:#cde6fc; }
+    #test-empty { padding:6px; color:#506782; }
+    #test-tabs { display:flex; overflow:auto; flex:none; }
+    #test-tabs button { white-space:nowrap; background:transparent; border:0; padding:4px 10px; }
+    #test-tabs button[aria-pressed=true] { background:white; box-shadow:inset 0 -2px #267bb9; }
+    #test-dialog { width:min(650px,95vw); max-height:92vh; background:#f1f1f1; border:1px solid #7893ad; padding:0 12px 12px; }
+    #test-dialog::backdrop { background:#2343; }
+    #test-dialog h2 { background:#577ea5; color:white; margin:0 -12px 8px; padding:7px 10px; font-size:13px; }
+    #test-fields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px 10px; }
+    #test-fields label { margin:0; color:#27435d; }
+    #test-fields label:first-child,#test-fields label:has(textarea) { grid-column:1/-1; }
+    #test-fields textarea { display:block; min-height:54px; height:8vh; }
+    #test-dialog .row { justify-content:flex-end; margin-top:10px; }
+    #test-error { color:#a32414; margin-right:auto; }
     #trace-root { padding:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:none; color:#253e59 }
     #trace-tree { flex:1; min-height:40px; overflow:auto; border:1px solid #c5cad0; background:white; padding:3px; margin:0; font-size:12px }
     #trace-tree ul { margin:0 0 0 8px; padding-left:9px; border-left:1px dotted #a5b4c4 }
@@ -401,9 +422,9 @@
     #attributes-owner { flex:1; min-width:0; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; font-weight:500; }
     #add-attribute { flex:none; }
     @media(max-width:900px) {
-      :is(#trace-pane,#attributes-pane):not(.shown) { display:none }
-      :is(#trace-pane,#attributes-pane).shown { position:absolute; right:0; bottom:0; z-index:40; height:45%; width:min(340px,95vw); border:1px solid #7992aa; }
-      #close-trace, #close-attributes { float:right }
+      :is(#trace-pane,#attributes-pane,#tests-pane):not(.shown) { display:none }
+      :is(#trace-pane,#attributes-pane,#tests-pane).shown { position:absolute; right:0; bottom:0; z-index:40; height:45%; width:min(340px,95vw); border:1px solid #7992aa; }
+      #close-trace, #close-tests, #close-attributes { float:right }
     }
     #attributes-pane .feature-tabs { display:flex; gap:12px; align-items:center; padding:0 4px; font-size:12px; border-bottom:1px solid #aaa; margin-bottom:6px }
     .feature-tabs span { padding:4px 1px; color:#22557e; border-bottom:2px solid #447eb2 }
@@ -445,11 +466,11 @@
       .dock-stack.right { grid-area:2/5; flex-direction:column }
       .dock-stack.top { grid-area:1/1/2/6 }
       .dock-stack.bottom { grid-area:3/1/4/6 }
-      .dock-stack > :is(#left,#right,#toolbox,#notes-pane,#overview-pane,#attributes-pane,#trace-pane) { flex:1 1 0; min-width:0; width:auto; margin:0; border:1px solid #bfc5cb }
+      .dock-stack > :is(#left,#right,#toolbox,#notes-pane,#overview-pane,#attributes-pane,#trace-pane,#tests-pane) { flex:1 1 0; min-width:0; width:auto; margin:0; border:1px solid #bfc5cb }
       .dock-stack > #attributes-pane { order:5 }
       .dock-stack > #trace-pane { order:6 }
       .dock-stack:is(.left,.right) > #attributes-pane { flex-grow:.42 }
-      #close-trace, #close-attributes { display:none }
+      #close-trace, #close-tests, #close-attributes { display:none }
       .dock-stack > #right { order:1 }
       .dock-stack > #notes-pane { order:2 }
       .dock-stack > #toolbox { order:3 }
@@ -464,7 +485,7 @@
       .docking #notes-pane { background:#f1f1f1; padding:0 5px 4px }
       .docking #notes-pane:not(.flyout),.docking #notes-pane.peek { display:flex; flex-direction:column }
       .docking #shared-notes { flex:1; min-height:40px; max-height:none; resize:none }
-      .docking :is(#left,#right,#notes-pane,#toolbox,#overview-pane,#attributes-pane,#trace-pane) .dock-title {
+      .docking :is(#left,#right,#notes-pane,#toolbox,#overview-pane,#attributes-pane,#trace-pane,#tests-pane) .dock-title {
         display:flex; align-items:center; gap:3px; flex:none; margin:0 -5px 3px; padding:2px 5px;
         background:#e2e5e8; color:#37414b; font:16px/24px "Segoe UI","Microsoft YaHei UI",sans-serif;
         cursor:move; user-select:none; touch-action:none; position:sticky; top:0; z-index:2
@@ -693,6 +714,7 @@
           <li><button type="button" role="menuitem" data-action="show-toolbox">工具箱</button></li>
           <li><button type="button" role="menuitem" data-action="toggle-right">特性</button></li>
           <li><button type="button" role="menuitem" data-action="show-attributes">特征（属性）</button></li>
+          <li><button type="button" role="menuitem" data-action="show-tests">测试（测试用例）</button></li>
           <li><button type="button" role="menuitem" data-action="show-notes">注释</button></li>
           <li class="menu-section" role="presentation">导航</li>
           <li><button type="button" role="menuitem" data-action="show-trace">追溯</button></li>
@@ -778,6 +800,15 @@
       <h2 class="dock">追溯 (Traceability)<button id="close-trace" title="关闭追溯窗口">×</button></h2>
       <strong id="trace-root"></strong>
       <ul id="trace-tree" aria-label="关联元素"></ul>
+    </section>
+    <section id="tests-pane" aria-label="测试用例">
+      <h2 class="dock">测试<button id="close-tests" title="关闭测试窗口">×</button></h2>
+      <header><span id="test-owner"></span><button id="test-add">＋ 新建测试用例</button><button id="test-open">打开…</button></header>
+      <div id="test-list">
+        <table><thead><tr><th>测试用例</th><th>类别</th><th>类型</th><th>状态</th><th>执行人</th><th>检查人</th><th>执行时间</th></tr></thead>
+        <tbody id="test-rows"></tbody></table><div id="test-empty"></div>
+      </div>
+      <div id="test-tabs" role="group" aria-label="测试类别"></div>
     </section>
     <section id="attributes-pane" aria-label="特征 属性">
       <h2 class="dock">特征<button id="close-attributes" title="关闭特征窗口">×</button></h2>
@@ -1024,6 +1055,26 @@
       <label>网格间距 (px) <input id="route-spacing" type="number" min="4" max="48" value="12" required> 4 – 48</label>
       <p>保持元素位置，沿水平和垂直方向绕开元素，尽量减少交叉和重叠。将替换原有路径和手动拐点，可一次撤销。</p>
       <div class="row"><button id="route-apply" type="submit">应用</button><button id="route-cancel" type="button">取消</button></div>
+    </form>
+  </dialog>
+  <dialog id="test-dialog" aria-labelledby="test-title">
+    <form id="test-form">
+      <h2 id="test-title">测试用例</h2>
+      <div id="test-fields">
+        <label>名称<input id="test-name" required></label>
+        <label>类别<select id="test-class"></select></label>
+        <label>类型<input id="test-type"></label>
+        <label>状态<input id="test-status" list="test-states"></label>
+        <label>执行人<input id="test-runBy"></label>
+        <label>检查人<input id="test-checkBy"></label>
+        <label>执行时间<input id="test-dateRun" placeholder="YYYY-MM-DD HH:mm:ss"></label>
+        <label>描述<textarea id="test-notes"></textarea></label>
+        <label>输入数据<textarea id="test-input"></textarea></label>
+        <label>验收标准<textarea id="test-acceptance"></textarea></label>
+        <label>测试结果<textarea id="test-results"></textarea></label>
+      </div>
+      <datalist id="test-states"><option>Proposed</option><option>Not Run</option><option>Pass</option><option>Fail</option><option>Deferred</option></datalist>
+      <div class="row"><span id="test-error" role="alert"></span><button id="test-save" type="submit">保存</button><button id="test-close" type="button">关闭</button></div>
     </form>
   </dialog>
   <dialog id="attribute-dialog" aria-labelledby="attribute-title">

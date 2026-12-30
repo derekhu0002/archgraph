@@ -604,3 +604,22 @@ test('modeler-qea: invalid geometry/path and failing batches roll back atomicall
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('AT-modeler-t2-tests GIVEN native test owners WHEN adding test cases THEN class and owner isolate duplicates and canonical stays protected',async()=>{
+  const {dir,file,context,pkg}=await createModelerFixture('modeler-tests-');
+  try {
+    const apply=(...mutations)=>modeler.applyModelerMutations({qeaPath:file,workspaceRoot:dir,context,mutations});
+    const result=await apply({type:'addPackage',parentGuid:pkg,package:{name:'Test suite'}});
+    const guid=result.results[0].package.ea_guid;
+    const add={type:'addTestCase',guid,testCase:{name:'Verify',testClass:4,notes:'条件',input:'参数',acceptance:'通过'}};
+    await apply(add,{...add,testCase:{...add.testCase,testClass:1}});
+    await assert.rejects(apply(add),/UNIQUE|已存在/);
+    await assert.rejects(apply({...add,guid:seedCanonicalElement(file,pkg,'Protected').eaGuid}),/read-only/);
+    await assert.rejects(apply({type:'removeEmptyPackage',guid}),/non-empty/);
+    const db=new DatabaseSync(file,{readOnly:true});
+    try {
+      const rows=db.prepare('SELECT TestClass,Notes,InputData,AcceptanceCriteria FROM t_objecttests JOIN t_object USING(Object_ID) WHERE ea_guid=? ORDER BY TestClass').all(guid);
+      assert.deepEqual(rows.map(r=>Object.values(r)),[[1,'条件','参数','通过'],[4,'条件','参数','通过']]);
+    } finally {db.close();}
+  } finally {fs.rmSync(dir,{recursive:true,force:true});}
+});

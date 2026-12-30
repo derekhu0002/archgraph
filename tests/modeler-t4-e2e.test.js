@@ -2578,3 +2578,48 @@ test('AT-modeler-t4-32 GIVEN EA menus WHEN switching tasks THEN diagram, layout,
     await page.keyboard.press('Escape');
     assert.ok(await page.isHidden('#menu-create'));
   }));
+
+test('AT-modeler-t4-33 GIVEN a diagram and a package WHEN using Tests THEN create, edit, undo and reopen native cases by owner',t=>
+  connectorScenario(t,async({page,shape,sourceGuid,targetGuid,save})=>{
+    const model=await fetchModel(new URL(page.url()).origin);
+    const parentGuid=model.packages.find(p=>!p.parentGuid).ea_guid;
+    const guid='{'+require('node:crypto').randomUUID().toUpperCase()+'}';
+    const res=await page.request.post(new URL('/api/modeler/mutations',page.url()).href,{data:{mutations:[
+      {type:'addPackage',parentGuid,package:{name:'Suite',ea_guid:guid}}
+    ]}});
+    assert.equal(res.status(),200,await res.text());
+    await page.reload();await waitLoaded(page);
+    const open=async()=>{await page.click('[data-menu-trigger="window"]');await page.click('[data-action="show-tests"]');};
+    const add=async name=>{
+      await page.click('#test-add');
+      await page.fill('#test-name',name);
+      await page.selectOption('#test-class','4');
+      await page.fill('#test-acceptance','确认结果');
+      await save(()=>page.click('#test-save'));
+      await page.waitForSelector('#test-dialog',{state:'hidden'});
+      assert.ok((await page.innerText('#test-rows')).includes(name));
+    };
+    await shape(sourceGuid).click();await open();
+    await page.click('#tests-pane .dock-pin');
+    await add('Element case');
+    await page.click('#test-rows tr');
+    await page.keyboard.press('Delete');
+    assert.equal(await page.isVisible('#dialog-backdrop'),false);
+    await page.locator('#test-tabs button').filter({hasText:'单元'}).click();
+    assert.equal(await page.locator('#test-rows tr').count(),0);
+    await page.locator('#test-tabs button').filter({hasText:'验收'}).click();
+    await page.dblclick('#test-rows tr');
+    await page.fill('#test-name','Changed');
+    await save(()=>page.click('#test-save'));
+    await save(()=>page.click('#btn-undo'));
+    assert.match(await page.innerText('#test-rows'),/Element case/);
+    await shape(targetGuid).click();
+    assert.doesNotMatch(await page.innerText('#test-rows'),/Element case/);
+    const pkg=page.locator('.browser-node[data-id="'+guid+'"]');
+    await pkg.click();await add('Package case');
+    await page.reload();await waitLoaded(page);await pkg.click();await open();
+    await page.dblclick('#test-rows tr');
+    assert.equal(await page.inputValue('#test-name'),'Package case');
+    assert.equal(await page.inputValue('#test-acceptance'),'确认结果');
+    await page.keyboard.press('Escape');
+  }));

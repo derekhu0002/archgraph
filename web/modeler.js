@@ -891,6 +891,8 @@ function browserMenu(event, owner) {
     add.onclick = () => openAttribute(owner.guid);
     menu.append(add);
   }
+  menu.append(document.createElement('hr'));
+  addContextItem(menu,'测试用例…','owner-tests',owner);
   showContextMenu(menu, event.clientX, event.clientY);
 }
 
@@ -2067,6 +2069,107 @@ function editFeatureCell(cell, guid, attr) {
   input.onblur = () => { cell.textContent = old; };
 }
 
+const testClasses = ['全部','单元','集成','系统','验收','场景','检查'];
+let testFilter = 0, testOwnerGuid = null;
+function renderTests(owner) {
+  const cases = owner?.testCases || [];
+  const locked = owner?.provenance==='canonical-projection' || state.model?.technologyWarnings?.blocked;
+  const available = owner && owner.hasTestOwner!==false;
+  if (testOwnerGuid!==owner?.ea_guid) testFilter = 0;
+  testOwnerGuid = owner?.ea_guid;
+  const caption = el('test-owner');
+  caption.textContent = caption.title = owner ? owner.name + ' · ' + cases.length + ' 项' + (locked?' · 只读':'') : '请选择元素或包';
+  const add = el('test-add'), open = el('test-open');
+  add.disabled = !available || locked;
+  add.onclick = () => editTest(owner);
+  open.disabled = true;
+  const tabs = el('test-tabs'), rows = el('test-rows');
+  tabs.replaceChildren();
+  rows.replaceChildren();
+  testClasses.forEach((label,index)=>{
+    const tab = document.createElement('button');
+    tab.textContent = label;
+    tab.setAttribute('aria-pressed',String(testFilter===index));
+    tab.onclick = () => { testFilter=index; renderTests(owner); };
+    tabs.append(tab);
+  });
+  for (const tc of cases) {
+    if (testFilter && tc.testClass!==testFilter) continue;
+    const row = rows.insertRow();
+    row.tabIndex = 0;
+    row.dataset.testClass = tc.testClass;
+    for (const field of [tc.name,testClasses[tc.testClass] || tc.testClass,tc.type,tc.status,tc.runBy,tc.checkBy,tc.dateRun]) {
+      const cell = row.insertCell();
+      cell.title = cell.textContent = field ?? '';
+    }
+    const view = () => editTest(owner,tc,locked);
+    row.onclick = row.onfocus = () => {
+      rows.querySelector('[aria-selected=true]')?.removeAttribute('aria-selected');
+      row.setAttribute('aria-selected','true');
+      open.disabled = false;
+      open.onclick = view;
+    };
+    row.ondblclick = view;
+    row.onkeydown = event => { if (event.key==='Enter') {event.preventDefault(); view();} };
+  }
+  const empty = el('test-empty');
+  empty.hidden = Boolean(rows.rows.length);
+  empty.textContent = !owner ? '在项目浏览器或图中选择元素或包即可查看测试。'
+    : !available ? '此模型根节点没有对应的 EA 包对象，请选择子包。'
+    : testFilter ? '此类别暂无测试用例' : '暂无测试用例';
+}
+
+function editTest(owner, previous=null, locked=false) {
+  const dialog = el('test-dialog'), form = el('test-form'), save = el('test-save');
+  const category = el('test-class');
+  const initial = previous || {testClass:testFilter || 1,status:'Proposed'};
+  category.replaceChildren();
+  testClasses.slice(1).forEach((name,i)=>category.add(new Option(name+'测试',i+1)));
+  if (!testClasses[initial.testClass] || initial.testClass===0) category.add(new Option('其他 '+initial.testClass,initial.testClass));
+  category.value = initial.testClass;
+  category.disabled = Boolean(locked);
+  const fields = ['name','type','status','notes','input','acceptance','results','runBy','checkBy','dateRun'];
+  for (const key of fields) {
+    const input = el('test-'+key);
+    input.value = initial[key] ?? '';
+    input.readOnly = Boolean(locked);
+  }
+  el('test-title').textContent = (locked?'查看测试用例':previous?'编辑测试用例':'新建测试用例')+' · '+owner.name;
+  el('test-error').textContent = '';
+  el('test-close').onclick = () => dialog.close();
+  save.hidden = Boolean(locked);
+  save.disabled = false;
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (locked || save.disabled) return;
+    const testCase = {testClass:Number(category.value)};
+    for (const key of fields) {
+      const value = el('test-'+key).value;
+      testCase[key] = value === (initial[key]??'').replace(/\r\n?/g,'\n') ? initial[key]??null : value || null;
+    }
+    testCase.name = el('test-name').value.trim();
+    if (!testCase.name) { el('test-error').textContent='请输入测试名称'; return; }
+    const guid = owner.ea_guid;
+    const forward = {type:previous?'updateTestCase':'addTestCase',guid,previous,testCase};
+    const inverse = {type:previous?'updateTestCase':'removeTestCase',guid,previous:testCase,testCase:previous};
+    save.disabled = true;
+    const result = await runCommand({label:previous?'编辑测试用例':'新建测试用例',forward:[forward],inverse:[inverse]});
+    save.disabled = false;
+    if (!result) {
+      const message = el('feedback').textContent;
+      el('test-error').textContent = message.includes('UNIQUE')?'此类别已存在同名测试用例':message;
+      return;
+    }
+    if (testFilter && testFilter!==testCase.testClass) { testFilter=testCase.testClass; renderProperties(); }
+    dialog.close();
+    handleAction('show-tests');
+    const rows = [...el('test-rows').rows];
+    rows.find(row=>row.cells[0].textContent===testCase.name && row.dataset.testClass===String(testCase.testClass))?.focus();
+  };
+  dialog.showModal();
+  el('test-name').focus();
+}
+
 function renderAttributes(item) {
   const list = el('feature-rows');
   list.replaceChildren();
@@ -2152,6 +2255,8 @@ function renderProperties() {
   renderElementProfile(selectedElement);
   renderTrace(selectedElement);
   renderAttributes(selectedElement);
+  renderTests(selectedElement || (inspectorTarget?.kind==='package'
+    ? state.model.packages.find(p=>p.ea_guid===inspectorTarget.guid) : null));
   renderNotes();
   el('prop-type').pendingFilter = null;
   const form = el('props-form');
@@ -2892,6 +2997,9 @@ function elementRestoreMutations(element, memberships, relationships) {
     }
   } else {
     mutations.push({ type: 'addElement', packageGuid: base.packageGuid, element: base });
+  }
+  for (const testCase of element.testCases || []) {
+    mutations.push({type:'addTestCase',guid:element.ea_guid,testCase});
   }
   for (const attribute of element.attributes || []) {
     mutations.push({ type: 'addAttribute', guid: element.ea_guid, attribute });
@@ -4008,6 +4116,7 @@ function openContextMenu(clientX, clientY, target) {
       };
       find.onmouseleave = () => { sub.hidden = true; };
       menu.append(find);
+      addContextItem(menu,'测试用例…','owner-tests',target);
     }
     menu.append(document.createElement('hr'));
     if (target.kind === 'relationship') connectors.context(menu, target.guid, clientX, clientY);
@@ -4160,12 +4269,21 @@ function handleAction(action, payload) {
     case 'find-in-project': return findInProject(payload?.guid || state.selection.eaGuid);
     case 'find-usage': return openElementUsage(payload?.guid || state.selection.eaGuid);
     case 'reset-docks': return el('reset-docks').click();
+    case 'owner-tests': {
+      if (payload.kind==='package') {
+        clearSelection();
+        inspectorTarget = {kind:'package',guid:payload.guid};
+        renderProperties();
+      } else selectObject('element',payload.guid);
+      return handleAction('show-tests');
+    }
+    case 'show-tests':
     case 'show-toolbox':
     case 'show-notes':
     case 'show-overview':
     case 'show-attributes':
     case 'show-trace': {
-      const id = {'show-toolbox':'toolbox','show-notes':'notes-pane','show-overview':'overview-pane',
+      const id = {'show-tests':'tests-pane','show-toolbox':'toolbox','show-notes':'notes-pane','show-overview':'overview-pane',
         'show-attributes':'attributes-pane','show-trace':'trace-pane'}[action];
       if (id==='toolbox') setToolboxOpen(true);
       const pane = el(id);
@@ -4665,6 +4783,7 @@ function bindEvents() {
   });
 
   el('close-trace').onclick = () => el('trace-pane').classList.remove('shown');
+  el('close-tests').onclick = () => el('tests-pane').classList.remove('shown');
   el('close-attributes').onclick = () => el('attributes-pane').classList.remove('shown');
   el('action-close').onclick = () => el('model-action').close();
   el('create-element-form').addEventListener('submit', async (event) => {
@@ -4814,7 +4933,7 @@ function bindEvents() {
   window.addEventListener('keydown', (event) => {
     const tag = (event.target && event.target.tagName) || '';
     const editing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag);
-    if (el('visibility-dialog').open || el('mdg-dialog').open || el('project-dialog').open || el('model-action').open || el('usage-dialog').open || el('appearance-dialog').open || el('route-dialog').open || el('attribute-dialog').open || el('browser-dialog').open || (!relationshipMenu.hidden && event.key !== 'Escape')) return;
+    if (el('test-dialog').open || el('visibility-dialog').open || el('mdg-dialog').open || el('project-dialog').open || el('model-action').open || el('usage-dialog').open || el('appearance-dialog').open || el('route-dialog').open || el('attribute-dialog').open || el('browser-dialog').open || (!relationshipMenu.hidden && event.key !== 'Escape')) return;
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'c' &&
         !editing && !event.target.isContentEditable && !inspectorTarget && el('dialog-backdrop').hidden &&
         window.getSelection()?.isCollapsed && state.graph && state.selection) {
@@ -4869,6 +4988,7 @@ function bindEvents() {
     }
     if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault();
+      if (el('tests-pane').contains(event.target)) return;
       const sel = state.selection;
       if (!event.ctrlKey && !event.metaKey && sel?.kind==='relationship') {
         if (!diagramContains('relationship',sel.eaGuid)) return;
@@ -4894,6 +5014,7 @@ function installDocks() {
     ['left', '浏览器', 'left'], ['right', '特性', 'right'],
     ['trace-pane', '追溯', 'right', true],
     ['attributes-pane', '特征', 'bottom'],
+    ['tests-pane', '测试', 'bottom', true],
     ['overview-pane', 'Pan & Zoom', 'right'],
     ['notes-pane', '注释', 'right'], ['toolbox', '工具箱', 'home'],
   ];
