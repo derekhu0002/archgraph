@@ -2344,7 +2344,7 @@ test('AT-modeler-t4-26 GIVEN a project WHEN registering a second MDG THEN the to
   if(!probe.ok) return t.skip(probe.reason);
   const {service,dir,base,file,context}=await startFixture('modeler-browser-');
   const db=new (require('node:sqlite').DatabaseSync)(file);
-  db.prepare("INSERT INTO t_object(Object_Type,Name,Stereotype,ea_guid) VALUES ('Class','Legacy',?,?)")
+  db.prepare("INSERT INTO t_object(Object_Type,Name,Stereotype,ea_guid,Package_ID) VALUES ('Class','Legacy',?,?,(SELECT min(Package_ID) FROM t_package))")
     .run(context.typeMapping.elements['Business Actor'].stereotype,'{11111111-1111-1111-1111-111111111111}');
   db.close();
   const other=require('../argo/scripts/ea-mdg').writeMdgTechnology(path.join(dir,'other'));
@@ -2358,6 +2358,13 @@ test('AT-modeler-t4-26 GIVEN a project WHEN registering a second MDG THEN the to
     const page=await browser.newPage();
     await page.goto(base);
     await waitLoaded(page);
+    const legacy = page.locator('.browser-node[data-id="{11111111-1111-1111-1111-111111111111}"]');
+    await legacy.click({timeout:4000});
+    const details = page.locator('#prop-mdg');
+    assert.ok(await details.isVisible());
+    assert.ok((await details.textContent()).includes(context.typeMapping.profileName));
+    assert.match(await details.textContent(),/短名匹配/);
+    assert.ok((await details.textContent()).includes(context.typeMapping.elements['Business Actor'].stereotype));
     await page.click('#toolbox-tab');
     await page.click('#toolbox-pages');
     await page.click('#mdg-tools [data-manage]');
@@ -2380,6 +2387,7 @@ test('AT-modeler-t4-26 GIVEN a project WHEN registering a second MDG THEN the to
     }
     await page.setViewportSize({width:1280,height:760});
     await page.click('#mdg-close');
+    assert.match(await details.textContent(),/本机确认/);
     await page.reload();
     await waitLoaded(page);
     await page.click('#toolbox-pages');

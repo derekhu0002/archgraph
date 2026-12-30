@@ -233,7 +233,13 @@ function definitions(file) {
   return entries;
 }
 
-function references(file, files = new Map()) {
+function references(file, files = new Map(), elementProfiles) {
+  const qualifiedNames = new Map();
+  function remember(guid,stereotype,profile='') {
+    if (!elementProfiles || !guid || !stereotype) return;
+    const values = elementProfiles[guid] ||= [];
+    if (!values.some(v=>v.stereotype===stereotype && v.profile===profile)) values.push({stereotype,profile});
+  }
   const db = new (require('node:sqlite').DatabaseSync)(file,{readOnly:true});
   const explicit = new Set(), diagrams = new Set(), qualified = new Set();
   const pending = new Map();
@@ -248,13 +254,31 @@ function references(file, files = new Map()) {
     for (const {Client,Description} of db.prepare("SELECT Client,Description FROM t_xref WHERE Name='Stereotypes'").iterate()) {
       for (const m of String(Description).matchAll(/FQName=([^;:]+)::([^;]+)/g)) {
         explicit.add(m[1]);
-        if (Client) qualified.add(Client);
+        if (Client) {
+          qualified.add(Client);
+          if (elementProfiles) {
+            if (!qualifiedNames.has(Client)) qualifiedNames.set(Client,[]);
+            qualifiedNames.get(Client).push({profile:m[1],stereotype:m[2]});
+          }
+        }
       }
     }
     for (const [table,kind] of [['t_object','elements'],['t_connector','relationships']]) {
-      for (const row of db.prepare(`SELECT ea_guid,Stereotype FROM ${table} WHERE Stereotype<>''`).iterate()) {
+      const inspect = elementProfiles && kind==='elements';
+      const filter = inspect ? '' : "WHERE Stereotype<>''";
+      for (const row of db.prepare(`SELECT ea_guid,Stereotype FROM ${table} ${filter}`).iterate()) {
+        const names = (row.Stereotype || '').split(',').map(s=>s.trim()).filter(Boolean);
+        if (inspect) {
+          const refs = qualifiedNames.get(row.ea_guid) || [];
+          for (const ref of refs) remember(row.ea_guid,ref.stereotype,ref.profile);
+          for (const name of names) {
+            const [prefix,short] = name.split('::');
+            if (short) remember(row.ea_guid,short,prefix);
+            else if (!refs.length) remember(row.ea_guid,name);
+          }
+        }
         if (qualified.has(row.ea_guid)) continue;
-        for (const name of row.Stereotype.split(',')) {
+        for (const name of names) {
           if (name.includes('::')) explicit.add(name.split('::')[0].trim());
           else add(kind,name);
         }
@@ -270,7 +294,7 @@ function references(file, files = new Map()) {
   } finally { db.close(); }
 
   const index = new Map();
-  if (pending.size) for (const [id,path] of files) {
+  if (pending.size || qualifiedNames.size || (elementProfiles && Object.keys(elementProfiles).length)) for (const [id,path] of files) {
     let entries;
     try { entries = definitions(path); } catch { continue; }
     for (const entry of entries) {
@@ -280,6 +304,16 @@ function references(file, files = new Map()) {
         if (!index.has(key)) index.set(key,[]);
         index.get(key).push(entry);
       }
+    }
+  }
+  if (elementProfiles) for (const refs of Object.values(elementProfiles)) {
+    for (const ref of refs) {
+      const candidates = new Map();
+      for (const {technology,profile} of index.get('elements::'+ref.stereotype) || []) {
+        if (ref.profile && profile!==ref.profile) continue;
+        candidates.set(JSON.stringify([technology,profile]),{technology,profile});
+      }
+      ref.candidates = [...candidates.values()];
     }
   }
   const inferred = new Map(), ambiguous = [];

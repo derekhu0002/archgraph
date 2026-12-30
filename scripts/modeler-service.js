@@ -139,10 +139,10 @@ function createProject(options) {
     context = technologies.composeTechnologies(base,settings,policy);
     stamp = technologyStamp();
   }
-  function technologyStatus() {
+  function technologyStatus(elementProfiles) {
     const files = technologies.installed(base);
     for (const row of context.rows) if (row.path && !row.error) files.set(row.id,row.path);
-    const refs = technologies.references(qeaPath,files);
+    const refs = technologies.references(qeaPath,files,elementProfiles);
     const required = [...policy].filter(([,mode])=>mode==='required').map(([id])=>id);
     const enabled = context.rows.filter(r=>!r.error && r.mode!=='disabled');
     // Only explicit references warrant a missing-technology alert on startup.
@@ -265,8 +265,12 @@ function createProject(options) {
       }
       if (req.method === 'GET' && pathname === '/api/modeler/model') {
         const model = readModel();
+        const elementProfiles = Object.create(null);
+        const {missing,unknownDiagrams,blocked} = technologyStatus(elementProfiles);
         return sendJson(res, 200, {
           info: info(),
+          elementProfiles,
+          technologyWarnings:{missing,unknownDiagrams,blocked},
           packages: model.packages,
           elements: model.elements,
           relationships: model.relationships,

@@ -2055,8 +2055,47 @@ function renderAttributes(item) {
   }
 }
 
+function renderElementProfile(element) {
+  const panel = el('prop-mdg');
+  panel.replaceChildren();
+  panel.hidden = !element;
+  if (!element) return;
+  const refs = state.model.elementProfiles?.[element.ea_guid] || [];
+  if (!refs.length) {
+    panel.textContent = 'MDG / Profile · 无构造型记录';
+    return;
+  }
+  for (const {stereotype,profile,candidates} of refs) {
+    const key = 'mdg.usage.' + JSON.stringify(['elements','',stereotype]);
+    const confirmed = !profile && candidates.length>1 && candidates.find(c=>
+      JSON.stringify([c.technology,c.profile])===safeStorageGet(key));
+    const matches = confirmed ? [confirmed] : candidates;
+    const table = document.createElement('dl');
+    function field(name,value) {
+      const label = document.createElement('dt');
+      const text = document.createElement('dd');
+      label.textContent = name;
+      text.textContent = value;
+      table.append(label,text);
+    }
+    const source = document.createElement('small');
+    if (matches.length>1) {
+      for (const match of matches) field('候选 MDG',match.technology + ' · ' + match.profile);
+      source.textContent = profile ? 'QEA 明确引用 · 多个技术匹配' : '待确认 · 请在 MDG 技术管理中选择';
+    } else {
+      field('MDG',matches[0]?.technology || '未匹配到技术');
+      field('Profile',profile || matches[0]?.profile || '未知');
+      source.textContent = profile ? 'QEA 明确引用' : confirmed ? '本机确认' :
+        matches.length ? '构造型短名匹配' : '未找到对应的 MDG 定义';
+    }
+    field('构造型',stereotype);
+    panel.append(table,source);
+  }
+}
+
 function renderProperties() {
   const selectedElement = state.selection?.kind === 'element' ? findElement(state.selection.eaGuid) : null;
+  renderElementProfile(selectedElement);
   renderTrace(selectedElement);
   renderAttributes(selectedElement);
   renderNotes();
@@ -4948,7 +4987,11 @@ function renderProfileUsage(data) {
     function update() {
       status.textContent = choice.value ? '已确认 · ' + JSON.parse(choice.value)[1] : '';
     }
-    choice.onchange = () => { safeStorageSet(key,choice.value); update(); };
+    choice.onchange = () => {
+      safeStorageSet(key,choice.value);
+      update();
+      if (state.selection?.kind==='element') renderElementProfile(findElement(state.selection.eaGuid));
+    };
     update();
     row.append(choice,status);
   }
@@ -5166,7 +5209,7 @@ async function initModeler() {
   setSaveState('saved');
   showLoading(true, '加载模型中…');
   refresh({ showLoading: true }).then(async () => {
-    const warning = missingMessage(await api('/api/modeler/technologies'));
+    const warning = missingMessage(state.model.technologyWarnings);
     if (warning) feedback(warning + ' 请打开文件 → MDG 技术管理', 'error');
   }).catch((error) => {
     setSaveState('error');

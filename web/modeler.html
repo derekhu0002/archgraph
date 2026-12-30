@@ -530,6 +530,12 @@
     #project-dialog .project-list button:hover, #project-dialog .project-list button:focus { background:#dceefe; }
     #project-error { color:#a02323; overflow-wrap:anywhere; }
     #project-open { margin-left:auto; border-color:#3278b8; min-width:75px; }
+    #prop-mdg { margin:6px 0; font-size:12px; line-height:1.4; user-select:text; }
+    #prop-mdg dl { margin:3px 0; display:grid; grid-template-columns:max-content minmax(0,1fr); border:1px solid #c8cfd6; background:white; }
+    #prop-mdg dt, #prop-mdg dd { margin:0; padding:2px 4px; border-bottom:1px solid #eceff2; }
+    #prop-mdg dt { background:#f0f3f7; color:#445568; }
+    #prop-mdg dd { overflow-wrap:anywhere; }
+    #prop-mdg small { color:#526476; font-size:11px; }
     #mdg-dialog { width:min(720px,96vw); max-height:90vh; background:#f3f5f8; border:1px solid #7891a8; color:#203347; padding:14px; box-shadow:0 9px 36px #192f4640; font-size:13px; }
     #mdg-dialog h3 { margin:0 0 10px; }
     #mdg-dialog .mdg-row { display:flex; gap:8px; align-items:center; margin:6px 0; }
@@ -807,6 +813,7 @@
         </div>
         <label>名称</label><input id="prop-name">
         <label>类型（来自工作区 schema）</label><select id="prop-type"></select>
+        <section id="prop-mdg" aria-label="MDG 技术与 Profile" hidden></section>
         <div id="prop-element-fields">
           <label>Alias</label><input id="prop-alias">
           <label>状态 (Status)</label><input id="prop-status">

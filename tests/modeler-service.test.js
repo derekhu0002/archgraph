@@ -230,6 +230,11 @@ test('AT-modeler-t1-05 GIVEN two MDGs WHEN switching tools and disabling a profi
   assert.equal(result.status,200,JSON.stringify(result.payload).slice(0,200));
   const model = (await get('model')).payload;
   assert.ok(model.elements.some(e=>e.type===type));
+  const [firstGuid,secondGuid] = result.payload.results.map(r=>r.element.ea_guid);
+  assert.equal(model.elementProfiles[firstGuid][0].profile,a.mapping.profileName);
+  assert.equal(model.elementProfiles[secondGuid][0].profile,b.mapping.profileName);
+  assert.equal(model.elementProfiles[secondGuid][0].candidates[0].technology,b.mapping.technologyId);
+  assert.equal(model.elementProfiles[secondGuid][0].stereotype,b.mapping.elements['Business Actor'].stereotype);
   assert.ok(model.elements.some(e=>e.type==='Business Actor'));
   assert.equal(model.diagrams.find(d=>d.ea_guid===diagramGuid).geometry.elements.length,3);
   const [,sourceGuid,targetGuid] = result.payload.results.map(r=>r.element.ea_guid);
