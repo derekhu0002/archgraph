@@ -1,35 +1,67 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 780" width="1000" height="780" role="img" aria-label="ArchGraph global architecture — layered viewpoint">
-<defs><pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M 40 0 L 0 0 0 40" fill="none" stroke="#17203a" stroke-width="1"/></pattern><marker id="m-blue" markerWidth="9" markerHeight="9" refX="7.5" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L8,3 z" fill="#6b8cff"/></marker><marker id="m-cyan" markerWidth="9" markerHeight="9" refX="7.5" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L8,3 z" fill="#22d3ee"/></marker><marker id="m-green" markerWidth="9" markerHeight="9" refX="7.5" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L8,3 z" fill="#34d399"/></marker><marker id="m-violet" markerWidth="9" markerHeight="9" refX="7.5" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L8,3 z" fill="#a78bfa"/></marker><marker id="m-amber" markerWidth="9" markerHeight="9" refX="7.5" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L8,3 z" fill="#fbbf24"/></marker><marker id="m-slate" markerWidth="9" markerHeight="9" refX="7.5" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L8,3 z" fill="#94a3b8"/></marker><marker id="m-rose" markerWidth="9" markerHeight="9" refX="7.5" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L8,3 z" fill="#fb7185"/></marker></defs>
-<rect x="0" y="0" width="1000" height="780" fill="#0a0e1a"/>
-<rect x="0" y="0" width="1000" height="780" fill="url(#grid)"/>
-<text x="34" y="44" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="21" font-weight="700" fill="#eef1f6" text-anchor="start" opacity="1" letter-spacing="0">Graph-driven Agentic Engineering · Layered Viewpoint</text>
-<text x="34" y="66" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="12" font-weight="400" fill="#94a3b8" text-anchor="start" opacity="1" letter-spacing="0">one intent architecture graph, read and written through a single MCP interface</text>
-<rect x="28" y="84" width="944" height="112" rx="12" fill="transparent" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="7 7"/><text x="42" y="104" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="10.5" font-weight="700" fill="#64748b" text-anchor="start" opacity="1" letter-spacing="1">ACTOR / ROLE LAYER</text>
-<rect x="28" y="216" width="944" height="112" rx="12" fill="transparent" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="7 7"/><text x="42" y="236" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="10.5" font-weight="700" fill="#64748b" text-anchor="start" opacity="1" letter-spacing="1">BUSINESS / PROCESS LAYER</text>
-<rect x="28" y="348" width="944" height="120" rx="12" fill="transparent" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="7 7"/><text x="42" y="368" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="10.5" font-weight="700" fill="#64748b" text-anchor="start" opacity="1" letter-spacing="1">APPLICATION LAYER</text>
-<rect x="28" y="488" width="944" height="132" rx="12" fill="transparent" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="7 7"/><text x="42" y="508" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="10.5" font-weight="700" fill="#64748b" text-anchor="start" opacity="1" letter-spacing="1">TECHNOLOGY / DATA LAYER</text>
-<rect x="28" y="640" width="944" height="104" rx="12" fill="transparent" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="7 7"/><text x="42" y="660" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="10.5" font-weight="700" fill="#64748b" text-anchor="start" opacity="1" letter-spacing="1">META-MODEL</text>
-<rect x="400" y="110" width="200" height="58" rx="10" fill="rgba(107,140,255,0.14)" stroke="#6b8cff" stroke-width="1.5"/><text x="500" y="136.25" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="15" font-weight="600" fill="#eef1f6" text-anchor="middle" opacity="1" letter-spacing="0">人类 (Human)</text><text x="500" y="152.25" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="10.5" font-weight="400" fill="#94a3b8" text-anchor="middle" opacity="1" letter-spacing="0">the human partner</text>
-<rect x="370" y="246" width="260" height="62" rx="10" fill="rgba(52,211,153,0.12)" stroke="#34d399" stroke-width="1.5"/><text x="500" y="274.25" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="15" font-weight="600" fill="#eef1f6" text-anchor="middle" opacity="1" letter-spacing="0">AGENT</text><text x="500" y="290.25" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="10.5" font-weight="400" fill="#94a3b8" text-anchor="middle" opacity="1" letter-spacing="0">agentic engineering</text>
-<rect x="70" y="376" width="210" height="64" rx="10" fill="rgba(34,211,238,0.12)" stroke="#22d3ee" stroke-width="1.5"/><text x="175" y="405.25" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="15" font-weight="600" fill="#eef1f6" text-anchor="middle" opacity="1" letter-spacing="0">Federation</text><text x="175" y="421.25" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="10.5" font-weight="400" fill="#94a3b8" text-anchor="middle" opacity="1" letter-spacing="0">registry · by reference</text>
-<rect x="390" y="376" width="220" height="64" rx="10" fill="rgba(251,191,36,0.12)" stroke="#fbbf24" stroke-width="1.5"/><text x="500" y="405.25" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="15" font-weight="600" fill="#eef1f6" text-anchor="middle" opacity="1" letter-spacing="0">ARGO MCP</text><text x="500" y="421.25" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="10.5" font-weight="400" fill="#94a3b8" text-anchor="middle" opacity="1" letter-spacing="0">intent-graph tools</text>
-<rect x="720" y="376" width="210" height="64" rx="10" fill="rgba(251,191,36,0.12)" stroke="#fbbf24" stroke-width="1.5"/><text x="825" y="405.25" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="15" font-weight="600" fill="#eef1f6" text-anchor="middle" opacity="1" letter-spacing="0">EA</text><text x="825" y="421.25" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="10.5" font-weight="400" fill="#94a3b8" text-anchor="middle" opacity="1" letter-spacing="0">Enterprise Architect (.qea)</text>
-<rect x="80" y="512" width="270" height="88" rx="10" fill="rgba(167,139,250,0.14)" stroke="#a78bfa" stroke-width="1.5"/><text x="215" y="542" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="15" font-weight="600" fill="#eef1f6" text-anchor="middle" opacity="1" letter-spacing="0">graph</text><text x="215" y="562" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="10.5" font-weight="400" fill="#94a3b8" text-anchor="middle" opacity="1" letter-spacing="0">intent architecture graph</text><text x="215" y="580" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="10.5" font-weight="400" fill="#94a3b8" text-anchor="middle" opacity="1" letter-spacing="0">SystemArchitecture.json</text>
-<rect x="430" y="524" width="220" height="64" rx="10" fill="rgba(52,211,153,0.12)" stroke="#34d399" stroke-width="1.5"/><text x="540" y="553.25" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="15" font-weight="600" fill="#eef1f6" text-anchor="middle" opacity="1" letter-spacing="0">Neo4j</text><text x="540" y="569.25" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="10.5" font-weight="400" fill="#94a3b8" text-anchor="middle" opacity="1" letter-spacing="0">graph database · sync</text>
-<rect x="70" y="662" width="420" height="60" rx="10" fill="rgba(148,163,184,0.10)" stroke="#94a3b8" stroke-width="1.5"/><text x="280" y="689.25" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="15" font-weight="600" fill="#eef1f6" text-anchor="middle" opacity="1" letter-spacing="0">ArchiMate 3.2</text><text x="280" y="705.25" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="10.5" font-weight="400" fill="#94a3b8" text-anchor="middle" opacity="1" letter-spacing="0">AML extension · schema + rules (.argo/schema)</text>
-<line x1="500" y1="168" x2="500" y2="246" stroke="#6b8cff" stroke-width="1.6" marker-end="url(#m-blue)"/>
-<text x="512" y="208" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="10.5" font-weight="400" fill="#94a3b8" text-anchor="start" opacity="1" letter-spacing="0">instructs · work packages</text>
-<line x1="500" y1="308" x2="500" y2="376" stroke="#34d399" stroke-width="1.6" marker-end="url(#m-green)"/>
-<text x="512" y="346" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="10.5" font-weight="400" fill="#94a3b8" text-anchor="start" opacity="1" letter-spacing="0">calls MCP tools</text>
-<line x1="390" y1="408" x2="280" y2="408" stroke="#22d3ee" stroke-width="1.6" marker-end="url(#m-cyan)"/>
-<text x="335" y="398" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="10.5" font-weight="400" fill="#94a3b8" text-anchor="middle" opacity="1" letter-spacing="0">register · discover</text>
-<line x1="610" y1="408" x2="720" y2="408" stroke="#fbbf24" stroke-width="1.6" marker-end="url(#m-amber)"/>
-<text x="665" y="398" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="10.5" font-weight="400" fill="#94a3b8" text-anchor="middle" opacity="1" letter-spacing="0">export · import</text>
-<line x1="445" y1="440" x2="235" y2="512" stroke="#a78bfa" stroke-width="1.6" marker-end="url(#m-violet)"/>
-<text x="318" y="482" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="10.5" font-weight="400" fill="#94a3b8" text-anchor="middle" opacity="1" letter-spacing="0">reads / writes</text>
-<line x1="350" y1="556" x2="430" y2="556" stroke="#34d399" stroke-width="1.6" marker-end="url(#m-green)"/>
-<text x="390" y="546" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="10.5" font-weight="400" fill="#94a3b8" text-anchor="middle" opacity="1" letter-spacing="0">sync</text>
-<line x1="250" y1="662" x2="215" y2="600" stroke="#94a3b8" stroke-width="1.6" marker-end="url(#m-slate)"/>
-<text x="300" y="632" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="10.5" font-weight="400" fill="#94a3b8" text-anchor="middle" opacity="1" letter-spacing="0">complies with</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="692" viewBox="0 0 800 692" role="img" aria-label="ArchGraph architecture">
+  <defs>
+    <pattern id="grid" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="6" cy="6" r=".8" fill="#d6dde5"/></pattern>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M1 1L9 5L1 9" fill="none" stroke="#343434"/></marker>
+  </defs>
+  <rect width="100%" height="100%" fill="white"/>
+  <rect width="100%" height="100%" fill="url(#grid)"/>
+  <g font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" fill="#141414">
+    <text x="400" y="34" font-size="19" font-weight="600">ArchGraph architecture</text>
+    <g transform="translate(42 64)">
+      <rect width="258" height="86" fill="white" stroke="#222222"/>
+      <text x="129" y="22" font-size="15">Human</text>
+      <text x="129" y="48" font-size="18" font-weight="600">Architect</text>
+    </g>
+    <g transform="translate(500 64)">
+      <rect width="258" height="86" fill="white" stroke="#222222"/>
+      <text x="129" y="22" font-size="15">Agent</text>
+      <text x="129" y="48" font-size="18" font-weight="600">Codex or OpenCode</text>
+    </g>
+    <g transform="translate(42 218)">
+      <rect width="258" height="86" fill="white" stroke="#222222"/>
+      <text x="129" y="22" font-size="15">Application</text>
+      <text x="129" y="48" font-size="18" font-weight="600">ArchGraph Studio</text>
+    </g>
+    <g transform="translate(500 218)">
+      <rect width="258" height="86" fill="white" stroke="#222222"/>
+      <text x="129" y="22" font-size="15">Interface</text>
+      <text x="129" y="48" font-size="18" font-weight="600">ARGO MCP</text>
+    </g>
+    <g transform="translate(42 372)">
+      <rect width="258" height="86" fill="white" stroke="#222222"/>
+      <text x="129" y="22" font-size="15">Working model</text>
+      <text x="129" y="48" font-size="18" font-weight="600">EA .qea</text>
+    </g>
+    <g transform="translate(500 372)">
+      <rect width="258" height="86" fill="#faf9ff" stroke="#695886" stroke-dasharray="6 4"/>
+      <text x="129" y="22" font-size="15">Canonical model</text>
+      <text x="129" y="48" font-size="18" font-weight="600">Architecture graph</text>
+    </g>
+    <g transform="translate(42 526)">
+      <rect width="258" height="86" fill="white" stroke="#222222"/>
+      <text x="129" y="22" font-size="15">Ontology</text>
+      <text x="129" y="48" font-size="18" font-weight="600">ArchiMate 3.2</text>
+    </g>
+    <g transform="translate(500 526)">
+      <rect width="258" height="86" fill="white" stroke="#222222"/>
+      <text x="129" y="22" font-size="15">Projection</text>
+      <text x="129" y="48" font-size="18" font-weight="600">Neo4j</text>
+    </g>
+    <path d="M300 107l200 0" stroke="#343434" stroke-width="1.4" marker-end="url(#arrow)"/>
+    <text x="400" y="97" font-size="16" stroke="white" stroke-width="6" paint-order="stroke">delegates to</text>
+    <path d="M171 150l0 68" stroke="#343434" stroke-width="1.4" marker-end="url(#arrow)"/>
+    <text x="171" y="189" font-size="16" stroke="white" stroke-width="6" paint-order="stroke">models in</text>
+    <path d="M629 150l0 68" stroke="#343434" stroke-width="1.4" marker-end="url(#arrow)"/>
+    <text x="629" y="189" font-size="16" stroke="white" stroke-width="6" paint-order="stroke">calls</text>
+    <path d="M171 304l0 68" stroke="#343434" stroke-width="1.4" marker-end="url(#arrow)"/>
+    <text x="171" y="343" font-size="16" stroke="white" stroke-width="6" paint-order="stroke">edits</text>
+    <path d="M629 304l0 68" stroke="#343434" stroke-width="1.4" marker-end="url(#arrow)"/>
+    <text x="629" y="343" font-size="16" stroke="white" stroke-width="6" paint-order="stroke">accesses</text>
+    <path d="M300 415l200 0" stroke="#343434" stroke-width="1.4" marker-end="url(#arrow)"/>
+    <text x="400" y="405" font-size="16" stroke="white" stroke-width="6" paint-order="stroke">reviewed changes</text>
+    <path d="M171 526l0 -68" stroke="#343434" stroke-width="1.4" marker-end="url(#arrow)"/>
+    <text x="171" y="497" font-size="16" stroke="white" stroke-width="6" paint-order="stroke">default vocabulary</text>
+    <path d="M629 458l0 68" stroke="#343434" stroke-width="1.4" marker-end="url(#arrow)"/>
+    <text x="629" y="497" font-size="16" stroke="white" stroke-width="6" paint-order="stroke">projects to</text>
+  </g>
 </svg>

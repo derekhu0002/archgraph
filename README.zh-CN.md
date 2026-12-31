@@ -2,7 +2,7 @@
 
 **架构驱动开发（Architecture Driven Development，ADD）**
 
-[English](README.md) · **简体中文**　|　[启动 Studio](#安装) · [构建图谱](#构建你自己的图谱) · [为什么选择 ArchGraph](#为什么选择-archgraph) · [能力总览](#能力总览) · [文档](#文档) · [社区](#社区)
+[English](README.md) · **简体中文**　|　[安装](#安装) · [Studio 指南（英文）](docs/studio.html) · [构建图谱](#构建你自己的图谱) · [为什么选择 ArchGraph](#为什么选择-archgraph) · [能力总览](#能力总览) · [文档](#文档)
 
 用户下单，服务端已保存订单，客户端却超时了。**重试会不会生成第二笔订单？** 在 ArchGraph Studio 里，你可以把这条约束写在「订单服务」上，从该元素委派开发，再回到同一个元素查看验收证据。
 
@@ -126,8 +126,8 @@ python -c "import pyshacl, owlready2; print('ok')"
 ## 能力总览
 
 - [分层记忆](docs/capabilities.html#memory)与[检索](docs/capabilities.html#retrieval)支持启动时加载工作记忆、按需召回、归档、语义搜索和精确结构查询。
-- [本体](docs/capabilities.html#ontology)与[质量检查](docs/capabilities.html#quality)支持按类型写入、去重、验收测试和提交追溯。
-- [EA 互操作](docs/capabilities.html#interop)、[联邦](docs/capabilities.html#federation)与[宿主集成](docs/capabilities.html#harness)连接不同工具和项目中的架构信息。
+- [本体](docs/ontology.html)与[质量检查](docs/capabilities.html#quality)支持按类型写入、去重、验收测试和提交追溯。
+- [EA 互操作](docs/capabilities.html#interop)与[宿主集成](docs/capabilities.html#harness)连接建模工具和编码 Agent。
 
 ## 支持的宿主
 
@@ -144,37 +144,28 @@ Agents 列表示宿主专用的 Agent 定义。Studio 仍可使用 Codex 执行�
 
 ## 跨项目读写
 
-框架支持两种跨项目读取方式。Studio 会话查询始终限于当前项目。
+Studio 会话查询始终限于当前项目。下表说明各宿主中 ARGO 工具的本地项目访问边界。
 
-1. **本地路径** —— 每次调用传 `workspaceRoot`，读取同机上一个对等项目的图谱。本地通道只读。跨项目写入会返回 `WORKSPACE_WRITE_DENIED`。
-2. **联邦** —— 每次调用传 `projectId`，经**联邦中心**路由，在其处授权（默认拒绝），并按引用返回。
+调用时传入 `workspaceRoot`，读取同机上一个对等项目的图谱。本地通道只读。跨项目写入会返回 `WORKSPACE_WRITE_DENIED`。
 
 本地通道是否可用取决于宿主，因为宿主可能桥接 MCP 服务端并按调用固定工作区：
 
-| 宿主 | 本地读（`workspaceRoot`） | 本地写 | 联邦读（`projectId`） |
-|---------|:----------------------------:|:-----------:|:----------------------------:|
-| OpenCode         | ✓ | blocked（`WORKSPACE_WRITE_DENIED`） | ✓ |
-| Codex            | ✓ | blocked（`WORKSPACE_WRITE_DENIED`） | ✓ |
-| DeepSeek Harness | ✗ | ✗ | ✓ |
-| GitHub Copilot   | ✓ | blocked（`WORKSPACE_WRITE_DENIED`） | ✓ |
-| Cursor           | ✓ | blocked（`WORKSPACE_WRITE_DENIED`） | ✓ |
-| OpenClaw         | 不涉及 | 不涉及 | ✓ |
+| 宿主 | 本地读（`workspaceRoot`） | 本地写 |
+|---------|:----------------------------:|:-----------:|
+| OpenCode         | ✓ | blocked（`WORKSPACE_WRITE_DENIED`） |
+| Codex            | ✓ | blocked（`WORKSPACE_WRITE_DENIED`） |
+| DeepSeek Harness | ✗ | ✗ |
+| GitHub Copilot   | ✓ | blocked（`WORKSPACE_WRITE_DENIED`） |
+| Cursor           | ✓ | blocked（`WORKSPACE_WRITE_DENIED`） |
+| OpenClaw         | 不涉及 | 不涉及 |
 
-DeepSeek Harness **无法**做本地跨项目访问：它的桥接固定了会话工作区，请求不会按原样到达服务端，只有联邦通道可用。
-
-## 社区
-
-项目可以通过联邦共享架构子图。各项目保留图谱主权，成员注册和发现子图，经授权后按引用读取。跨成员访问默认拒绝。联邦中心负责注册和代理，只存联邦元数据。
-
-- **社区站点** —— https://argo.derekworkspacev5.com/archgraph/
-- **graph-wiki**（图谱资产之家）—— https://github.com/derekhu0002/graph-wiki
-- **GitHub** —— https://github.com/derekhu0002/archgraph
+DeepSeek Harness 的桥接固定了会话工作区，无法在本机跨项目读取。
 
 ## 文档
 
-- [使用介绍](docs/getting-started.html) · [能力总览](docs/capabilities.html) · [完整案例：Team Graph](docs/case-team-graph.html)
+- [入门](docs/getting-started.html) · [Studio](docs/studio.html) · [本体](docs/ontology.html) · [框架](docs/capabilities.html) · [洞察](docs/insights.html)
 - [Schema bundles / 本体解耦](docs/schema-bundle-decoupling.md) · [自建 embedding 部署](docs/self-hosted-embedding-deployment.md) · [MCP 验收](docs/mcp-acceptance.md)
-- [洞察](docs/insights.html) —— GraphRAG、Agent 记忆与可移植技能。
+- [源代码](https://github.com/derekhu0002/archgraph)
 
 ## 许可证
 

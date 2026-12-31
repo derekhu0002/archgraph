@@ -92,7 +92,7 @@ test('install-init-honesty: homepage scopes Node.js-only use, discloses the fail
   assert.match(install, /Node\.js is all you need/i, 'Install must scope what Node.js alone covers');
   assert.match(install, /report failed/i, 'Install must disclose the failed init steps without Neo4j');
   assert.match(install, /restart your editor \/ host/i, 'Install must include the host-restart step');
-  const howto = slice('howto', 'community');
+  const howto = slice('howto', 'links');
   assert.match(howto, /report failed until Neo4j/i, 'How to use must qualify the argo init sync/lifecycle steps');
 });
 
@@ -131,10 +131,10 @@ test('ontology-section: homepage headlines pluggable ontology without the placeh
 });
 
 test('capability-diagrams: homepage spotlights the capability illustrations', () => {
-  // GIVEN federation, three-tier memory and lean reads have dedicated dark illustrations
+  // GIVEN Studio, three-tier memory and lean reads have dedicated illustrations
   // WHEN a visitor opens the homepage
   // THEN the Capabilities section embeds all three SVGs
-  for (const file of ['cap-federation.svg', 'cap-memory-tiers.svg', 'cap-lean-reads.svg']) {
+  for (const file of ['studio.svg', 'cap-memory-tiers.svg', 'cap-lean-reads.svg']) {
     assert.match(HTML, new RegExp('docs/diagrams/' + file.replace('.', '\\.')), `homepage should embed ${file}`);
   }
 });
@@ -150,18 +150,13 @@ test('readme-sync: home page mirrors README how-to-use', () => {
   assert.match(HTML, /single source of truth/i, 'How to use should state the graph is the single source of truth');
 });
 
-test('community-linkage: homepage links the community site and graph-wiki asset repo', () => {
-  // GIVEN a dedicated ArchGraph community hub and graph-wiki asset repository exist
-  // WHEN a visitor opens the homepage
-  // THEN the nav and a Community section link to the community site and the graph-wiki repo
-  assert.match(HTML, /#community/, 'nav should link to the Community section');
-  assert.match(HTML, /argo\.derekworkspacev5\.com\/archgraph\//, 'homepage should link the ArchGraph community site');
-  assert.match(HTML, /github\.com\/derekhu0002\/graph-wiki/, 'homepage should link the graph-wiki asset repository');
-  assert.ok(
-    HTML.indexOf('id="community"') > HTML.indexOf('id="howto"') &&
-    HTML.indexOf('id="community"') < HTML.indexOf('id="links"'),
-    'Community section should appear after How to use and before Links'
-  );
+test('GIVEN the English site WHEN following a guide THEN both dedicated guides are reachable and retired topics stay out', () => {
+  for (const page of ['studio','ontology']) assert.ok(HTML.includes('href="docs/' + page + '.html"'));
+  for (const name of ['index.html', ...['studio','ontology','getting-started','capabilities','case-team-graph','insights','industry-insight-graph-driven-agent','insight-archgraph-benefits'].map(p => 'docs/' + p + '.html')]) {
+    const content = readFileSync(path.join(ROOT, name), 'utf8');
+    assert.match(content, /<html lang="en"/);
+    assert.doesNotMatch(content, /[\u3400-\u9fff]|community|graph-wiki|graph[ _-]?(?:store|mcp)\b|federat/i, name);
+  }
 });
 
 test('outline-links: homepage links every detail page', () => {
@@ -250,5 +245,5 @@ test('GIVEN the ADD example WHEN switching from home to the guide THEN the accep
   for (const page of [HTML, guide]) {
     for (const token of ['K-17', 'O-42', 'ADD']) assert.ok(page.includes(token));
   }
-  assert.match(guide, /独立验收/);
+  assert.match(guide, /independent verification/i);
 });

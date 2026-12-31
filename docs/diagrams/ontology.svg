@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="230" viewBox="0 0 800 230" role="img" aria-label="Order review · permitted direction">
+  <defs>
+    <pattern id="grid" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="6" cy="6" r=".8" fill="#d6dde5"/></pattern>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M1 1L9 5L1 9" fill="none" stroke="#343434"/></marker>
+  </defs>
+  <rect width="100%" height="100%" fill="white"/>
+  <rect width="100%" height="100%" fill="url(#grid)"/>
+  <g font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" fill="#141414">
+    <text x="400" y="34" font-size="19" font-weight="600">Order review · permitted direction</text>
+    <g transform="translate(42 64)">
+      <rect width="258" height="86" fill="white" stroke="#222222"/>
+      <text x="129" y="22" font-size="15">Business Actor</text>
+      <text x="129" y="48" font-size="18" font-weight="600">Release reviewer</text>
+    </g>
+    <g transform="translate(500 64)">
+      <rect width="258" height="86" fill="white" stroke="#222222"/>
+      <text x="129" y="22" font-size="15">Review Policy</text>
+      <text x="129" y="48" font-size="18" font-weight="600">Retry policy</text>
+    </g>
+    <path d="M300 107l200 0" stroke="#343434" stroke-width="1.4" marker-end="url(#arrow)"/>
+    <text x="400" y="97" font-size="16" stroke="white" stroke-width="6" paint-order="stroke">Approves</text>
+  </g>
+</svg>

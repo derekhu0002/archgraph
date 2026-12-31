@@ -1,28 +1,37 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 1000 520" role="img" font-family="'Segoe UI','Microsoft YaHei',Roboto,'Helvetica Neue',Arial,sans-serif">
-<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#4d6bfe"/></marker><marker id="arm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#5b6472"/></marker><marker id="ars" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#0f9d58"/></marker><filter id="sh" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.08"/></filter></defs>
-<rect x="0" y="0" width="1000" height="520" fill="#f5f7fa"/>
-<text x="50" y="62" font-size="26" fill="#0f172a" text-anchor="start" font-weight="700" font-family="'Segoe UI','Microsoft YaHei',Roboto,'Helvetica Neue',Arial,sans-serif">元素与关系</text>
-<text x="50" y="92" font-size="14" fill="#5b6472" text-anchor="start" font-weight="400" font-family="'Segoe UI','Microsoft YaHei',Roboto,'Helvetica Neue',Arial,sans-serif">一次写操作创建的元素与有向关系</text>
-<line x1="273" y1="255" x2="372" y2="255" stroke="#4d6bfe" stroke-width="2" marker-end="url(#ar)"/>
-<line x1="568" y1="222" x2="674" y2="184" stroke="#4d6bfe" stroke-width="2" marker-end="url(#ar)"/>
-<line x1="770" y1="183" x2="770" y2="330" stroke="#4d6bfe" stroke-width="2" marker-end="url(#ar)"/>
-<rect x="79" y="222" width="192" height="66" rx="12" fill="#ffffff" stroke="#0f9d58" stroke-width="1.5" filter="url(#sh)"/>
-<text x="175" y="251" font-size="17" fill="#0f172a" text-anchor="middle" font-weight="700" font-family="'Segoe UI','Microsoft YaHei',Roboto,'Helvetica Neue',Arial,sans-serif">Agent 001</text>
-<text x="175" y="273" font-size="12" fill="#5b6472" text-anchor="middle" font-weight="400" font-family="'Segoe UI','Microsoft YaHei',Roboto,'Helvetica Neue',Arial,sans-serif">Agent Node</text>
-<rect x="374" y="222" width="192" height="66" rx="12" fill="#ffffff" stroke="#e6e8ee" stroke-width="1.5" filter="url(#sh)"/>
-<text x="470" y="251" font-size="17" fill="#0f172a" text-anchor="middle" font-weight="700" font-family="'Segoe UI','Microsoft YaHei',Roboto,'Helvetica Neue',Arial,sans-serif">Team A</text>
-<text x="470" y="273" font-size="12" fill="#5b6472" text-anchor="middle" font-weight="400" font-family="'Segoe UI','Microsoft YaHei',Roboto,'Helvetica Neue',Arial,sans-serif">Team Node</text>
-<rect x="674" y="117" width="192" height="66" rx="12" fill="#ffffff" stroke="#e6e8ee" stroke-width="1.5" filter="url(#sh)"/>
-<text x="770" y="146" font-size="17" fill="#0f172a" text-anchor="middle" font-weight="700" font-family="'Segoe UI','Microsoft YaHei',Roboto,'Helvetica Neue',Arial,sans-serif">Service A</text>
-<text x="770" y="168" font-size="12" fill="#5b6472" text-anchor="middle" font-weight="400" font-family="'Segoe UI','Microsoft YaHei',Roboto,'Helvetica Neue',Arial,sans-serif">Service Node</text>
-<rect x="674" y="332" width="192" height="66" rx="12" fill="#ffffff" stroke="#e6e8ee" stroke-width="1.5" filter="url(#sh)"/>
-<text x="770" y="361" font-size="17" fill="#0f172a" text-anchor="middle" font-weight="700" font-family="'Segoe UI','Microsoft YaHei',Roboto,'Helvetica Neue',Arial,sans-serif">Service B</text>
-<text x="770" y="383" font-size="12" fill="#5b6472" text-anchor="middle" font-weight="400" font-family="'Segoe UI','Microsoft YaHei',Roboto,'Helvetica Neue',Arial,sans-serif">Service Node</text>
-<rect x="267.9" y="227" width="108.19999999999999" height="22" rx="8" fill="#ffffff" stroke="#e6e8ee" stroke-width="1"/>
-<text x="322" y="243" font-size="12.5" fill="#4d6bfe" text-anchor="middle" font-weight="600" font-family="'Segoe UI','Microsoft YaHei',Roboto,'Helvetica Neue',Arial,sans-serif">Assigned To</text>
-<rect x="576" y="185" width="100" height="22" rx="8" fill="#ffffff" stroke="#e6e8ee" stroke-width="1"/>
-<text x="626" y="201" font-size="12.5" fill="#4d6bfe" text-anchor="middle" font-weight="600" font-family="'Segoe UI','Microsoft YaHei',Roboto,'Helvetica Neue',Arial,sans-serif">Depends On</text>
-<rect x="720" y="247" width="100" height="22" rx="8" fill="#ffffff" stroke="#e6e8ee" stroke-width="1"/>
-<text x="770" y="263" font-size="12.5" fill="#4d6bfe" text-anchor="middle" font-weight="600" font-family="'Segoe UI','Microsoft YaHei',Roboto,'Helvetica Neue',Arial,sans-serif">Depends On</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="384" viewBox="0 0 800 384" role="img" aria-label="Team Graph · project model">
+  <defs>
+    <pattern id="grid" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="6" cy="6" r=".8" fill="#d6dde5"/></pattern>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M1 1L9 5L1 9" fill="none" stroke="#343434"/></marker>
+  </defs>
+  <rect width="100%" height="100%" fill="white"/>
+  <rect width="100%" height="100%" fill="url(#grid)"/>
+  <g font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" fill="#141414">
+    <text x="400" y="34" font-size="19" font-weight="600">Team Graph · project model</text>
+    <g transform="translate(42 64)">
+      <rect width="258" height="86" fill="white" stroke="#222222"/>
+      <text x="129" y="22" font-size="15">Agent Node</text>
+      <text x="129" y="48" font-size="18" font-weight="600">Agent 001</text>
+    </g>
+    <g transform="translate(500 64)">
+      <rect width="258" height="86" fill="white" stroke="#222222"/>
+      <text x="129" y="22" font-size="15">Team Node</text>
+      <text x="129" y="48" font-size="18" font-weight="600">Team A</text>
+    </g>
+    <g transform="translate(42 218)">
+      <rect width="258" height="86" fill="white" stroke="#222222"/>
+      <text x="129" y="22" font-size="15">Service Node</text>
+      <text x="129" y="48" font-size="18" font-weight="600">Service B</text>
+    </g>
+    <g transform="translate(500 218)">
+      <rect width="258" height="86" fill="white" stroke="#222222"/>
+      <text x="129" y="22" font-size="15">Service Node</text>
+      <text x="129" y="48" font-size="18" font-weight="600">Service A</text>
+    </g>
+    <path d="M300 107l200 0" stroke="#343434" stroke-width="1.4" marker-end="url(#arrow)"/>
+    <text x="400" y="97" font-size="16" stroke="white" stroke-width="6" paint-order="stroke">Assigned To</text>
+    <path d="M629 150l0 68" stroke="#343434" stroke-width="1.4" marker-end="url(#arrow)"/>
+    <text x="629" y="189" font-size="16" stroke="white" stroke-width="6" paint-order="stroke">Depends On</text>
+    <path d="M500 261l-200 0" stroke="#343434" stroke-width="1.4" marker-end="url(#arrow)"/>
+    <text x="400" y="251" font-size="16" stroke="white" stroke-width="6" paint-order="stroke">Depends On</text>
+  </g>
 </svg>

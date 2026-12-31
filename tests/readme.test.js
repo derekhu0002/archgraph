@@ -27,7 +27,7 @@ for (const [lang,md] of [['en', README], ['zh', CHINESE]]) {
     assert.match(md,/GIVEN[\s\S]{0,200}WHEN[\s\S]{0,200}THEN/i);
     assert.match(md,/worktree/i);
     assert.match(md,/independent (?:verification|acceptance)|独立验收/i);
-    assert.match(md,/Agent 履历/);
+    assert.match(md,lang==='zh'?/Agent 履历/:/agent history/i);
     for (const tool of ['studio_get_element_history','studio_search_history','studio_get_session'])
       assert.ok(md.includes(tool),tool);
   });
@@ -137,23 +137,19 @@ test('readme: how-to-use section explains the user workflow', () => {
   assert.match(section, /single source of truth/i, 'should state the graph is the single source of truth');
 });
 
-test('readme: community section documents the federated registry', () => {
-  // GIVEN the community shares reusable subgraphs through a federated registry (CoreRule 12)
-  // WHEN a reader opens the Community section
-  // THEN it explains federation: register/discover/authorize/read by reference, denied by default,
-  //      sovereign graphs, and the registry-broker center
-  const section = sectionAfter(README, 'Community');
-  assert.ok(section, 'README should have a Community section');
-  assert.match(section, /federat/i, 'should name the federated sharing model');
-  assert.match(section, /sovereign/i, 'should state each project keeps a sovereign graph');
-  assert.match(section, /register/, 'should mention registering a subgraph');
-  assert.match(section, /by reference/i, 'should state that reads return a reference');
-  assert.match(section, /denied by default/i, 'should state that cross-member access is denied by default');
-  assert.match(section, /registry/i, 'should name the registry role');
-  assert.match(section, /broker/i, 'should name the broker role');
-  assert.match(section, /argo\.derekworkspacev5\.com\/archgraph\//, 'should link the community site');
-  assert.match(section, /github\.com\/derekhu0002\/graph-wiki/, 'should link the graph-wiki asset repository');
-  assert.doesNotMatch(README, /distributed knowledge graph/i, 'must not mislabel the model as distributed');
+test('GIVEN project guides WHEN a reader follows the Studio link THEN the complete order example stays inside the current project', () => {
+  const page=readFileSync(path.join(ROOT,'docs/studio.html'),'utf8');
+  for(const md of [README,CHINESE]) assert.match(md,/\]\(docs\/studio\.html\)/);
+  for(const source of [README,CHINESE,page]) {
+    assert.doesNotMatch(source,/community|graph[- ]?(?:wiki|mcp|store)\b|federat|argo\.derekworkspacev5\.com|社区|联邦/i);
+    assert.match(source,/github\.com\/derekhu0002\/archgraph/);
+  }
+  assert.match(page,/<html lang="en"/);
+  assert.doesNotMatch(page,/[\u4e00-\u9fff]/);
+  for(const phrase of ['archgraph-argo modeler --choose','.qea','O-42','K-17','worktree','independent verification',
+    'studio_get_element_history','studio_get_session','studio_search_history','diagrams/studio.svg']) {
+    assert.ok(page.toLowerCase().includes(phrase.toLowerCase()),phrase);
+  }
 });
 
 test('readme: Why ArchGraph points at the one canonical comparison and states the real differentiator', () => {
@@ -184,7 +180,7 @@ test('readme: links every detail page and archived doc', () => {
   // GIVEN detail has moved to linked pages
   // WHEN a reader scans the Capabilities and Docs sections
   // THEN the README links the detail pages and they exist
-  for (const rel of ['docs/getting-started.html', 'docs/capabilities.html', 'docs/case-team-graph.html', 'docs/insights.html']) {
+  for (const rel of ['docs/getting-started.html', 'docs/studio.html', 'docs/ontology.html', 'docs/capabilities.html', 'docs/case-team-graph.html', 'docs/insights.html']) {
     assert.match(README, new RegExp(rel.replace(/\./g, '\\.')), `README should link ${rel}`);
     assert.ok(existsSync(path.join(ROOT, rel)), `${rel} must exist`);
   }

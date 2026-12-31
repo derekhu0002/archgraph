@@ -13,7 +13,11 @@
 <header>
   <a class="brand" href="#top"><svg width="29" height="30" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M2 10 16 2l14 8-14 8zM2 16l14 8 14-8M2 22l14 8 14-8"/></svg>ArchGraph</a>
   <nav id="links-nav">
-    <a href="#workflow">How it works</a><a href="#studio">Studio</a><a href="#capabilities">Framework</a><a href="docs/getting-started.html">Docs</a><a href="docs/insights.html">Insights</a><a href="#community">Community</a>
+    <a href="docs/getting-started.html">Start</a>
+    <a href="docs/studio.html">Studio</a>
+    <a href="docs/ontology.html">Ontology</a>
+    <a href="docs/capabilities.html">Framework</a>
+    <a href="docs/insights.html">Insights</a>
   </nav>
   <div class="tools">
     <button hidden id="theme-toggle" class="theme" aria-label="Toggle dark mode" aria-pressed="false">◐</button>
@@ -25,7 +29,7 @@
   <section class="hero">
     <h1>Architecture Driven Development</h1>
     <p>Design your system in ArchGraph. Give coding agents a model to work from and clear tests to prove the change.</p>
-    <a class="pill" href="#install">Get started</a><a class="more" href="#studio">Explore Studio →</a>
+    <a class="pill" href="#install">Get started</a><a class="more" href="docs/studio.html">Explore Studio →</a>
   </section>
   <section id="workflow" aria-label="Architecture Driven Development example">
     <svg id="model" viewBox="-300 -250 600 500" aria-hidden="true"></svg>
@@ -51,7 +55,7 @@
       <h2>Start with a component.</h2>
       <p>Open a workspace and its Enterprise Architect <code>.qea</code> file. Sketch a component, connect its dependencies and write its test cases. Select the component to discuss the design with an agent or delegate a scoped task.</p>
       <p>Choose the engine and model, review tool permissions and follow the session from Studio. The QEA file holds your working model. Review changes before promoting them to the canonical graph.</p>
-      <a class="read-more" href="docs/getting-started.html#studio">Studio setup guide (中文) →</a>
+      <a class="read-more" href="docs/studio.html">Read the Studio guide →</a>
     </div>
   </section>
   <section id="about" class="section">
@@ -73,7 +77,7 @@
     <div class="container">
       <p class="kicker">Why ArchGraph</p>
       <h2>How does graph memory compare?</h2>
-      <p class="lead">The usual fixes for agent context — loose files, a plain vector store, a wiki/ADR folder, a general graph or ontology tool — each work until they don't. The real differentiator isn't "custom vs. locked": Protégé/OWL, Neo4j, TerminusDB, and Archi/EA all let you extend a model. It is a <strong>first-class, validated, runtime-resolved schema bundle behind one MCP interface</strong>, with typed dedup and commit traceability built in.</p>
+      <p class="lead">A text search can find a mention of Order Service. A typed relationship can also tell you which interface it provides, which test checks the contract and which task changed it. Maintaining these links takes work. Compare the options before choosing a model.</p>
       <p><a class="read-more" href="docs/capabilities.html#compare">See the full comparison — including what ArchGraph itself costs you →</a></p>
     </div>
   </section>
@@ -82,20 +86,15 @@
     <div class="container">
       <p class="kicker">Bring your own ontology</p>
       <h2>Choose your modeling language.</h2>
-      <p class="lead">ArchGraph separates the <strong>core</strong> from the <strong>ontology</strong>. A repository drops a <em>schema bundle</em> under <code class="inline">.argo/schema/</code> — element and relationship types, endpoint rules, an actor contract — and validation, MCP guidance, and the <code class="inline">.qea</code> projection follow it. A bundle can <code class="inline">extends: "default"</code> — inheriting the built-in <strong>ArchiMate 3.2 + ARGO extensions</strong> — and add its own types, with no framework change.</p>
-      <div class="callout reveal">
-        <h3>This repository is its own proof</h3>
-        <p>Its active schema uses <code class="inline">extends: "default"</code> — inheriting the built-in <strong>ArchiMate 3.2 + ARGO extensions</strong> — and layers a <strong>UML 2 state-machine profile</strong> on top, resolved at runtime from <code class="inline">.argo/schema/</code> rather than hardcoded in the framework.</p>
-        <p><a class="read-more" href="docs/case-team-graph.html">Worked case: define an ontology, then build the graph →</a></p>
-      </div>
+      <p class="lead">An ontology defines what you can model and how elements can connect. Put a schema bundle in <code>.argo/schema/</code>. Use <code>extends: "default"</code> to add types to the built-in vocabulary, or supply a complete language for your domain.</p>
+      <p><a href="docs/ontology.html">Customize your ontology →</a> &nbsp; <a href="docs/case-team-graph.html">See a worked example →</a></p>
     </div>
   </section>
-
   <section id="capabilities" class="section">
     <div class="container">
       <p class="kicker">Capabilities</p>
-      <h2>What the framework gives you.</h2>
-      <p class="lead">Tiered long-term memory · pluggable ontology · semantic + structural retrieval · deduplicated writes · acceptance-test-first traceability · Enterprise Architect (<code class="inline">.qea</code>) interop · federated sovereign graph sharing · one MCP interface across six harnesses. Each has a short page.</p>
+      <h2>Give agents the context they need.</h2>
+      <p>Keep decisions in long-term memory. Semantic search finds elements across sessions. Write deduplication helps agents reuse them. Exchange working models with Enterprise Architect through .qea files.</p>
       <div class="harness">
         <span>GitHub Copilot</span><span>Cursor</span><span>OpenCode</span><span>DeepSeek Harness</span><span>OpenClaw</span><span>Codex</span>
       </div>
@@ -110,8 +109,8 @@
           <figcaption><strong>Lean, matched reads</strong> — bookkeeping is omitted by default and semantic hits carry a <code class="inline">matchedSnippet</code>.</figcaption>
         </figure>
         <figure class="spotlight reveal">
-          <img src="docs/diagrams/cap-federation.svg" alt="Federated graph sharing" />
-          <figcaption><strong>Federated graph sharing</strong> — read another project's opened content by reference. Denied by default; nothing copied or merged.</figcaption>
+          <img src="docs/diagrams/studio.svg" alt="Order service linked to its acceptance test" />
+          <figcaption><strong>Review by component.</strong> Follow a service to its contract and test.</figcaption>
         </figure>
       </div>
     </div>
@@ -156,92 +155,43 @@
   <section id="validation" class="section">
     <div class="container">
       <p class="kicker">Ontology validation (optional)</p>
-      <h2>Catch logical contradictions, not just type errors.</h2>
-      <p class="lead">Your schema bundle enforces endpoint rules. ArchGraph can also run a <strong>real ontology / reasoning engine</strong> at its existing validation timings — <strong>on write</strong> (the change's delta subgraph) and <strong>at init</strong> (the whole graph) — to catch <strong>OWL logical contradictions</strong> (e.g. an element that is two disjoint types, or a single-valued slot with two values) and <strong>SHACL constraint violations</strong>. It is <strong>opt-in, off by default</strong>, and <strong>fail-close</strong>: a configured engine that is unavailable is a <strong>blocking error</strong>, not a silent pass (an advisory validator can opt out per entry).</p>
+      <h2>Check the rules of your model.</h2>
+      <p>Start with a valid relationship and try reversing it. If the schema allows only one direction, validation should reject the reversed link. For additional OWL and SHACL checks, enable the optional reasoning engine with Python 3 and a Java runtime installed.</p>
       <pre class="code">argo-deploy -EnableOntologyValidation</pre>
-      <p class="lead">That writes the switch into <code class="inline">~/.argo/.env</code> (no hand-editing); restart your host to apply, then verify with <code class="inline">Get-Content "$env:USERPROFILE\.argo\.env"</code>. The engine is <strong>pySHACL + owlready2/HermiT</strong> — the deployer installs the Python packages, and needs <strong>Python 3</strong> + a <strong>JRE</strong>: if either is missing it alerts and <strong>stops</strong> (it never installs a system runtime; <code class="inline">-SkipOntologyEngine</code> skips the step).</p>
-      <p><a class="read-more" href="docs/capabilities.html">More capabilities →</a></p>
+      <p>Restart the host after deployment. A required validator that cannot run blocks validation. <a href="docs/ontology.html#verify">Test your rules →</a></p>
     </div>
   </section>
 
   <section id="quickstart" class="section">
     <div class="container">
       <p class="kicker">Build your own graph</p>
-      <h2>Your own graph, two routes.</h2>
-      <p class="lead">Pick <strong>one</strong> route. Everything runs through your coding agent and the ARGO MCP server; the only commands you run yourself are the install. The fully-illustrated walkthrough is <a href="docs/case-team-graph.html">docs/case-team-graph.html</a> (Chinese).</p>
-
-      <h3>Route A — default ontology (fastest)</h3>
-      <p class="lead">No schema work: use the built-in <strong>ArchiMate 3.2 + ARGO extensions</strong>.</p>
-      <ol class="clean">
-        <li><strong>Install (once).</strong> Run <code class="inline">npm install -g archgraph-argo</code> then <code class="inline">argo-deploy</code> (requires <strong>Node.js ≥ 18</strong>), and restart your editor / host.</li>
-        <li><strong>Initialize.</strong> Ask your coding agent to run <code class="inline">argo-init</code> (the <code class="inline">argo-init</code> CLI) — it creates and validates <code class="inline">design/KG/SystemArchitecture.json</code>, which already holds the project's root view named <code class="inline">SystemArchitecture</code>.</li>
-        <li><strong>Add elements and relationships.</strong> Ask your coding agent to call <code class="inline">applySystemArchitectureMutation</code> and attach each item to the project's <strong>existing root view</strong> — have it resolve that view's real <code class="inline">view_id</code> first; do <strong>not</strong> pre-create a view (a second <code class="inline">SystemArchitecture</code> view would collide, and a different id would then fail). No schema work.</li>
-        <li><strong>Verify.</strong> Ask your coding agent to call <code class="inline">validateSystemArchitecture</code>, then <code class="inline">queryNeo4jGraph</code> with <code class="inline">{"schema": true}</code>.</li>
-      </ol>
-
-      <h3>Route B — your own ontology</h3>
-      <ol class="clean">
-        <li><strong>Install (once).</strong> As in Route A.</li>
-        <li><strong>Author your schema.</strong> Put your modeling language under <code class="inline">.argo/schema/</code>. A <strong>standalone</strong> bundle — a full <code class="inline">SystemArchitecture.schema.json</code>, editing its two <code class="inline">$defs</code> enum arrays, <code class="inline">archimateElementType</code> and <code class="inline">archimateRelationshipType</code> — <strong>must also declare <code class="inline">actorElementType</code> in <code class="inline">schema-bundle.config.json</code></strong>, set to one of your element types (or to <code class="inline">null</code> if your schema genuinely has no actor concept), or loading fails closed (<code class="inline">bundleValidation.status: "failed"</code>) and validation/writes are blocked. A bundle that only <code class="inline">extends: "default"</code> needs just the config; <code class="inline">schema-bundle.rules.json</code> stays optional.</li>
-        <li><strong>Author the graph yourself.</strong> With a custom schema, <code class="inline">argo-init</code> does <strong>not</strong> create the graph (the packaged default would not match) and <strong>fails closed</strong> with <code class="inline">NO_DEFAULT_GRAPH</code>. Before any MCP write, create <code class="inline">design/KG/SystemArchitecture.json</code> by hand with your own types and root view, then ask your coding agent to run <code class="inline">argo-init</code> to validate it.</li>
-        <li><strong>Add into YOUR root view.</strong> Ask your coding agent to call <code class="inline">applySystemArchitectureMutation</code>, attaching each element and relationship to the root view <strong>you authored</strong>.</li>
-        <li><strong>Verify.</strong> Same as Route A.</li>
-      </ol>
-
-      <p class="lead">The result looks like this — the Team Graph example (4 elements, 3 relationships, one root view):</p>
-      <img class="about-img" src="docs/diagrams/team-graph-elements-relations.svg" alt="Team Graph example — Agent 001 assigned to Team A, Team A depends on Service A, Service A depends on Service B" style="margin-top:8px;" />
-      <p><a class="read-more" href="docs/case-team-graph.html">See the full worked example (Chinese) →</a></p>
+      <h2>Choose a starting model.</h2>
+      <p>The base CLI requires Node.js ≥ 18. If you skipped installation, run <code>npm install -g archgraph-argo</code> and follow the deployment steps above.</p>
+      <h3>Route A · Default ontology</h3>
+      <p>Use the built-in ArchiMate 3.2 types. Ask your coding agent to run <code>argo-init</code>, find the existing root view, add the first service with <code>applySystemArchitectureMutation</code> and check the result with <code>validateSystemArchitecture</code>.</p>
+      <h3>Route B · Your own ontology</h3>
+      <p>Extend the defaults or define a standalone bundle. A standalone schema requires <code>schema-bundle.config.json</code> with <code>actorElementType</code>. Without the declaration, loading fails closed. If initialization returns <code>NO_DEFAULT_GRAPH</code>, provide a compatible starting graph.</p>
+      <p><a href="docs/ontology.html">Choose a schema strategy →</a> &nbsp; <a href="docs/case-team-graph.html">Build Team Graph →</a></p>
     </div>
   </section>
 
   <section id="howto" class="section">
     <div class="container">
       <p class="kicker">How to use</p>
-      <h2>Initialize once, then let the agent work.</h2>
-      <p class="lead"><strong>Step 0 — initialize the workspace.</strong> In a fresh project, ask your coding agent to run <code class="inline">argo-init</code> (the <code class="inline">argo-init</code> CLI). It creates a starter <code class="inline">design/KG/SystemArchitecture.json</code> when missing and verifies the architecture; its first JSON → Neo4j sync and semantic-lifecycle steps <strong>report failed until Neo4j + an embedding endpoint are configured</strong> — the graph and its context reads/writes still work without them.</p>
-      <p class="lead">Then open your project and start a coding agent. It will:</p>
-      <ul class="clean">
-        <li>locate the architecture element behind the task before changing anything,</li>
-        <li>arm itself with that element's Skills and Rules,</li>
-        <li>work test-first (GIVEN-WHEN-THEN) and trace every commit back to the graph,</li>
-        <li>reuse an existing element by default, and only create a near-duplicate with an explicit override.</li>
-      </ul>
-      <p class="lead">The intent architecture graph — modelled by default in <strong>ArchiMate 3.2 + ARGO extensions</strong> — is the single source of truth.</p>
+      <h2>Make the first change.</h2>
+      <p>Open the model in Studio, choose a component and describe an observable outcome. Ask a coding agent to implement the change, then have a separate session verify it. Record the evidence on the element so the architecture stays the single source of truth.</p>
+      <p>After <code>argo-init</code>, projection and semantic setup can report failed until Neo4j and the embedding endpoint are configured. <a href="docs/getting-started.html">Check the prerequisites</a>.</p>
+      <a href="docs/studio.html">Follow the order retry example →</a>
     </div>
   </section>
-
-  <section id="community" class="section">
-    <div class="container">
-      <p class="kicker">Community</p>
-      <h2>Built in the open.</h2>
-      <p class="lead">ArchGraph runs on open co-building. The community shares and reuses <strong>architecture subgraphs</strong> across projects. Sharing is <strong>federated</strong>: each project keeps its graph sovereign, and other members read opened content <strong>by reference</strong>. The center is a <strong>registry–broker</strong> that holds federation metadata, never content — register, discover, authorize, read.</p>
-      <p class="lead">
-        <a class="read-more" href="https://argo.derekworkspacev5.com/archgraph/" target="_blank" rel="noopener">Community site</a>
-        &nbsp;·&nbsp;
-        <a class="read-more" href="https://github.com/derekhu0002/graph-wiki" target="_blank" rel="noopener">graph-wiki graph assets</a>
-      </p>
-    </div>
-  </section>
-
   <section id="links" class="section">
     <div class="container">
-      <p class="kicker">Links</p>
-      <p class="lead">
-        <a href="docs/getting-started.html">Getting started</a>
-        &nbsp;·&nbsp;
-        <a href="docs/capabilities.html">Capabilities</a>
-        &nbsp;·&nbsp;
-        <a href="docs/case-team-graph.html">Worked case: Team Graph</a>
-        &nbsp;·&nbsp;
-        <a href="docs/insights.html">Insights</a>
-        &nbsp;·&nbsp;
-        <a href="https://github.com/derekhu0002/archgraph" target="_blank" rel="noopener">GitHub</a>
-        &nbsp;·&nbsp;
-        <a href="https://github.com/derekhu0002/graph-wiki" target="_blank" rel="noopener">graph-wiki</a>
-      </p>
+      <p class="kicker">Further reading</p>
+      <a href="docs/insight-archgraph-benefits.html">How to review a change against a model →</a>
+      <a href="docs/industry-insight-graph-driven-agent.html">What a new agent session needs to know →</a>
     </div>
   </section>
 </main>
-<footer><a class="brand" href="#top">ArchGraph ↑</a><a href="https://github.com/derekhu0002/archgraph/blob/main/README.zh-CN.md">中文 README</a><a href="https://github.com/derekhu0002/archgraph">GitHub ↗</a></footer>
+<footer><a class="brand" href="#top">ArchGraph ↑</a><a href="docs/getting-started.html">Documentation</a><a href="https://github.com/derekhu0002/archgraph">GitHub ↗</a></footer>
 </body>
 </html>

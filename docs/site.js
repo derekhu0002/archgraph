@@ -8,14 +8,23 @@
   } catch { /* Storage may be blocked. The page remains readable. */ }
 
   document.addEventListener('DOMContentLoaded', () => {
+    for (const image of document.querySelectorAll('img[src*="diagrams/"]')) {
+      if (image.closest('a')) continue;
+      const zoom = document.createElement('a');
+      zoom.href = image.src;
+      zoom.title = 'Open full-size diagram';
+      zoom.target = '_blank';
+      zoom.rel = 'noopener';
+      zoom.style.cursor = 'zoom-in';
+      image.replaceWith(zoom);
+      zoom.append(image);
+    }
     const toggle = document.getElementById('theme-toggle');
     if (!toggle) return;
     const render = theme => {
       root.dataset.theme = theme;
       toggle.setAttribute('aria-pressed', String(theme === 'dark'));
-      toggle.title = root.lang.startsWith('zh')
-        ? (theme === 'dark' ? '切换为浅色模式' : '切换为深色模式')
-        : (theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode');
+      toggle.title = theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
     };
     render(root.dataset.theme);
     toggle.hidden = false;

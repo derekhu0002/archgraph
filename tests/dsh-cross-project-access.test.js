@@ -74,8 +74,7 @@ test('AT dsh-cross-project-access-01: the dsh bridge cannot be overridden by a m
 test('AT dsh-cross-project-access-02: the local cross-project boundary is documented per harness', () => {
   // GIVEN local cross-project access depends on the harness bridging behaviour
   // WHEN a reader opens the README cross-project section
-  // THEN every supported harness is listed, the dsh local limitation is stated, and the two
-  //      independent channels (local path vs federated projectId) are not conflated
+  // THEN every supported harness has a local boundary and the dsh limitation is explicit
   const section = sectionAfter(README, 'Cross-project read/write');
   assert.ok(section, 'README must carry the Cross-project read/write section');
 
@@ -84,7 +83,7 @@ test('AT dsh-cross-project-access-02: the local cross-project boundary is docume
   }
   assert.match(
     section,
-    /\|\s*Cursor\s*\|\s*✓\s*\|\s*blocked \(`WORKSPACE_WRITE_DENIED`\)\s*\|\s*✓\s*\|/,
+    /\|\s*Cursor\s*\|\s*✓\s*\|\s*blocked \(`WORKSPACE_WRITE_DENIED`\)\s*\|[ \t]*$/m,
     'README must record Cursor local cross-project read support and WORKSPACE_WRITE_DENIED write boundary',
   );
   assert.match(section, /不涉及|not applicable/i, 'README must mark harnesses the scenario does not apply to');
@@ -97,10 +96,8 @@ test('AT dsh-cross-project-access-02: the local cross-project boundary is docume
     'README must state plainly that DeepSeek Harness cannot do local cross-project access',
   );
 
-  // both channels named, plus the read-only contract and the guard branch that never fires on dsh
+  // The public guide covers local reads and the write guard.
   assert.match(section, /workspaceRoot/, 'README must name the per-call local workspaceRoot channel');
-  assert.match(section, /projectId/, 'README must name the federated projectId channel');
   assert.match(section, /WORKSPACE_WRITE_DENIED/, 'README must name the server-side write guard branch');
   assert.match(section, /read-only/i, 'README must state the cross-project read-only contract');
-  assert.match(section, /federation center/i, 'README must point at the federated read path that does work');
 });
