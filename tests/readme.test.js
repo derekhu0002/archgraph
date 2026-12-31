@@ -139,7 +139,7 @@ test('readme: how-to-use section explains the user workflow', () => {
 
 test('GIVEN project guides WHEN a reader follows the Studio link THEN the complete order example stays inside the current project', () => {
   const page=readFileSync(path.join(ROOT,'docs/studio.html'),'utf8');
-  for(const md of [README,CHINESE]) assert.match(md,/\]\(docs\/studio\.html\)/);
+  for (const md of [README, CHINESE]) assert.ok(md.includes('https://archgraph.org/docs/studio.html?lang='));
   for(const source of [README,CHINESE,page]) {
     assert.doesNotMatch(source,/community|graph[- ]?(?:wiki|mcp|store)\b|federat|argo\.derekworkspacev5\.com|社区|联邦/i);
     assert.match(source,/github\.com\/derekhu0002\/archgraph/);
@@ -158,7 +158,7 @@ test('readme: Why ArchGraph points at the one canonical comparison and states th
   // THEN it links that page, states the real differentiator (not "custom vs locked"), keeps no table
   const section = sectionAfter(README, 'Why ArchGraph');
   assert.ok(section, 'README should keep a Why ArchGraph section');
-  assert.match(section, /docs\/capabilities\.html#compare/, 'Why must link the canonical comparison');
+  assert.match(section, /docs\/capabilities\.html\?lang=en#compare/, 'Why must link the canonical comparison');
   assert.match(section, /first-class, validated, runtime-resolved schema bundle/i, 'must state the real differentiator');
   assert.match(section, /one MCP interface/i, 'must tie the differentiator to one MCP interface');
   assert.doesNotMatch(section, /\n\|/, 'Why must not re-inline the comparison table');
@@ -234,4 +234,22 @@ test('readme: Route B requires actorElementType for a standalone schema (fail-cl
   assert.match(section, /schema-bundle\.config\.json/, 'Route B must require the config for a standalone bundle');
   assert.match(section, /fails closed|failed/i, 'Route B must state the fail-closed consequence');
   assert.doesNotMatch(section, /optional `schema-bundle\.config\.json`/, 'must not call the config optional for a standalone schema');
+});
+
+test('GIVEN either GitHub README WHEN following a guide THEN it opens the live site in the requested language and chapter', () => {
+  for (const [md, lang, other] of [[README, 'en', 'README.zh-CN.md'], [CHINESE, 'zh-CN', 'README.md']]) {
+    assert.ok(md.slice(0, 500).includes('](' + other + ')'));
+    assert.ok(md.includes('https://archgraph.org/?lang=' + lang));
+    assert.ok(md.includes('docs/studio-images/windows.png'));
+    assert.doesNotMatch(md, /\]\(docs\/[^)]*\.html/);
+    const links = [...md.matchAll(/\]\((https:\/\/archgraph\.org\/docs\/[^)]+)\)/g)].map(m => new URL(m[1]));
+    for (const section of ['open', 'toolbox', 'layout', 'search', 'delegate', 'verify']) {
+      assert.ok(links.some(link => link.pathname === '/docs/studio.html' && link.hash === '#' + section), section);
+    }
+    for (const url of links) {
+      assert.equal(url.searchParams.get('lang'), lang, url.href);
+      const html = readFileSync(path.join(ROOT, url.pathname.slice(1)), 'utf8');
+      if (url.hash) assert.ok(html.includes('id="' + url.hash.slice(1) + '"'), url.href);
+    }
+  }
 });
