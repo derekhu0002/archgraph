@@ -39,6 +39,14 @@ function diagram(name, title, rows, links) {
   if (process.argv.includes('--check')) new (require('@resvg/resvg-js').Resvg)(body).render();
   fs.mkdirSync(out,{recursive:true});
   fs.writeFileSync(path.join(out, name + '.svg'),body);
+  const labels = require('./diagram-zh.json');
+  const localized = body.replace(/(<text [^>]+>)([^<]+)(<\/text>)/g, (_, start, value, end) => {
+    if (!Object.hasOwn(labels, value)) throw new Error('Missing diagram translation: ' + value);
+    return start + escape(labels[value]) + end;
+  }).replace('aria-label="' + title + '"', 'lang="zh-CN" aria-label="' + escape(labels[title]) + '"');
+  fs.mkdirSync(path.join(out, 'zh'), {recursive:true});
+  fs.writeFileSync(path.join(out, 'zh', name + '.svg'), localized);
+
 }
 module.exports = diagram;
 

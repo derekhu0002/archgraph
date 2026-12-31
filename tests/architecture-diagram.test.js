@@ -56,3 +56,15 @@ test('capability-diagrams: Studio capability illustrations exist for the homepag
     assert.match(svg, /#222222/, `${file} should carry the Studio theme background`);
   }
 });
+
+test('GIVEN the Chinese website WHEN a reader opens a localized diagram THEN all diagram variants preserve the original geometry', () => {
+  for (const file of [...CAPABILITY_SVGS, 'core-model.svg','global-architecture.svg']) {
+    const read = (...parts) => readFileSync(path.join(ROOT, 'docs', 'diagrams', ...parts, file), 'utf8');
+    const en = read();
+    const zh = read('zh');
+    assert.match(zh, /lang="zh-CN"/);
+    assert.match(zh, /[\u3400-\u9fff]/);
+    const geometry = svg => svg.match(/<(?:path|rect|circle|g|text) [^>]+>/g);
+    assert.deepEqual(geometry(zh), geometry(en));
+  }
+});

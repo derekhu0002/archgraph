@@ -32,6 +32,11 @@
     }
     sidebar.querySelector('[role=status]').hidden = links.some(link => !link.hidden);
   });
+  document.addEventListener('site-language', () => {
+    search.value = '';
+    search.dispatchEvent(new Event('input'));
+    update();
+  });
   sidebar.addEventListener('click', event => {
     if (mobile.matches && event.target.closest('a')) contents.open = false;
   });

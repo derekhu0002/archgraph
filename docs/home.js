@@ -13,8 +13,16 @@ document.addEventListener('keydown', e => {
   }
 });
 
+const comment = $('.term-panel[data-panel="init"] .muted');
+const renderComment = () => {
+  comment.textContent = document.documentElement.lang === 'zh-CN'
+    ? '# 初始化工作区（命令行）' : '# initialize the workspace (CLI)';
+};
+renderComment();
+document.addEventListener('site-language', renderComment);
 const copy = $('.copy');
 const label = copy.lastChild;
+const copyText = (en, zh) => document.documentElement.lang === 'zh-CN' ? zh : en;
 let reset;
 document.querySelectorAll('.term-tab').forEach(tab => {
   tab.onclick = () => {
@@ -25,7 +33,7 @@ document.querySelectorAll('.term-tab').forEach(tab => {
     for (const panel of document.querySelectorAll('.term-panel')) {
       panel.classList.toggle('active', panel.dataset.panel === tab.dataset.term);
     }
-    label.textContent = ' Copy';
+    label.textContent = copyText(' Copy', ' 复制');
   };
 });
 copy.onclick = async () => {
@@ -34,13 +42,13 @@ copy.onclick = async () => {
   command.querySelectorAll('span').forEach(span => span.remove());
   try {
     await navigator.clipboard.writeText(command.textContent.trim());
-    label.textContent = ' Copied';
+    label.textContent = copyText(' Copied', ' 已复制');
   } catch {
     window.getSelection().selectAllChildren(panel);
-    label.textContent = ' Copy manually';
+    label.textContent = copyText(' Copy manually', ' 请手动复制');
   }
   clearTimeout(reset);
-  reset = setTimeout(() => { label.textContent = ' Copy'; }, 1800);
+  reset = setTimeout(() => { label.textContent = copyText(' Copy', ' 复制'); }, 1800);
 };
 
 // Project each floor from the same plan, so the four views stay aligned.

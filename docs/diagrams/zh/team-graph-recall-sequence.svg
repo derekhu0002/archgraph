@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="538" viewBox="0 0 800 538" role="img" lang="zh-CN" aria-label="团队图谱 · 检索顺序">
+  <defs>
+    <pattern id="grid" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="6" cy="6" r=".8" fill="#d6dde5"/></pattern>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M1 1L9 5L1 9" fill="none" stroke="#343434"/></marker>
+  </defs>
+  <rect width="100%" height="100%" fill="white"/>
+  <rect width="100%" height="100%" fill="url(#grid)"/>
+  <g font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" fill="#141414">
+    <text x="400" y="34" font-size="19" font-weight="600">团队图谱 · 检索顺序</text>
+    <g transform="translate(42 64)">
+      <rect width="258" height="86" fill="white" stroke="#222222"/>
+      <text x="129" y="22" font-size="15">智能体</text>
+      <text x="129" y="48" font-size="18" font-weight="600">查找依赖</text>
+    </g>
+    <g transform="translate(500 64)">
+      <rect width="258" height="86" fill="white" stroke="#222222"/>
+      <text x="129" y="22" font-size="15">ARGO MCP</text>
+      <text x="129" y="48" font-size="18" font-weight="600">getSystemArchitecture</text>
+    </g>
+    <g transform="translate(42 218)">
+      <rect width="258" height="86" fill="white" stroke="#222222"/>
+      <text x="129" y="22" font-size="15">智能体</text>
+      <text x="129" y="48" font-size="18" font-weight="600">选择匹配项</text>
+    </g>
+    <g transform="translate(500 218)">
+      <rect width="258" height="86" fill="white" stroke="#222222"/>
+      <text x="129" y="22" font-size="15">搜索结果</text>
+      <text x="129" y="48" font-size="18" font-weight="600">排序后的元素 ID</text>
+    </g>
+    <g transform="translate(42 372)">
+      <rect width="258" height="86" fill="white" stroke="#222222"/>
+      <text x="129" y="22" font-size="15">ARGO MCP</text>
+      <text x="129" y="48" font-size="18" font-weight="600">getIntentElementContext</text>
+    </g>
+    <g transform="translate(500 372)">
+      <rect width="258" height="86" fill="white" stroke="#222222"/>
+      <text x="129" y="22" font-size="15">模型</text>
+      <text x="129" y="48" font-size="18" font-weight="600">团队 A 及其关联</text>
+    </g>
+    <path d="M300 107l200 0" stroke="#343434" stroke-width="1.4" marker-end="url(#arrow)"/>
+    <text x="400" y="97" font-size="16" stroke="white" stroke-width="6" paint-order="stroke">1. 按意图查询</text>
+    <path d="M629 150l0 68" stroke="#343434" stroke-width="1.4" marker-end="url(#arrow)"/>
+    <text x="629" y="189" font-size="16" stroke="white" stroke-width="6" paint-order="stroke">2. 检索</text>
+    <path d="M500 261l-200 0" stroke="#343434" stroke-width="1.4" marker-end="url(#arrow)"/>
+    <text x="400" y="251" font-size="16" stroke="white" stroke-width="6" paint-order="stroke">3. 返回匹配项</text>
+    <path d="M171 304l0 68" stroke="#343434" stroke-width="1.4" marker-end="url(#arrow)"/>
+    <text x="171" y="343" font-size="16" stroke="white" stroke-width="6" paint-order="stroke">4. 查询 ID</text>
+    <path d="M300 415l200 0" stroke="#343434" stroke-width="1.4" marker-end="url(#arrow)"/>
+    <text x="400" y="405" font-size="16" stroke="white" stroke-width="6" paint-order="stroke">5. 读取上下文</text>
+  </g>
+</svg>

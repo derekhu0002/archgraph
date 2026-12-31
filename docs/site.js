@@ -12,7 +12,13 @@
       if (image.closest('a')) continue;
       const zoom = document.createElement('a');
       zoom.href = image.src;
-      zoom.title = image.closest('.shot') ? 'Open full-size screenshot' : 'Open full-size diagram';
+      const caption = () => {
+        zoom.title = root.lang === 'zh-CN'
+          ? (image.closest('.shot') ? '查看原始截图' : '查看完整架构图')
+          : (image.closest('.shot') ? 'Open full-size screenshot' : 'Open full-size diagram');
+      };
+      caption();
+      document.addEventListener('site-language', caption);
       zoom.target = '_blank';
       zoom.rel = 'noopener';
       zoom.style.cursor = 'zoom-in';
@@ -24,9 +30,12 @@
     const render = theme => {
       root.dataset.theme = theme;
       toggle.setAttribute('aria-pressed', String(theme === 'dark'));
-      toggle.title = theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
+      toggle.title = root.lang === 'zh-CN'
+        ? (theme === 'dark' ? '切换到浅色模式' : '切换到深色模式')
+        : (theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode');
     };
     render(root.dataset.theme);
+    document.addEventListener('site-language', () => render(root.dataset.theme));
     toggle.hidden = false;
     toggle.addEventListener('click', () => {
       render(root.dataset.theme === 'dark' ? 'light' : 'dark');

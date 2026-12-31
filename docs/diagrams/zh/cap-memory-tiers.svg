@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="384" viewBox="0 0 800 384" role="img" lang="zh-CN" aria-label="智能体记忆">
+  <defs>
+    <pattern id="grid" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="6" cy="6" r=".8" fill="#d6dde5"/></pattern>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M1 1L9 5L1 9" fill="none" stroke="#343434"/></marker>
+  </defs>
+  <rect width="100%" height="100%" fill="white"/>
+  <rect width="100%" height="100%" fill="url(#grid)"/>
+  <g font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" fill="#141414">
+    <text x="400" y="34" font-size="19" font-weight="600">智能体记忆</text>
+    <g transform="translate(42 64)">
+      <rect width="258" height="86" fill="white" stroke="#222222"/>
+      <text x="129" y="22" font-size="15">会话</text>
+      <text x="129" y="48" font-size="18" font-weight="600">工作记忆</text>
+    </g>
+    <g transform="translate(500 64)">
+      <rect width="258" height="86" fill="white" stroke="#222222"/>
+      <text x="129" y="22" font-size="15">T1</text>
+      <text x="129" y="48" font-size="18" font-weight="600">当前摘要</text>
+    </g>
+    <g transform="translate(42 218)">
+      <rect width="258" height="86" fill="white" stroke="#222222"/>
+      <text x="129" y="22" font-size="15">T2</text>
+      <text x="129" y="48" font-size="18" font-weight="600">长期记忆</text>
+    </g>
+    <g transform="translate(500 218)">
+      <rect width="258" height="86" fill="white" stroke="#222222"/>
+      <text x="129" y="22" font-size="15">T3</text>
+      <text x="129" y="48" font-size="18" font-weight="600">归档</text>
+    </g>
+    <path d="M300 107l200 0" stroke="#343434" stroke-width="1.4" marker-end="url(#arrow)"/>
+    <text x="400" y="97" font-size="16" stroke="white" stroke-width="6" paint-order="stroke">加载</text>
+    <path d="M171 150l0 68" stroke="#343434" stroke-width="1.4" marker-end="url(#arrow)"/>
+    <text x="171" y="189" font-size="16" stroke="white" stroke-width="6" paint-order="stroke">按需召回</text>
+    <path d="M300 261l200 0" stroke="#343434" stroke-width="1.4" marker-end="url(#arrow)"/>
+    <text x="400" y="251" font-size="16" stroke="white" stroke-width="6" paint-order="stroke">归档</text>
+  </g>
+</svg>

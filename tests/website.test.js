@@ -150,7 +150,7 @@ test('readme-sync: home page mirrors README how-to-use', () => {
   assert.match(HTML, /single source of truth/i, 'How to use should state the graph is the single source of truth');
 });
 
-test('GIVEN the English site WHEN following a guide THEN both dedicated guides are reachable and retired topics stay out', () => {
+test('GIVEN the English default site WHEN following a guide THEN both dedicated guides are reachable and retired topics stay out', () => {
   for (const page of ['studio','ontology']) assert.ok(HTML.includes('href="docs/' + page + '.html"'));
   for (const name of ['index.html', ...['studio','ontology','getting-started','capabilities','case-team-graph'].map(p => 'docs/' + p + '.html')]) {
     const content = readFileSync(path.join(ROOT, name), 'utf8');
@@ -244,4 +244,17 @@ test('GIVEN the ADD example WHEN switching from home to the guide THEN the accep
     for (const token of ['K-17', 'O-42', 'ADD']) assert.ok(page.includes(token));
   }
   assert.match(guide, /independent verification/i);
+});
+
+test('GIVEN a public page WHEN the reader chooses Chinese THEN it ships a local catalog and a reversible language switch', () => {
+  for (const name of ['index','studio','ontology','getting-started','capabilities','case-team-graph']) {
+    const html = readFileSync(path.join(ROOT, name === 'index' ? 'index.html' : 'docs/' + name + '.html'), 'utf8');
+    assert.equal(html.match(/id="language-toggle"/g)?.length, 1, name);
+    assert.ok(html.includes('i18n/' + name + '.js'), name);
+    const { translations } = require(path.join(ROOT, 'docs/i18n', name + '.js'));
+    for (const label of ['Start','Ontology','Framework',name === 'studio' ? 'Overview' : html.match(/<h1>(.*?)<\/h1>/)[1]]) {
+      assert.match(translations[label], /[\u3400-\u9fff]/, name + ': ' + label);
+    }
+    for (const value of Object.values(translations)) assert.ok(typeof value === 'string' && value.trim());
+  }
 });
