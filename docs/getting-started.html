@@ -49,8 +49,12 @@ argo-deploy</code></pre>
     </section>
     <section id="init">
       <h2>Initialize a workspace</h2>
-      <p>Already have a <code>.qea</code> model? <a href="#studio">Open it directly</a>. For a new project, run the following from the repository root.</p>
-      <pre><code>argo-init</code></pre>
+      <h3>First use in a new workspace</h3>
+      <p>Run argo-init from the project root before modeling. During QEA projection it generates the MDG technology XML from your ontology. Studio uses it for diagram types, Toolbox items and relationship rules.</p>
+      <pre class="code"><code>argo-init</code></pre>
+      <p>Alternatively, choose a new folder in Studio and confirm initialization. Studio runs argo-init for you. Use one method, not both.</p>
+      <p>With a custom ontology, prepare a compatible starter graph first.</p>
+      <p class="note"><strong>Existing QEA file?</strong> Opening a file does not generate the MDG. Check for the matching XML in <code>.argo/ea/</code> before editing. If the technology is missing, <a href="#mdg">check the recovery steps</a>.</p>
       <p id="model">With the default ontology, initialization creates the starter graph if missing, validates the model and attempts to synchronize retrieval indexes. For a <a href="ontology.html">custom ontology</a>, supply a matching initial graph before running the command.</p>
     </section>
     <section id="studio">
@@ -70,6 +74,16 @@ argo-deploy</code></pre>
         <li><strong>Run independent verification.</strong> Ask a fresh agent session to simulate the retry and check both the returned ID and the stored row count. Review its evidence and the diff before accepting.</li>
         <li><strong>Trace the change.</strong> Open the element’s agent history to find the task and verification sessions. Record the implementation commit and changed files on the model element.</li>
       </ol>
+    </section>
+    <section id="mdg">
+      <h2>Check the MDG before opening an existing model</h2>
+      <p>In File → MDG Technology Management, check the required profiles and enable the matching technology. If the XML is available but unregistered, add it from the workspace or select its file path. Reopen the project and check the Toolbox.</p>
+      <p>If initialization was attempted, inspect qeaFullProjection in <code>.argo/temp/argo-harness-init-report.json</code>.</p>
+      <p>A skipped or failed projection may leave the technology unavailable. Check the target QEA and the project ontology.</p></p>
+      <p>For an ArchGraph project with the original ontology, restore the matching XML from a backup or regenerate only the workspace MDG using the globally installed package. Run this command from the project root in PowerShell or Bash.</p>
+      <pre><code>node "$(npm root -g)/archgraph-argo/argo/scripts/ea-mdg.js"</code></pre>
+      <p>Check the returned technologyPath. For a third-party model, obtain its original MDG from the model owner.</p>
+      <p class="note"><strong>Back up an existing model before rerunning argo-init. It performs a full QEA projection and can change model data.</strong></p>
     </section>
     <section id="faq">
       <h2>Troubleshooting</h2>
