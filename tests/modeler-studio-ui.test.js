@@ -270,8 +270,46 @@ test('AT-studio-options GIVEN engine-specific permission choices WHEN selecting 
   assert.ok(await panel.isHidden());
 });
 
-test('AT-studio-design GIVEN a proposed element rename WHEN previewing THEN only explicit application changes QEA in a single transaction', async t => {
-  const { page, send, waitText, guid, snapshot } = await studio(t, async ({ emit }) => renameProposal(guid, emit));
+test('AT-studio-empty GIVEN streamed design text around tool calls WHEN the result aggregates an empty proposal THEN complete once without approval', async t => {
+  const first = 'Inspecting design scope';
+  const last = 'No changes necessary';
+  const { page, send, waitText, snapshot } = await studio(t, async ({ emit }) => {
+    const tail = last + '\n```json\n{"mutations":[]}\n```';
+    emit({ type: 'text', text: first });
+    emit({ type: 'tool', text: 'Check design' });
+    emit({ type: 'text', text: tail });
+    return { sessionId: 'design-empty', text: first + tail };
+  });
+  const before = snapshot();
+  await send('design', 'Check for changes');
+  await waitText('#studio-status', '已完成');
+  const log = await page.innerText('#studio-log');
+  for (const text of [first, last]) assert.equal(log.split(text).length, 2, log);
+  assert.doesNotMatch(log, /不支持|待批准变更/);
+  assert.ok(await page.isHidden('#studio-apply'));
+  assert.deepEqual(snapshot(), before);
+});
+
+test('AT-studio-transport GIVEN a disconnected MCP WHEN the engine returns an empty proposal THEN report the transport error without unsupported-mutation warnings', async t => {
+  const error = 'ARGO MCP Transport closed';
+  const { page, send, waitText, snapshot } = await studio(t, async ({ emit }) => {
+    emit({ type: 'error', text: error });
+    const text = '```json\n{"mutations":[]}\n```';
+    emit({ type: 'text', text });
+    return { sessionId: 'design-transport', text };
+  });
+  const before = snapshot();
+  await send('design', 'Inspect dependencies');
+  await waitText('#studio-status', '执行失败');
+  const log = await page.innerText('#studio-log');
+  assert.ok(log.includes(error), log);
+  assert.doesNotMatch(log, /不支持|待批准变更/);
+  assert.ok(await page.isHidden('#studio-apply'));
+  assert.deepEqual(snapshot(), before);
+});
+
+test('AT-studio-design GIVEN a proposed element rename WHEN only layout changes before approval THEN explicitly apply once and preserve the new coordinates', async t => {
+  const { page, send, waitText, guid, snapshot, file } = await studio(t, async ({ emit }) => renameProposal(guid, emit));
   const original = snapshot();
   await send('design', 'Suggest a rename');
   await waitText('#studio-log', 'ReviewedGateway');
@@ -281,10 +319,22 @@ test('AT-studio-design GIVEN a proposed element rename WHEN previewing THEN only
   assert.match(await preview.innerText(), /修改元素[^\n]*OrderGateway/);
   assert.match(await preview.innerText(), /OrderGateway\s*→\s*ReviewedGateway/);
   assert.deepEqual(snapshot(), original);
+  const target = 'Object_ID=(SELECT Object_ID FROM t_object WHERE ea_guid=?)';
+  const db = new DatabaseSync(file);
+  try {
+    assert.equal(db.prepare('UPDATE t_diagramobjects SET RectLeft=173, RectRight=373 WHERE ' + target).run(guid).changes, 1);
+  } finally { db.close(); }
   page.once('dialog', d => d.accept());
   await page.click('#studio-apply');
   await page.waitForFunction(() => document.getElementById('graph-container')?.textContent.includes('ReviewedGateway'));
-  assert.deepEqual(snapshot(), { name: 'ReviewedGateway', count: original.count + 1 });
+  // A direct QEA move has its own external audit entry alongside the approved rename.
+  assert.deepEqual(snapshot(), { name: 'ReviewedGateway', count: original.count + 2 });
+  const saved = new DatabaseSync(file, { readOnly: true });
+  try {
+    assert.equal(saved.prepare("SELECT COUNT(*) AS n FROM ag_audit_events WHERE id LIKE 'EXT-%'").get().n, 1);
+    const row = saved.prepare('SELECT RectLeft, RectRight FROM t_diagramobjects WHERE ' + target).get(guid);
+    assert.deepEqual([row.RectLeft, row.RectRight], [173, 373]);
+  } finally { saved.close(); }
 });
 
 test('AT-studio-stale GIVEN an outstanding proposal WHEN a different client edits the model THEN reject the stale proposal without losing that edit', async t => {
@@ -322,7 +372,7 @@ test('AT-studio-task GIVEN a build requiring approval WHEN explicitly allowing i
   }, { git: true });
   const expectedArchitecture = {
     workspaceRoot: root, qeaPath: file, database: 'studio-acceptance-db',
-    revision: require('../argo/scripts/qea-audit').revision(file),
+    revision: require('../scripts/modeler-studio-revision').revision(file),
   };
   const checkBinding = async ({ cwd, architecture }) => {
     assert.deepEqual(architecture, expectedArchitecture);

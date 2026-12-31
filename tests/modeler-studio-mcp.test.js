@@ -6,11 +6,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { randomUUID, createHash } = require('node:crypto');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const { createInterface } = require('node:readline');
 const { once } = require('node:events');
 const { DatabaseSync } = require('node:sqlite');
-const { revision } = require('../argo/scripts/qea-audit');
+const { revision } = require('../scripts/modeler-studio-revision');
 
 const server = path.resolve(__dirname, '../scripts/modeler-studio-mcp.js');
 const template = path.resolve(__dirname, '../argo/defaults/EA-model-template.qea');
@@ -30,7 +30,38 @@ function createModel(file, name) {
   } finally { db.close(); }
 }
 
-async function fixture(t) {
+// This module is preloaded only in the disposable test bridge. Intercept
+// the real worker's first request in flight; leave the parent stdio intact.
+function observeWorker() {
+  const cp = require('node:child_process');
+  const fs = require('node:fs');
+  const fork = cp.fork;
+  let killed = 0;
+  cp.fork = function (...args) {
+    const child = fork.apply(this, args);
+    if (!args[1]?.includes('--worker')) return child;
+    const send = child.send;
+    child.send = function (request, ...rest) {
+      const isFind = request?.method === 'tools/call' && request.params?.name === 'qea_find';
+      const crash = isFind && (process.env.STUDIO_TEST_FAULT === 'always' ||
+        (process.env.STUDIO_TEST_FAULT === 'once' && !killed));
+      if (isFind) {
+        fs.appendFileSync(process.env.STUDIO_TEST_TRACE,
+          JSON.stringify({ pid: child.pid, id: request.id, crash }) + '\n');
+      }
+      if (crash) {
+        killed++;
+        // Do not deliver a response. Force the real exit/disconnect events.
+        child.kill();
+        return true;
+      }
+      return send.call(this, request, ...rest);
+    };
+    return child;
+  };
+}
+
+async function fixture(t, fault) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-mcp-'));
   const root = path.join(temp, 'main workspace');
   const tree = path.join(temp, 'fake worktree');
@@ -50,7 +81,17 @@ async function fixture(t) {
     TEMP: temp, TMP: temp, TMPDIR: temp, APPDATA: temp, LOCALAPPDATA: temp,
     ARGO_REPO_ROOT: tree, ARGO_EA_QEA: foreign, ARGO_NEO4J_DATABASE: 'unrelated',
   };
-  const proc = spawn(process.execPath, [server, root, primary, 'fixturedb', before], {
+  const argv = [server, root, primary, 'fixturedb', before];
+  const traceFile = path.join(temp, 'worker.jsonl');
+  if (fault) {
+    const preload = path.join(temp, 'observe-worker.cjs');
+    fs.writeFileSync(preload, '(' + observeWorker.toString() + ')();');
+    fs.writeFileSync(traceFile, '');
+    env.STUDIO_TEST_TRACE = traceFile;
+    env.STUDIO_TEST_FAULT = fault;
+    argv.unshift('--require', preload);
+  }
+  const proc = spawn(process.execPath, argv, {
     cwd: tree, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
   });
   const closed = once(proc, 'close');
@@ -60,8 +101,8 @@ async function fixture(t) {
   proc.stderr.on('data', chunk => { diagnostics = (diagnostics + chunk).slice(-500); });
   t.after(async () => {
     proc.stdin.end();
-    if (proc.exitCode === null) proc.kill();
-    await closed;
+    const force = setTimeout(() => proc.kill(), 2500);
+    try { await closed; } finally { clearTimeout(force); }
     reader.close();
     fs.rmSync(temp, { recursive: true, force: true });
   });
@@ -92,7 +133,8 @@ async function fixture(t) {
   assert.ok(init.capabilities.tools);
   send({ method: 'notifications/initialized', params: {} });
   const call = (name, args) => ask('tools/call', { name, arguments: args });
-  return { ask, call, primary, other, foreign, tree, before };
+  const trace = () => fs.readFileSync(traceFile, 'utf8').split('\n').filter(Boolean).map(s => JSON.parse(s));
+  return { ask, call, primary, other, foreign, tree, before, trace };
 }
 
 test('AT-studio-mcp-01 GIVEN a bound model WHEN requesting tools and mutations THEN expose only reads and reject writes without changing any QEA', async t => {
@@ -145,4 +187,75 @@ test('AT-studio-mcp-03 GIVEN an active session WHEN the primary QEA changes THEN
     assert.equal(reply.isError, true);
     assert.doesNotMatch(JSON.stringify(reply), /PRIMARY_SENTINEL|CHANGED_SENTINEL/);
   }
+});
+
+test('AT-studio-mcp-04 GIVEN a worker lost once WHEN reading THEN transparently retry on a new worker and retain the original model binding', async t => {
+  const { call, trace, primary, tree } = await fixture(t, 'once');
+  const bytes = checksum(primary);
+  const result = await call('qea_find', { query: 'SENTINEL' });
+  assert.ok(!result.isError, JSON.stringify(result));
+  assert.match(JSON.stringify(result.content), /PRIMARY_SENTINEL/);
+  assert.doesNotMatch(JSON.stringify(result.content), /FOREIGN_SENTINEL|OTHER_SENTINEL/);
+  const attempts = trace();
+  assert.deepEqual(attempts.map(a => a.crash), [true, false]);
+  assert.notEqual(attempts[0].pid, attempts[1].pid);
+  const denied = await call('qea_read_model', { kind: 'element', guid, workspaceRoot: tree });
+  assert.equal(denied.isError, true);
+  assert.equal(checksum(primary), bytes);
+});
+
+test('AT-studio-mcp-05 GIVEN persistently crashing workers WHEN reading THEN stop after three attempts, explain failure and keep stdio usable', async t => {
+  const { call, trace } = await fixture(t, 'always');
+  const result = await call('qea_find', { query: 'SENTINEL' });
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /连接|重试|服务|中断|断开|崩溃|worker|reconnect|retry|unavailable/i);
+  assert.doesNotMatch(result.content[0].text, /PRIMARY_SENTINEL|FOREIGN_SENTINEL/);
+  const attempts = trace();
+  assert.deepEqual(attempts.map(a => a.crash), [true, true, true]);
+  assert.equal(new Set(attempts.map(a => a.pid)).size, 3);
+  const next = await call('qea_read_model', { kind: 'element', guid });
+  assert.match(JSON.stringify(next.content), /PRIMARY_SENTINEL/);
+});
+
+test('AT-studio-mcp-06 GIVEN an invalid tool argument WHEN the application returns an error THEN do not replay it or restart the worker', async t => {
+  const { call, trace } = await fixture(t, 'observe');
+  const rejected = await call('qea_find', { query: ' ' });
+  assert.equal(rejected.isError, true);
+  assert.equal(trace().length, 1);
+  const result = await call('qea_find', { query: 'SENTINEL' });
+  assert.match(JSON.stringify(result.content), /PRIMARY_SENTINEL/);
+  const attempts = trace();
+  assert.equal(attempts.length, 2);
+  assert.equal(attempts[0].pid, attempts[1].pid);
+});
+
+test('AT-studio-mcp-07 GIVEN several complete requests followed by stdin EOF WHEN the client waits for stdout THEN drain buffered requests before shutting down', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-mcp-eof-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, 'primary.qea');
+  createModel(file, 'PRIMARY_SENTINEL');
+  const requests = [
+    { id: 1, method: 'initialize', params: {
+      protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'studio-eof-test', version: '1' },
+    } },
+    { method: 'notifications/initialized', params: {} },
+    { id: 2, method: 'tools/list', params: {} },
+    { id: 3, method: 'tools/call', params: { name: 'qea_find', arguments: { query: 'SENTINEL' } } },
+  ];
+  const result = spawnSync(process.execPath, [server, root, file, 'fixturedb', revision(file)], {
+    cwd: root, encoding: 'utf8', windowsHide: true, timeout: 15000, maxBuffer: 4 * 1024 * 1024,
+    env: {
+      PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOME: root, USERPROFILE: root,
+      TEMP: root, TMP: root, TMPDIR: root, APPDATA: root, LOCALAPPDATA: root,
+    },
+    input: requests.map(request => JSON.stringify({ jsonrpc: '2.0', ...request })).join('\n') + '\n',
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  const replies = result.stdout.trim().split(/\r?\n/).map(line => JSON.parse(line));
+  assert.deepEqual(replies.map(r => r.id), [1, 2, 3]);
+  for (const reply of replies) assert.ok(!reply.error && !reply.result?.isError, JSON.stringify(reply).slice(0, 300));
+  assert.ok(replies[0].result.capabilities.tools);
+  assert.deepEqual(replies[1].result.tools.map(tool => tool.name).sort(), expectedReads);
+  assert.match(JSON.stringify(replies[2].result.content), /PRIMARY_SENTINEL/);
 });

@@ -45,6 +45,9 @@ function peer(provider, scenario = {}) {
     else send({method:'item/agentMessage/delta',params:{threadId:sessionId,turnId:'turn',itemId:'item',delta:text}});
   }
   function complete() {
+    if(scenario.mcpFailure) send({method:'item/completed',params:{threadId:sessionId,turnId:'turn',
+      item:{type:'mcpToolCall',id:'lookup',server:'argo',tool:'queryNeo4jGraph',arguments:{},
+        status:'failed',result:null,error:{message:'Transport closed'},durationMs:45}}});
     delta('架构');
     delta('完成');
     if (acp) send({id:request.id,result:{stopReason:'end_turn'}});
@@ -130,6 +133,14 @@ function peer(provider, scenario = {}) {
     }),
   };
 }
+
+test('AT-agent-codex-19 GIVEN a failed MCP call WHEN the turn still completes THEN report the transport error independently of assistant text',async()=>{
+  const p=peer('codex',{mcpFailure:true});
+  await p.run();
+  const errors=p.events.filter(e=>e.type==='error');
+  assert.equal(errors.length,1);
+  assert.match(errors[0].text,/Transport closed/);
+});
 
 for (const provider of ['opencode','codex']) {
   const acp = provider==='opencode';

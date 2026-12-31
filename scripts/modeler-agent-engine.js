@@ -57,9 +57,17 @@ async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId
   signal?.addEventListener('abort',cancel,{once:true});
   const timeout=setTimeout(()=>fail(Error('Agent 响应超时')),probe?20000:3600000);
   proc.on('error',fail);
-  proc.on('close',code=>fail(Error(provider+' 进程退出 ('+code+')，请检查登录和本机配置')));
+  proc.on('close',(code,signal)=>{
+    const reason=provider+' 进程退出 ('+(signal||code)+') '+stderrReason;
+    if(!closed) fail(Error(reason));
+  });
   proc.stdin.on('error',fail);
-  proc.stderr.resume();
+  if(proc.pid) emit?.({type:'diagnostic',text:provider+' PID '+proc.pid+' 启动'});
+  let stderrReason='';
+  proc.stderr.on('data',chunk=>{
+    const hint=String(chunk).match(/Transport closed|ECONNRESET|EPIPE|ETIMEDOUT|out of memory|unauthorized|rate limit/i);
+    if(hint) stderrReason=hint[0];
+  });
   const send=obj=>{
     if(error||closed) return;
     proc.stdin.write(JSON.stringify({...(acp?{jsonrpc:'2.0'}:{}),...obj})+'\n');
@@ -151,11 +159,23 @@ async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId
     if(method==='session/update') {
       const u=p.update;
       if(u.sessionUpdate==='agent_message_chunk' && u.content?.type==='text') chunk(u.content.text);
+      if(u.sessionUpdate==='tool_call_update' && u.status==='failed' &&
+         /Transport closed|MCP 连接中断|模型基线已变化/i.test(JSON.stringify(u)))
+        emit({type:'error',text:'MCP 读取失败：'+(JSON.stringify(u).match(/Transport closed|MCP 连接中断|模型基线已变化/i)?.[0])});
       if(u.sessionUpdate==='tool_call') emit({type:'tool',text:u.title||u.kind});
     }
     if(method==='item/agentMessage/delta') {items.add(p.itemId);chunk(p.delta);}
     if(method==='item/started' && ['commandExecution','fileChange','mcpToolCall'].includes(p.item?.type))
       emit({type:'tool',text:p.item.command||p.item.tool||p.item.type});
+    if(method==='item/completed' && p.item?.type==='mcpToolCall') {
+      const item=p.item;
+      const reason=item.error?.message||item.result?.content?.find(c=>c.type==='text')?.text||'';
+      if(item.status==='failed'||item.error||item.result?.isError) {
+        const detail='MCP '+[item.server,item.tool].filter(Boolean).join('/')+'：'+String(reason||'工具调用失败').slice(0,400);
+        const fatal=/Transport closed|连接中断|模型基线已变化|EPIPE|ECONNRESET|MCP timeout/i.test(detail);
+        emit({type:fatal?'error':'tool',text:detail});
+      }
+    }
     if(method==='item/completed'&&p.item?.type==='agentMessage'&&!items.has(p.item.id)) chunk(p.item.text);
     if(method==='turn/completed') {
       if(p.turn.status==='completed') complete();
@@ -194,9 +214,10 @@ async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId
       await done;
     }
     if(error) throw error;
-    if(!text.trim()) throw Error('引擎没有返回内容');
+    if(!text.trim()) throw Error('引擎没有返回内容'+(stderrReason?' · '+stderrReason:''));
     return {sessionId,text};
   } finally {
+    if(proc.pid) emit?.({type:'diagnostic',text:provider+' PID '+proc.pid+(error?' 执行异常 '+(stderrReason||error.name):' 本轮结束')});
     closed=true;
     clearTimeout(timeout);
     signal?.removeEventListener('abort',cancel);

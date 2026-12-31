@@ -161,7 +161,7 @@ test('AT-delivery-07 GIVEN a project with an uncommitted QEA WHEN building and v
     process.env[key]=value;
   }
   const qeaPath=path.join(f.root,'work.qea');
-  const revision=require('../argo/scripts/qea-audit').revision(qeaPath);
+  const revision=require('../scripts/modeler-studio-revision').revision(qeaPath);
   const database=getDefaultNeo4jDatabaseName(f.root);
   const {id,cwd}=await f.build();
   assert.equal((await f.verify(id)).status,'review');
@@ -202,4 +202,45 @@ test('AT-delivery-09 GIVEN a legacy task without a source binding WHEN reopening
   await f.request('send',id,{message:'Recheck against the original project'});
   assert.equal((await f.settled(id)).status,'pending');
   assert.equal(f.calls.at(-1).resumeId,undefined);
+});
+
+test('AT-delivery-10 GIVEN a QEA baseline WHEN editing layout or model content THEN only semantic changes invalidate the revision',t=>{
+  const {revision}=require('../scripts/modeler-studio-revision');
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'studio-baseline-'));
+  const file=path.join(home,'model.qea');
+  t.after(()=>fs.rmSync(home,{recursive:true,force:true,maxRetries:4}));
+  fs.copyFileSync(path.resolve(__dirname,'../argo/defaults/EA-model-template.qea'),file);
+  const db=new DatabaseSync(file);
+  try {
+    db.exec(`
+      INSERT INTO t_object(Object_ID,Package_ID,Object_Type,Name,ea_guid) VALUES
+        (901,2,'Class','Order','{A}'),(902,2,'Class','Line','{B}');
+      INSERT INTO t_objecttests(Object_ID,Test,AcceptanceCriteria) VALUES (901,'Check','Valid order');
+      INSERT INTO t_attribute(Object_ID,Name,Type,ea_guid) VALUES (901,'count','int','{C}');
+      INSERT INTO t_connector(Connector_ID,Start_Object_ID,End_Object_ID,Connector_Type,Name,ea_guid)
+        VALUES (903,901,902,'Association','contains','{D}');
+      INSERT INTO t_diagram(Diagram_ID,Package_ID,Name,ea_guid) VALUES (904,2,'View','{E}');
+      INSERT INTO t_diagramobjects(Diagram_ID,Object_ID,RectLeft) VALUES (904,901,10),(904,902,90);
+      INSERT INTO t_diagramlinks(DiagramID,ConnectorID,Path) VALUES (904,903,'');
+    `);
+    const original=revision(file);
+    db.exec(`
+      UPDATE t_diagramobjects SET RectLeft=RectLeft+50,RectBottom=-170,Sequence=12;
+      UPDATE t_diagramlinks SET Path='20:-40;',Geometry='SX=1;';
+      UPDATE t_diagram SET ModifiedDate='2050-01-01',Scale=80;
+    `);
+    assert.equal(revision(file),original,'moving and routing must preserve task evidence');
+    for(const sql of [
+      "UPDATE t_objecttests SET AcceptanceCriteria='Reject empty order'",
+      "UPDATE t_attribute SET Type='long'",
+      "UPDATE t_connector SET Name='includes'",
+      "UPDATE t_package SET Name='Sales' WHERE Package_ID=2",
+      "UPDATE t_object SET Package_ID=1 WHERE Object_ID=902",
+      "DELETE FROM t_diagramobjects WHERE Object_ID=902",
+    ]) {
+      const before=revision(file);
+      db.exec(sql);
+      assert.notEqual(revision(file),before,sql);
+    }
+  } finally {db.close();}
 });

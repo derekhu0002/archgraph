@@ -78,7 +78,7 @@ function createStudio(project,dir,execute=runEngine) {
       save(s);
     }
   }
-  const revision=()=>require('../argo/scripts/qea-audit').revision(project.qeaPath);
+  const revision=()=>require('./modeler-studio-revision').revision(project.qeaPath);
   function binding(version) {
     const local=path.join(workspaceRoot,'.argo','.env');
     const entries=fs.existsSync(local)?require('../argo/scripts/repositoryArgoEnvironment')
@@ -106,8 +106,12 @@ function createStudio(project,dir,execute=runEngine) {
     const signal=job.controller.signal;
     const parent=s.parent&&get(s.parent);
     const check=()=>{if(signal.aborted||closed) throw Error('已取消');};
+    let streamed='',failure='';
     const emit=e=>{
       if(signal.aborted||closed) return;
+      if(e.type==='error') {failure=String(e.text||'MCP 请求失败');return;}
+      if(e.type==='diagnostic') {record(s,'运行诊断',e.text);return;}
+      if(e.type==='text') streamed+=e.text;
       const last=s.messages.at(-1);
       if(e.type==='text'&&last?.role==='assistant') last.text+=e.text;
       else s.messages.push({role:e.type==='tool'?'tool':'assistant',text:String(e.text||'')});
@@ -173,14 +177,23 @@ function createStudio(project,dir,execute=runEngine) {
       check();
       if(parent && (!result.sessionId || result.sessionId===parent.resumeId)) throw Error('验收必须使用独立的新会话');
       s.resumeId=result.sessionId||s.resumeId;
-      if(s.messages.at(-1)?.role!=='assistant'||!s.messages.at(-1).text.endsWith(result.text)) {
-        s.messages.push({role:'assistant',text:result.text});
+      if(!streamed || (!streamed.endsWith(result.text) && streamed.trim()!==result.text.trim())) {
+        s.messages.push({role:'assistant',text:result.text.startsWith(streamed)?result.text.slice(streamed.length):result.text});
       }
+      if(failure) throw Error(failure);
       const answer=jsonAnswer(result.text);
       if(s.mode==='design'&&answer?.mutations) {
         const batch=answer.mutations;
-        if(!Array.isArray(batch)||!batch.length||batch.length>100||batch.some(m=>!allowed.has(m?.type))) throw Error('变更提议包含不支持的操作');
-        await project.mutate(batch,true,s.revision);
+        if(!Array.isArray(batch)) throw Error('提议格式无效，mutations 必须是数组');
+        if(!batch.length) {
+          s.status='complete';
+          s.messages.push({role:'system',text:'没有模型变更，无需审批。'});
+          return;
+        }
+        if(batch.length>100) throw Error('提议超过 100 项，请拆分后重试');
+        const unknown=batch.filter(m=>!allowed.has(m?.type));
+        if(unknown.length) throw Error('变更提议包含不支持的操作：'+unknown.map(m=>m?.type||'缺少类型').join('、'));
+        await project.mutate(batch,true,undefined,undefined,s.revision);
         check();
         s.proposal=batch;
         s.status='proposed';
@@ -303,7 +316,7 @@ function createStudio(project,dir,execute=runEngine) {
       if(!matches(s,revision())) throw Error('提议的架构来源或版本已变化，请重新生成');
       s.status='applying';save(s);
       try {
-        await project.mutate(s.proposal,false,s.revision,{actor:s.agent||s.provider,task:s.id,reason:s.title});
+        await project.mutate(s.proposal,false,undefined,{actor:s.agent||s.provider,task:s.id,reason:s.title},s.revision);
         const changed=s.proposal.map(m=>m.guid||m.element?.ea_guid||m.diagram?.ea_guid||m.relationship?.ea_guid).filter(Boolean);
         s.changed=[...new Set([...(s.changed||[]),...changed])];
         record(s,'批准写入 QEA',changed.join(' · '));

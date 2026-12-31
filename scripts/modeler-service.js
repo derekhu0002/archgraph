@@ -210,14 +210,14 @@ function createProject(options) {
     };
   }
 
-  async function mutate(mutations, dryRun, expectedRevision, agentAudit) {
+  async function mutate(mutations, dryRun, expectedRevision, agentAudit, studioRevision) {
     refreshTechnology();
     if (context.blocked) throw new HttpError(409,'缺少必需的 MDG 技术，请先在文件菜单中配置');
     return applyModelerMutations({
       qeaPath,
       workspaceRoot,
       mutations,
-      expectedRevision,agentAudit,
+      expectedRevision,agentAudit,studioRevision,
       dryRun,
       context,
       lockOptions: options.lockOptions,
