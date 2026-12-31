@@ -405,6 +405,13 @@ test('AT-agent-native-config GIVEN an inherited OpenCode configuration WHEN bind
 });
 
 for(const provider of ['codex','opencode']) {
+  test('AT-Studio-snapshot-'+provider+' GIVEN a Studio session WHEN launching MCP THEN pass its persistent ID',async()=>{
+    const p=peer(provider,{architecture:{...boundModel,studioSessionId:'alpha'}});
+    await p.run();
+    const cmd=argoCommand(provider,p.invocation);
+    assert.equal(cmd[cmd.indexOf('--studio-session')+1],'alpha');
+  });
+
   test('AT-agent-write-'+provider+' GIVEN a bound project WHEN a write is requested THEN ask only inside the live turn and close the listener',async()=>{
     let bridge,before,during,closed=0;
     const endpoint='local-test-endpoint';

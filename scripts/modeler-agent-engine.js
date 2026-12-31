@@ -60,6 +60,7 @@ async function runSession({provider,cwd,model,prompt,signal,emit,approve,resumeI
   const argv=acp?['acp','--print-logs','--log-level','ERROR']:['app-server'];
   const command=architecture&&[process.execPath,path.join(__dirname,'modeler-studio-mcp.js'),
     architecture.workspaceRoot,architecture.qeaPath,architecture.database,architecture.revision];
+  if(command && architecture.studioSessionId) command.push('--studio-session',architecture.studioSessionId);
   if(command && mode==='ask') command.push('--live-consultation');
   else if(command && guard) command.push('--scope',JSON.stringify(guard));
   if(command) {

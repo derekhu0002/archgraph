@@ -169,6 +169,8 @@ test('AT-delivery-07 GIVEN a project with an uncommitted QEA WHEN building and v
   assert.equal((await f.verify(id)).status,'review');
   assert.equal(fs.existsSync(path.join(cwd,'work.qea')),false);
   assert.deepEqual(f.calls.map(c=>c.mode),['build','verify']);
+  assert.equal(f.calls[0].architecture.studioSessionId,id);
+  assert.notEqual(f.calls[1].architecture.studioSessionId,id);
   for(const call of f.calls) {
     assert.equal(call.cwd,cwd);
     assert.notEqual(call.cwd,f.root);

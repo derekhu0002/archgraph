@@ -567,7 +567,9 @@ test('AT-studio-task GIVEN a build requiring approval WHEN explicitly allowing i
     revision: require('../scripts/modeler-studio-revision').revision(file),
   };
   const checkBinding = async ({ cwd, architecture }) => {
-    assert.deepEqual(architecture, expectedArchitecture);
+    const {studioSessionId,...bindingFields}=architecture;
+    assert.match(studioSessionId,/^[0-9a-f-]{36}$/);
+    assert.deepEqual(bindingFields, expectedArchitecture);
     await setMore(page);
     const binding = page.locator('#studio-binding');
     await binding.waitFor();

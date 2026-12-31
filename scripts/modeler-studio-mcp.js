@@ -11,7 +11,13 @@ const boundKeys=new Set(['workspaceRoot','sessionWorkspaceRoot','projectId','arc
   'qeaPath','qea','graphPath','graphKey','database','databaseName','neo4jDatabase','repoRoot']);
 
 async function serve(root,qea,database,revision,...options) {
-  let endpoint;
+  let endpoint, snapshotSession;
+  if(options[0]==='--studio-session') {
+    options.shift();
+    const id=options.shift();
+    if(!id || !/^[a-zA-Z0-9_-]{1,128}$/.test(id)) throw Error('Invalid Studio session');
+    snapshotSession='studio:'+id;
+  }
   if(options.at(-2)==='--studio-approval') {
     endpoint=options.pop();
     options.pop();
@@ -188,6 +194,9 @@ async function serve(root,qea,database,revision,...options) {
        (args.workspaceRoot!==undefined&&(!path.isAbsolute(args.workspaceRoot)||real(args.workspaceRoot)!==home)))
       throw Error('禁止覆盖 Studio 已绑定的架构数据源');
     const bound={...args};
+    // The host's per-run sessionId may change or be shared by unrelated conversations.
+    if(snapshotSession && ['qea_read_model','qea_read_changes'].includes(tool.name))
+      bound.sessionId=snapshotSession;
     delete bound.workspaceRoot;
     if(tool.inputSchema?.properties?.workspaceRoot) bound.workspaceRoot=root;
     req.params.arguments=bound;

@@ -152,50 +152,22 @@ async function fixture(t, fault, live = false, approval = false) {
     env.STUDIO_TEST_FILE = primary;
     argv.unshift('--require', preload);
   }
-  const proc = spawn(process.execPath, argv, {
-    cwd: tree, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
+  let current;
+  t.after(async()=>{
+    await current?.close();
+    fs.rmSync(temp,{recursive:true,force:true});
   });
-  const closed = once(proc, 'close');
-  const reader = createInterface({ input: proc.stdout, crlfDelay: Infinity });
-  const lines = reader[Symbol.asyncIterator]();
-  let id = 0, diagnostics = '';
-  proc.stderr.on('data', chunk => { diagnostics = (diagnostics + chunk).slice(-500); });
-  t.after(async () => {
-    proc.stdin.end();
-    const force = setTimeout(() => proc.kill(), 2500);
-    try { await closed; } finally { clearTimeout(force); }
-    reader.close();
-    fs.rmSync(temp, { recursive: true, force: true });
-  });
-  function send(body) { proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...body }) + '\n'); }
-  async function ask(method, params = {}) {
-    const n = ++id;
-    send({ method, params, id: n });
-    let timer;
-    try {
-      const timeout = new Promise((_, reject) => {
-        timer = setTimeout(() => reject(Error('No stdio reply for ' + method + ': ' + diagnostics)), 12000);
-      });
-      while (true) {
-        const line = await Promise.race([lines.next(), timeout]);
-        assert.ok(!line.done, 'MCP exited before replying to ' + method + ': ' + diagnostics);
-        const message = JSON.parse(line.value);
-        if (message.id === undefined) continue;
-        assert.equal(message.jsonrpc, '2.0');
-        assert.equal(message.id, n);
-        assert.equal(message.error, undefined, JSON.stringify(message.error));
-        return message.result;
-      }
-    } finally { clearTimeout(timer); }
+  async function restart(session) {
+    await current?.close();
+    const args=session ? [server,root,primary,'fixturedb',revision(primary),
+      '--studio-session',session,'--live-consultation'] : argv;
+    current=connect(args,tree,env);
+    await current.ready;
+    return current;
   }
-  const init = await ask('initialize', {
-    protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'studio-boundary-test', version: '1' },
-  });
-  assert.ok(init.capabilities.tools);
-  send({ method: 'notifications/initialized', params: {} });
-  const call = (name, args) => ask('tools/call', { name, arguments: args });
+  const {ask,call}=await restart();
   const trace = () => fs.readFileSync(traceFile, 'utf8').split('\n').filter(Boolean).map(s => JSON.parse(s));
-  return { ask, call, primary, other, foreign, tree, before, trace };
+  return { ask, call, primary, other, foreign, tree, before, trace, restart };
 }
 
 const writeName = 'qea_apply_mutations';
@@ -446,4 +418,67 @@ test('AT-studio-mcp-live GIVEN the real approval channel and native worker WHEN 
   assert.ok(requests[1].detail.includes(primary));
   assert.match(JSON.stringify(await call('qea_read_model',{kind:'element',guid})),/APPROVED_SENTINEL/);
   assert.deepEqual([other,foreign].map(checksum),originals);
+});
+
+function connect(argv,tree,env) {
+  const proc = spawn(process.execPath, argv, {
+    cwd: tree, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
+  });
+  const closed = once(proc, 'close');
+  const reader = createInterface({ input: proc.stdout, crlfDelay: Infinity });
+  const lines = reader[Symbol.asyncIterator]();
+  let id = 0, diagnostics = '';
+  proc.stderr.on('data', chunk => { diagnostics = (diagnostics + chunk).slice(-500); });
+  async function close() {
+    proc.stdin.end();
+    const force = setTimeout(() => proc.kill(), 2500);
+    try { await closed; } finally { clearTimeout(force); }
+    reader.close();
+  }
+  function send(body) { proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...body }) + '\n'); }
+  async function ask(method, params = {}) {
+    const n = ++id;
+    send({ method, params, id: n });
+    let timer;
+    try {
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(Error('No stdio reply for ' + method + ': ' + diagnostics)), 12000);
+      });
+      while (true) {
+        const line = await Promise.race([lines.next(), timeout]);
+        assert.ok(!line.done, 'MCP exited before replying to ' + method + ': ' + diagnostics);
+        const message = JSON.parse(line.value);
+        if (message.id === undefined) continue;
+        assert.equal(message.jsonrpc, '2.0');
+        assert.equal(message.id, n);
+        assert.equal(message.error, undefined, JSON.stringify(message.error));
+        return message.result;
+      }
+    } finally { clearTimeout(timer); }
+  }
+  const ready = ask('initialize', {
+    protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'studio-boundary-test', version: '1' },
+  }).then(init=>{
+    assert.ok(init.capabilities.tools);
+    send({ method: 'notifications/initialized', params: {} });
+  });
+  const call = (name, args) => ask('tools/call', { name, arguments: args });
+  return {ask,call,ready,close};
+}
+
+test('AT-Studio-snapshot GIVEN one draft WHEN a new MCP process resumes a Studio conversation THEN only that conversation can recover the delta',async t=>{
+  const {restart,primary}=await fixture(t,null,true);
+  const first=await restart('alpha');
+  const read=await first.call('qea_read_model',{kind:'element',guid,sessionId:'host-one'});
+  const since=JSON.parse(read.content[0].text).draftRevision;
+  assert.ok(since);
+  const db=new DatabaseSync(primary);
+  try { db.prepare('UPDATE t_object SET Name=? WHERE ea_guid=?').run('UPDATED',guid); }
+  finally { db.close(); }
+  const other=await restart('beta');
+  const delta=async (client,sessionId)=>JSON.parse((await client.call('qea_read_changes',{since,sessionId})).content[0].text);
+  assert.equal((await delta(other,'host-one')).baselineKnown,false);
+  const result=await delta(await restart('alpha'),'host-two');
+  assert.equal(result.baselineSource,'session-sidecar');
+  assert.ok(result.changes.updated.some(item=>item.ea_guid===guid));
 });

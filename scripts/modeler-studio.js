@@ -219,7 +219,7 @@ function createStudio(project,dir,execute=runEngine) {
         parent?'原任务及补充要求：'+JSON.stringify(parent.messages.filter(m=>m.role==='user').map(m=>m.text))+
           '；基准提交：'+parent.base+'；请自行核实变更。':'',
       ].filter(Boolean).join('\n');
-      const result=await execute({cwd,architecture:s.architecture,guard:s.guard,provider:s.provider,model:s.model,mode:s.mode,prompt,signal,emit,approve,onSession,resumeId:s.resumeId});
+      const result=await execute({cwd,architecture:s.architecture && {...s.architecture,studioSessionId:s.id},guard:s.guard,provider:s.provider,model:s.model,mode:s.mode,prompt,signal,emit,approve,onSession,resumeId:s.resumeId});
       check();
       if(parent && (!result.sessionId || result.sessionId===parent.resumeId)) throw Error('验收必须使用独立的新会话');
       s.resumeId=result.sessionId||s.resumeId;
