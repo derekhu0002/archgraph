@@ -16,7 +16,7 @@ function executable(provider) {
   }
 }
 
-async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId,spawn=launch,mode='ask',probe=false,onSession,architecture}) {
+async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId,spawn=launch,mode='ask',probe=false,onSession,architecture,guard}) {
   if(!['codex','opencode'].includes(provider)) throw Error('不支持此引擎');
   if(signal?.aborted) throw Error('已取消');
   const acp=provider==='opencode', build=mode==='build';
@@ -28,6 +28,7 @@ async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId
   const command=architecture&&[process.execPath,path.join(__dirname,'modeler-studio-mcp.js'),
     architecture.workspaceRoot,architecture.qeaPath,architecture.database,architecture.revision];
   if(command && mode==='ask') command.push('--live-consultation');
+  else if(command && guard) command.push('--scope',JSON.stringify(guard));
   if(command) {
     delete env.ARGO_NEO4J_DATABASE;
     delete env.ARGO_WORKSPACE_ROOT_TRUSTED;

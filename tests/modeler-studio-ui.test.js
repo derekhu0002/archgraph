@@ -337,6 +337,39 @@ test('AT-studio-design GIVEN a proposed element rename WHEN only layout changes 
   } finally { saved.close(); }
 });
 
+test('AT-studio-scoped-design GIVEN a rename WHEN unrelated data changes before approval THEN apply safely without undoing it',async t=>{
+  const {page,send,guid,snapshot,file}=await studio(t,async ({emit})=>renameProposal(guid,emit));
+  await send('design','Rename selected');
+  await page.waitForSelector('#studio-apply:enabled');
+  const db=new DatabaseSync(file);
+  try {
+    db.exec("INSERT INTO t_object(Package_ID,Object_Type,Name,ea_guid) VALUES(2,'Class','Separate','{OTHER}')");
+    page.once('dialog',d=>d.accept());
+    const response=page.waitForResponse(r=>r.url().endsWith('/api/modeler/studio')&&r.request().postDataJSON()?.action==='apply');
+    await page.click('#studio-apply');
+    assert.equal((await response).status(),200);
+    assert.equal(snapshot().name,'ReviewedGateway');
+    assert.equal(db.prepare("SELECT Name FROM t_object WHERE ea_guid='{OTHER}'").get().Name,'Separate');
+  } finally {db.close();}
+});
+
+test('AT-studio-write-target GIVEN a design touching another element WHEN that target changes THEN refuse to overwrite it',async t=>{
+  const target='{'+randomUUID().toUpperCase()+'}';
+  const {page,send,file}=await studio(t,async ({emit})=>renameProposal(target,emit));
+  const db=new DatabaseSync(file);
+  try {
+    db.prepare("INSERT INTO t_object(Package_ID,Object_Type,Name,ea_guid) VALUES(2,'Class','Separate',?)").run(target);
+    await send('design','Propose a change to another object');
+    await page.waitForSelector('#studio-apply:enabled');
+    db.prepare("UPDATE t_object SET Name='ConcurrentEdit' WHERE ea_guid=?").run(target);
+    page.once('dialog',d=>d.accept());
+    const response=page.waitForResponse(r=>r.url().endsWith('/api/modeler/studio')&&r.request().postDataJSON()?.action==='apply');
+    await page.click('#studio-apply');
+    assert.ok([400,409].includes((await response).status()));
+    assert.equal(db.prepare('SELECT Name FROM t_object WHERE ea_guid=?').get(target).Name,'ConcurrentEdit');
+  } finally {db.close();}
+});
+
 test('AT-studio-stale GIVEN an outstanding proposal WHEN a different client edits the model THEN reject the stale proposal without losing that edit', async t => {
   const { page, send, guid, snapshot, base } = await studio(t, async ({ emit }) => renameProposal(guid, emit));
   await send('design', 'Suggest a rename');
@@ -381,6 +414,7 @@ test('AT-studio-task GIVEN a build requiring approval WHEN explicitly allowing i
     await binding.waitFor();
     if (!await binding.evaluate(n => n.open)) await binding.locator('summary').click();
     const visible = await binding.innerText();
+    assert.match(visible,/所选对象.*直接依赖/);
     for (const value of [...Object.values(expectedArchitecture), cwd]) {
       assert.ok(visible.includes(value), 'Missing ' + value + ' in ' + visible);
     }

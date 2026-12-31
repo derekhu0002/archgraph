@@ -1731,8 +1731,12 @@ async function applyModelerMutations(options = {}) {
 
   const execute = () => withDb(qeaPath, (db) => {
     // Check the Studio baseline inside BEGIN IMMEDIATE, including preview.
-    if(options.studioRevision && require('./modeler-studio-revision').fromDb(db)!==options.studioRevision)
-      throw Object.assign(Error('架构内容已变化，请重新生成提议'),{code:'QEA_STALE'});
+    if(options.studioRevision) {
+      const audit=require('./modeler-studio-revision');
+      const expected=options.studioRevision;
+      if(!audit.matches(audit.capture(db),expected.revision || expected,expected.guard))
+        throw Object.assign(Error('设计涉及的架构内容已变化，请重新生成提议'),{code:'QEA_STALE'});
+    }
     const finish = !dryRun && require('../argo/scripts/qea-audit').begin(db,options.agentAudit?'agent':'modeler',options.agentAudit||{
       reason: mutations.map(m=>m?.type).join(', ')
     },options.expectedRevision);

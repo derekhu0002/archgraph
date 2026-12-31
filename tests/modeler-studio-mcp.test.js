@@ -89,7 +89,8 @@ async function fixture(t, fault, live = false) {
     ARGO_REPO_ROOT: tree, ARGO_EA_QEA: foreign, ARGO_NEO4J_DATABASE: 'unrelated',
   };
   const argv = [server, root, primary, 'fixturedb', before];
-  if (live) argv.push('--live-consultation');
+  if (live==='scoped') argv.push('--scope', JSON.stringify(require('../scripts/modeler-studio-revision').baseline(primary).guard([guid])));
+  else if (live) argv.push('--live-consultation');
   const traceFile = path.join(temp, 'worker.jsonl');
   if (fault) {
     const preload = path.join(temp, 'observe-worker.cjs');
@@ -223,6 +224,17 @@ test('AT-studio-mcp-09 GIVEN a live read WHEN the model changes before delivery 
   assert.match(JSON.stringify(result.content), /NEW_SENTINEL/);
   assert.doesNotMatch(JSON.stringify(result.content), /PRIMARY_SENTINEL/);
   assert.match(JSON.stringify(result.content), /模型版本已变化/);
+});
+
+test('AT-studio-mcp-10 GIVEN a scoped task WHEN unrelated then related edits occur THEN allow only the former', async t=>{
+  const {call,primary}=await fixture(t,null,'scoped');
+  const db=new DatabaseSync(primary);
+  try {
+    db.exec("INSERT INTO t_object(Package_ID,Object_Type,Name,ea_guid) VALUES(2,'Class','Other','{OTHER}')");
+    assert.match(JSON.stringify(await call('qea_read_model',{kind:'element',guid})),/PRIMARY_SENTINEL/);
+    db.prepare('UPDATE t_object SET Name=? WHERE ea_guid=?').run('Conflict',guid);
+    assert.equal((await call('qea_read_model',{kind:'element',guid})).isError,true);
+  } finally {db.close();}
 });
 
 test('AT-studio-mcp-04 GIVEN a worker lost once WHEN reading THEN transparently retry on a new worker and retain the original model binding', async t => {

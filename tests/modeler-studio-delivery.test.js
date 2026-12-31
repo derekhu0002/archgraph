@@ -206,6 +206,77 @@ test('AT-delivery-09 GIVEN a legacy task without a source binding WHEN reopening
   assert.equal(f.calls.at(-1).resumeId,undefined);
 });
 
+function scopedFixture(t) {
+  const f=fixture(t);
+  const file=path.join(f.root,'work.qea');
+  const db=new DatabaseSync(file);
+  try {
+    db.exec(`
+      INSERT INTO t_object(Object_ID,Package_ID,Object_Type,Name,ea_guid) VALUES
+        (901,2,'Class','Order','A'),(902,2,'Class','Unrelated','B'),(903,2,'Class','Pricing','C');
+      INSERT INTO t_connector(Connector_ID,Start_Object_ID,End_Object_ID,Connector_Type,Name,ea_guid)
+        VALUES (904,901,903,'Dependency','requires','AC');
+    `);
+  } finally {db.close();}
+  let changes=0;
+  f.change=guid=>{
+    const writer=new DatabaseSync(file);
+    try {
+      const result=writer.prepare('UPDATE t_object SET Name=? WHERE ea_guid=?').run('Edited '+guid+' '+(++changes),guid);
+      assert.equal(result.changes,1);
+    } finally {writer.close();}
+  };
+  f.listStatus=async id=>(await f.request('list')).sessions.find(s=>s.id===id).status;
+  return f;
+}
+
+test('AT-delivery-12 GIVEN delivery of A WHEN unrelated B changes throughout development and verification THEN allow acceptance until a direct dependency changes',async t=>{
+  const f=scopedFixture(t);
+  f.settings.duringRun=()=>f.change('B');
+  const {id}=await f.build();
+  f.change('B');
+  assert.equal(await f.listStatus(id),'pending');
+  assert.equal((await f.verify(id)).status,'review');
+  f.change('B');
+  assert.equal(await f.listStatus(id),'review');
+  assert.equal((await f.request('accept',id)).status,'accepted');
+  f.change('B');
+  assert.equal(await f.listStatus(id),'accepted');
+  f.change('C');
+  assert.equal(await f.listStatus(id),'stale');
+});
+
+test('AT-delivery-13 GIVEN a pending build of A WHEN A or its dependency C changes THEN block verification before starting the reviewer',async t=>{
+  const f=scopedFixture(t);
+  for(const guid of ['A','C']) {
+    const {id}=await f.build();
+    f.change(guid);
+    const calls=f.calls.length;
+    await assert.rejects(f.request('verify',id,{provider:'opencode'}));
+    assert.equal(f.calls.length,calls);
+    assert.equal(await f.listStatus(id),'stale');
+  }
+});
+
+test('AT-delivery-14 GIVEN an independent model review of A WHEN the QEA changes mid-review THEN mark only affected results stale',async t=>{
+  const f=scopedFixture(t);
+  for(const guid of ['B','C','A']) {
+    f.settings.duringRun=()=>f.change(guid);
+    const {id}=await f.request('send',null,{mode:'review',provider:'codex',refs:['A'],message:'Review Order'});
+    const result=await f.settled(id);
+    assert.equal(result.status,guid==='B'?'complete':'stale',guid+' '+JSON.stringify(result.messages));
+  }
+});
+
+test('AT-delivery-15 GIVEN verified work awaiting human acceptance WHEN the selected element changes THEN refuse acceptance and flag the review stale',async t=>{
+  const f=scopedFixture(t);
+  const {id}=await f.build();
+  assert.equal((await f.verify(id)).status,'review');
+  f.change('A');
+  await assert.rejects(f.request('accept',id));
+  assert.equal(await f.listStatus(id),'stale');
+});
+
 test('AT-delivery-11 GIVEN a semantic edit during execution WHEN asking or building THEN retain the read-only answer with a warning but block stale delivery',async t=>{
   const f=fixture(t);
   const {revision}=require('../scripts/modeler-studio-revision');
@@ -273,5 +344,33 @@ test('AT-delivery-10 GIVEN a QEA baseline WHEN editing layout or model content T
       db.exec(sql);
       assert.notEqual(revision(file),before,sql);
     }
+  } finally {db.close();}
+});
+
+test('AT-delivery-16 GIVEN a package task WHEN its diagram gains an external member THEN guard the membership and its semantic data',t=>{
+  const f=fixture(t);
+  const audit=require('../scripts/modeler-studio-revision');
+  const file=path.join(f.root,'work.qea');
+  const db=new DatabaseSync(file);
+  try {
+    db.exec(`
+      INSERT INTO t_package(Package_ID,Name,ea_guid) VALUES(911,'Scope','{P}');
+      INSERT INTO t_diagram(Diagram_ID,Package_ID,Name,ea_guid) VALUES(912,911,'Diagram','{D}');
+      INSERT INTO t_object(Object_ID,Package_ID,Object_Type,Name,ea_guid) VALUES (913,2,'Class','Outside','{X}');
+    `);
+    const check=()=>{
+      const before=audit.baseline(file);
+      const guard=before.guard(['{P}']);
+      assert.ok(guard);
+      return ()=>audit.matches(audit.baseline(file),before.revision,guard);
+    };
+    const membership=check();
+    db.exec('INSERT INTO t_diagramobjects(Diagram_ID,Object_ID,RectLeft) VALUES (912,913,20)');
+    assert.equal(membership(),false);
+    const member=check();
+    db.exec('UPDATE t_diagramobjects SET RectLeft=80 WHERE Diagram_ID=912');
+    assert.equal(member(),true);
+    db.exec("UPDATE t_object SET Name='Modified' WHERE Object_ID=913");
+    assert.equal(member(),false);
   } finally {db.close();}
 });

@@ -114,6 +114,8 @@ const DELIVERABLE_GUARDS = [
   ['FEATURE: Studio worktree read-only architecture binding', 'tests/modeler-studio-mcp.test.js'],
   ['FEATURE: Stable Studio model revision and transactional approval', 'tests/modeler-studio-ui.test.js'],
   ['FEATURE: Studio live read-only consultation on semantic updates', 'tests/modeler-studio-mcp.test.js'],
+  ['FEATURE: Scoped design approval and dependency conflicts', 'tests/modeler-studio-ui.test.js'],
+  ['FEATURE: Scoped task evidence across build and verification', 'tests/modeler-studio-delivery.test.js'],
   ['FEATURE: Studio MCP bounded worker recovery', 'tests/modeler-studio-mcp.test.js'],
   ['FEATURE: Studio workspace discovery and safe bootstrap', 'tests/modeler-studio-workspace.test.js'],
   ['FEATURE: Agent protocol adapters', 'tests/modeler-agent-engine.test.js'],

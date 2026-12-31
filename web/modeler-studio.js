@@ -123,8 +123,9 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
   function sourceText(s) {
     const a=s?.architecture;
     if(!a) return '';
+    const policy=s.mode==='ask'?'同源最新版本':s.guard?'所选对象、涉及的成员与直接依赖':'全模型';
     return ['代码目录  '+s.executionRoot,'主项目  '+a.workspaceRoot,'模型  '+a.qeaPath,
-      '图谱库  '+a.database,'QEA 基线  '+a.revision,'ARGO MCP  只读'].join('\n');
+      '图谱库  '+a.database,'QEA 基线  '+a.revision,'校验范围  '+policy,'ARGO MCP  只读'].join('\n');
   }
   function render(s) {
     current=s;

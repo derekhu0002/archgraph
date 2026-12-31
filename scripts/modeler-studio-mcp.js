@@ -6,7 +6,8 @@ const readline=require('node:readline');
 const reads=new Set(['getSystemArchitecture','getIntentElementContext','getArchitectureViewContext',
   'queryNeo4jGraph','memory_search','qea_read_model','qea_find','qea_read_changes','qea_semantic_search']);
 
-async function serve(root,qea,database,revision,policy) {
+async function serve(root,qea,database,revision,policy,encodedScope) {
+  const scope=policy==='--scope'?JSON.parse(encodedScope):null;
   const live=policy==='--live-consultation';
   let observed=revision;
   if(!path.isAbsolute(root)||!path.isAbsolute(qea)||!database||!revision) throw Error('Missing Studio binding');
@@ -91,10 +92,10 @@ async function serve(root,qea,database,revision,policy) {
   }
   function check() {
     if(real(root)!==home||real(qea)!==file) throw Error('Studio 架构来源已变化，请重新派发。');
-    const current=audit.revision(qea);
-    if(!live && current!==revision)
+    const base=audit.baseline(qea);
+    if(!live && !audit.matches(base,revision,scope))
       throw Error('Studio 模型基线已变化，请返回主项目刷新并重新派发。');
-    return current;
+    return base.revision;
   }
   async function handle(req) {
     if(req.id==null) return;
