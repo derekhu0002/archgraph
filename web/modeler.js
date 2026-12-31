@@ -4081,11 +4081,13 @@ function zoomCanvas(direction, absoluteScale) {
     const factor = direction > 0 ? graph.zoomFactor : 1 / graph.zoomFactor;
     const scale = Math.round((absoluteScale ?? view.scale * factor) * 100) / 100;
     if (!(scale > 0)) return;
-    // Keep the selected center at the same pixel, including after a manual pan.
-    const delta = 1 / scale - 1 / view.scale;
+    // Convert the selected center to model coordinates before changing the view.
+    const cx = (anchor.x + anchor.width / 2) / view.scale - view.translate.x;
+    const cy = (anchor.y + anchor.height / 2) / view.scale - view.translate.y;
+    const canvas = graph.container;
     view.scaleAndTranslate(scale,
-      view.translate.x + (anchor.x + anchor.width / 2) * delta,
-      view.translate.y + (anchor.y + anchor.height / 2) * delta);
+      (canvas.scrollLeft + canvas.clientWidth / 2) / scale - cx,
+      (canvas.scrollTop + canvas.clientHeight / 2) / scale - cy);
   } else if (absoluteScale != null) graph.zoomTo(absoluteScale);
   else if (direction > 0) graph.zoomIn();
   else graph.zoomOut();

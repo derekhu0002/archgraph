@@ -302,20 +302,26 @@ test('AT-modeler-t4-01：EA 风格外壳/菜单工具栏状态栏/搜索导航�
     assert.notEqual((await panTarget.boundingBox()).x, beforePan.x);
     await page.click('#map-fit');
 
-    // GIVEN a selected element WHEN zooming away from the pointer THEN its screen center stays fixed.
+    // GIVEN an off-center selected element WHEN zooming THEN move it to the viewport center.
     await panTarget.click();
+    const canvasBox=await page.locator('#graph-container').boundingBox();
     const anchor=await panTarget.boundingBox();
+    assert.ok(Math.hypot(anchor.x+anchor.width/2-canvasBox.x-canvasBox.width/2,
+      anchor.y+anchor.height/2-canvasBox.y-canvasBox.height/2)>10,'start off center');
     const checkAnchor=async action=>{
       const previous=await page.innerText('#zoom-display');
       await action();
       await page.waitForFunction(old=>document.querySelector('#zoom-display').textContent!==old,previous);
       const box=await panTarget.boundingBox();
+      const viewport=await page.locator('#graph-container').boundingBox();
       for(const [axis,size] of [['x','width'],['y','height']])
-        assert.ok(Math.abs(box[axis]-anchor[axis]+(box[size]-anchor[size])/2)<2, 'zoom anchor '+axis);
+        assert.ok(Math.abs(box[axis]-viewport[axis]+(box[size]-viewport[size])/2)<2, 'viewport center '+axis);
     };
-    const canvasBox=await page.locator('#graph-container').boundingBox();
     await page.mouse.move(canvasBox.x+35,canvasBox.y+35);
     await checkAnchor(()=>page.mouse.wheel(0,-100));
+    await page.mouse.down({button:'middle'});
+    await page.mouse.move(canvasBox.x+95,canvasBox.y+80,{steps:5});
+    await page.mouse.up({button:'middle'});
     await checkAnchor(()=>page.click('#map-out'));
     await checkAnchor(()=>menuClick(page,'#btn-zoom-in'));
     await checkAnchor(()=>page.locator('#map-scale').evaluate(input=>{
