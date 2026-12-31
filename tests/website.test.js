@@ -269,3 +269,16 @@ test('GIVEN either site language WHEN reaching a footer THEN readers can contact
     assert.equal(require(path.join(ROOT, 'docs/i18n', name + '.js')).translations.Contact, '联系方式');
   }
 });
+
+test('GIVEN a first launch WHEN reading setup THEN initialize before opening Studio and distinguish existing QEA files', () => {
+  for (const file of ['README.md', 'README.zh-CN.md', 'index.html', 'docs/getting-started.html', 'docs/studio.html']) {
+    const setup = readFileSync(path.join(ROOT, file), 'utf8').split('archgraph-argo modeler --choose')[0];
+    assert.ok(readFileSync(path.join(ROOT, file), 'utf8').includes('archgraph-argo modeler --choose'));
+    for (const term of ['argo-init', 'MDG', '.argo/ea/']) assert.ok(setup.includes(term), file + ' ' + term);
+    assert.match(setup, /existing|已有/i, file);
+  }
+  for (const page of ['index', 'getting-started', 'studio']) {
+    const catalog = require(path.join(ROOT,'docs/i18n', page + '.js')).translations;
+    assert.ok(Object.values(catalog).some(line => line.includes('MDG') && line.includes('初始化')), page);
+  }
+});

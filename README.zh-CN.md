@@ -19,6 +19,20 @@ argo-deploy
 
 `argo-deploy` 注册 `argo` 模型上下文协议（Model Context Protocol，MCP）服务端，为 GitHub Copilot、Cursor、OpenCode、DeepSeek Harness、OpenClaw 和 Codex 安装技能和规则。按提示配置 `~/.argo/.env` 后重启宿主。语义检索需要 Neo4j 和兼容 OpenAI 接口的 embedding 服务。
 
+### 首次使用新工作区
+
+在项目根目录执行以下命令。初始化时，QEA 投影步骤会根据项目本体生成 MDG 技术文件，供 Studio 加载图类型、工具箱和关系规则。自定义本体需要先准备兼容的初始图谱。
+
+```bash
+argo-init
+```
+
+也可以在 Studio 中选择新目录并确认初始化，Studio 会代为执行 `argo-init`。两种方式任选一种。
+
+**已有 QEA 文件？** 直接打开不会生成 MDG。请检查 `.argo/ea/` 下的 XML 是否匹配，并在「文件 → MDG 技术管理」中确认已启用。缺失时请先[检查或恢复 MDG](https://archgraph.org/docs/getting-started.html?lang=zh-CN#mdg)。重新运行 `argo-init` 会执行 QEA 全量投影，操作前先备份已有模型。
+
+### 打开 Studio
+
 ```bash
 archgraph-argo modeler --choose
 ```

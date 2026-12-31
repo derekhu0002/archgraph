@@ -2,6 +2,21 @@
 
 ((target) => {
   target.translations = {
+  "First use in a new workspace": "首次使用新工作区",
+  "Run argo-init from the project root before modeling. During QEA projection it generates the MDG technology XML from your ontology. Studio uses it for diagram types, Toolbox items and relationship rules.": "首次建模前，在项目根目录运行 argo-init。初始化期间，QEA 投影步骤会根据项目本体生成 MDG 技术 XML，供 Studio 加载图类型、工具箱条目和关系规则。",
+  "Alternatively, choose a new folder in Studio and confirm initialization. Studio runs argo-init for you. Use one method, not both.": "也可以在 Studio 中选择新工作区目录并确认初始化。Studio 会代为执行 argo-init，两种方式任选一种。",
+  "Existing QEA file?": "已有 QEA 文件？",
+  "Opening a file does not generate the MDG. Check for the matching XML in": "直接打开文件不会生成 MDG。请检查项目目录下的",
+  "before editing. If the technology is missing,": "是否有匹配的 XML。若缺少技术文件，",
+  "check the recovery steps": "请按恢复步骤处理",
+  "Check the MDG before opening an existing model": "打开已有模型前检查 MDG",
+  "In File → MDG Technology Management, check the required profiles and enable the matching technology. If the XML is available but unregistered, add it from the workspace or select its file path. Reopen the project and check the Toolbox.": "在「文件 → MDG 技术管理」中检查模型引用的 Profile，启用匹配的技术。若 XML 已存在但尚未注册，从工作区添加或指定文件路径。重新打开项目并检查工具箱。",
+  "If initialization was attempted, inspect qeaFullProjection in": "如果已经执行过初始化，请查看报告中的 qeaFullProjection 字段，报告位于",
+  "A skipped or failed projection may leave the technology unavailable. Check the target QEA and the project ontology.": "投影跳过或失败都可能导致技术不可用。请核对目标 QEA 和项目本体。",
+  "For an ArchGraph project with the original ontology, restore the matching XML from a backup or regenerate only the workspace MDG using the globally installed package. Run this command from the project root in PowerShell or Bash.": "如果 ArchGraph 项目仍保留原始本体，可从备份恢复匹配的 XML，或用全局安装的工具包只重新生成工作区 MDG。在项目根目录的 PowerShell 或 Bash 中运行以下命令。",
+  "Check the returned technologyPath. For a third-party model, obtain its original MDG from the model owner.": "检查返回的 technologyPath。对于第三方模型，请向模型所有者获取原始 MDG。",
+  "Back up an existing model before rerunning argo-init. It performs a full QEA projection and can change model data.": "对已有项目重新执行 argo-init 前先备份模型。该命令会执行 QEA 全量投影，可能改变模型数据。",
+  "With a custom ontology, prepare a compatible starter graph first.": "使用自定义本体时，请先准备与之匹配的初始图谱。",
   "Contact": "联系方式",
   "Documentation": "使用文档",
   "Get started · ArchGraph": "快速入门 · ArchGraph",

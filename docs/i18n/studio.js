@@ -2,6 +2,15 @@
 
 ((target) => {
   target.translations = {
+  "First use in a new workspace": "首次使用新工作区",
+  "Run argo-init from the project root before modeling. During QEA projection it generates the MDG technology XML from your ontology. Studio uses it for diagram types, Toolbox items and relationship rules.": "首次建模前，在项目根目录运行 argo-init。初始化期间，QEA 投影步骤会根据项目本体生成 MDG 技术 XML，供 Studio 加载图类型、工具箱条目和关系规则。",
+  "Alternatively, choose a new folder in Studio and confirm initialization. Studio runs argo-init for you. Use one method, not both.": "也可以在 Studio 中选择新工作区目录并确认初始化。Studio 会代为执行 argo-init，两种方式任选一种。",
+  "Existing QEA file?": "已有 QEA 文件？",
+  "Opening a file does not generate the MDG. Check for the matching XML in": "直接打开文件不会生成 MDG。请检查项目目录下的",
+  "before editing. If the technology is missing,": "是否有匹配的 XML。若缺少技术文件，",
+  "check the recovery steps": "请按恢复步骤处理",
+  "With a custom ontology, prepare a compatible starter graph first.": "使用自定义本体时，请先准备与之匹配的初始图谱。",
+  "Open Studio": "打开 Studio",
   "Contact": "联系方式",
   "Documentation": "使用文档",
   "ArchGraph Studio · User guide": "ArchGraph Studio · 用户指南",
@@ -59,7 +68,7 @@
   "Open the folder that owns the code and select the QEA file you want to edit. Use a disposable example while you learn.": "打开代码所在的文件夹，选择要编辑的 QEA 文件。初次练习建议使用示例项目，以免改动正式模型。",
   "Follow the": "请先按照",
   "installation guide": "安装指南",
-  ". Use Node.js 24.10 or later for all features, including SQL search. Run the command below from the project root.": "完成安装。使用 Node.js 24.10 或更高版本即可使用全部功能，包括 SQL 搜索。在项目根目录下运行上方命令。",
+  ". Use Node.js 24.10 or later for all features, including SQL search. Run the launch command above from the project root.": "完成安装。使用 Node.js 24.10 或更高版本即可使用全部功能，包括 SQL 搜索。在项目根目录下运行上方命令。",
   "In the opening dialog, click": "在启动对话框中，点击路径输入框右侧的",
   "Browse": "浏览",
   "to the right of the path field. Select an existing": "按钮，选择已有的",

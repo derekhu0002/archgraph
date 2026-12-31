@@ -56,6 +56,7 @@
     <div class="container">
       <p class="kicker">ArchGraph Studio</p>
       <h2>Start with a component.</h2>
+      <p><a href="#install">First project? Run argo-init to generate the MDG →</a></p>
       <p>Open a workspace and its Enterprise Architect <code>.qea</code> file. Sketch a component, connect its dependencies and write its test cases. Select the component to discuss the design with an agent or delegate a scoped task.</p>
       <p>Choose the engine and model, review tool permissions and follow the session from Studio. The QEA file holds your working model. Review changes before promoting them to the canonical graph.</p>
       <a class="read-more" href="docs/studio.html">Read the Studio guide →</a>
@@ -127,7 +128,7 @@
       <div class="term reveal">
         <div class="term-tabs">
           <button class="term-tab active" data-term="install" aria-pressed="true">Install</button>
-          <button class="term-tab" data-term="init" aria-pressed="false">Quick start</button>
+          <button class="term-tab" data-term="init" aria-pressed="false">Initialize</button>
         </div>
         <div class="term-body">
           <div class="term-bar">
@@ -146,7 +147,14 @@
           </div>
         </div>
       </div>
-      <p>For the full Studio experience use Node.js 24.10 or later. Sign in to Codex or OpenCode for AI tasks. Development tasks require a Git repository with an initial commit. After deployment, run this command in the project root.</p>
+      <p>For the full Studio experience use Node.js 24.10 or later. Sign in to Codex or OpenCode for AI tasks. Development tasks require a Git repository with an initial commit. After deployment, follow the steps below.</p>
+      <h3>First use in a new workspace</h3>
+      <p>Run argo-init from the project root before modeling. During QEA projection it generates the MDG technology XML from your ontology. Studio uses it for diagram types, Toolbox items and relationship rules.</p>
+      <pre class="code"><code>argo-init</code></pre>
+      <p>Alternatively, choose a new folder in Studio and confirm initialization. Studio runs argo-init for you. Use one method, not both.</p>
+      <p>With a custom ontology, prepare a compatible starter graph first.</p>
+      <p class="note"><strong>Existing QEA file?</strong> Opening a file does not generate the MDG. Check for the matching XML in <code>.argo/ea/</code> before editing. If the technology is missing, <a href="docs/getting-started.html#mdg">check the recovery steps</a>.</p>
+      <h3>Open Studio</h3>
       <pre class="code">archgraph-argo modeler --choose</pre>
 
       <p class="lead" style="margin-top:18px;">For context reads and writes, deduplication, and Enterprise Architect interop, <strong>Node.js is all you need</strong> — no database. The <strong>structural</strong> Cypher (Neo4j's graph query language) projection and all <strong>semantic</strong> Graph RAG additionally need a <strong>Neo4j</strong> instance and an OpenAI-compatible <strong>embedding</strong> endpoint; until those are configured, <code class="inline">argo-init</code>'s structural sync and semantic lifecycle <strong>report failed</strong> (the graph itself is still created).</p>

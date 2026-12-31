@@ -19,6 +19,20 @@ argo-deploy
 
 `argo-deploy` registers the `argo` MCP server (Model Context Protocol) and installs skills and rules for GitHub Copilot, Cursor, OpenCode, DeepSeek Harness, OpenClaw and Codex. Complete the settings in `~/.argo/.env` and restart your host. Configure Neo4j and an OpenAI-compatible embedding endpoint for semantic retrieval.
 
+### First use in a new workspace
+
+Run this command from the project root. During initialization, QEA projection generates the MDG technology XML from the project ontology. Studio uses it for diagram types, Toolbox items and relationship rules. For a custom ontology, prepare a compatible starter graph first.
+
+```bash
+argo-init
+```
+
+Alternatively, choose a new directory in Studio and confirm initialization. Studio runs `argo-init` for you. Pick one of these two paths.
+
+**Existing QEA file?** Opening it does not generate the MDG. Check the XML in `.argo/ea/` and confirm the matching technology is enabled in **File → MDG Technology Management**. If it is missing, [check or restore the MDG](https://archgraph.org/docs/getting-started.html?lang=en#mdg). Back up your model before rerunning `argo-init`, which performs a full QEA projection.
+
+### Open Studio
+
 ```bash
 archgraph-argo modeler --choose
 ```

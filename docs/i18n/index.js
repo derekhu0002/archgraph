@@ -2,6 +2,15 @@
 
 ((target) => {
   target.translations = {
+  "First use in a new workspace": "首次使用新工作区",
+  "Run argo-init from the project root before modeling. During QEA projection it generates the MDG technology XML from your ontology. Studio uses it for diagram types, Toolbox items and relationship rules.": "首次建模前，在项目根目录运行 argo-init。初始化期间，QEA 投影步骤会根据项目本体生成 MDG 技术 XML，供 Studio 加载图类型、工具箱条目和关系规则。",
+  "Alternatively, choose a new folder in Studio and confirm initialization. Studio runs argo-init for you. Use one method, not both.": "也可以在 Studio 中选择新工作区目录并确认初始化。Studio 会代为执行 argo-init，两种方式任选一种。",
+  "Existing QEA file?": "已有 QEA 文件？",
+  "Opening a file does not generate the MDG. Check for the matching XML in": "直接打开文件不会生成 MDG。请检查项目目录下的",
+  "before editing. If the technology is missing,": "是否有匹配的 XML。若缺少技术文件，",
+  "check the recovery steps": "请按恢复步骤处理",
+  "With a custom ontology, prepare a compatible starter graph first.": "使用自定义本体时，请先准备与之匹配的初始图谱。",
+  "Open Studio": "打开 Studio",
   "Contact": "联系方式",
   "ArchGraph — Architecture Driven Development": "ArchGraph — 架构驱动开发",
   "ArchGraph": "ArchGraph",
@@ -85,9 +94,10 @@
   "and installs the skills and rules into GitHub Copilot, Cursor, OpenCode, DeepSeek Harness,": "它还会为 GitHub Copilot、Cursor、OpenCode、DeepSeek Harness、",
   ", and": " 和",
   "(agents where the host supports them), then walks you through": "安装技能与规则（宿主支持时也会安装 Agent 定义），然后引导你配置",
-  "Quick start": "快速开始",
+  "Initialize": "初始化",
+  "First project? Run argo-init to generate the MDG →": "首次建模？先运行 argo-init 生成 MDG →",
   "Copy": "复制",
-  "For the full Studio experience use Node.js 24.10 or later. Sign in to Codex or OpenCode for AI tasks. Development tasks require a Git repository with an initial commit. After deployment, run this command in the project root.": "建议使用 Node.js 24.10 或更高版本体验 Studio 全部功能。使用 AI 任务前，请先登录 Codex 或 OpenCode。开发任务要求 Git 仓库至少有一次提交。部署完成后，在项目根目录运行以下命令。",
+  "For the full Studio experience use Node.js 24.10 or later. Sign in to Codex or OpenCode for AI tasks. Development tasks require a Git repository with an initial commit. After deployment, follow the steps below.": "建议使用 Node.js 24.10 或更高版本体验 Studio 全部功能。使用 AI 任务前，请先登录 Codex 或 OpenCode。开发任务要求 Git 仓库至少有一次提交。部署完成后，按以下步骤操作。",
   "For context reads and writes, deduplication, and Enterprise Architect interop,": "读取和写入上下文、去重以及与 Enterprise Architect 互操作时，",
   "Node.js is all you need": "有 Node.js 环境",
   "— no database. The": "即可，无需另配数据库。",
