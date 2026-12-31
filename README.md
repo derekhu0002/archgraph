@@ -2,28 +2,11 @@
 
 **Architecture Driven Development (ADD) for teams building software with AI agents.**
 
-[Install](#install) · [Studio guide](docs/studio.html) · [Build a graph](#build-your-own-graph) · [Why ArchGraph](#why-archgraph) · [Capabilities](#capabilities) · [Docs](#docs)
+**English** · [简体中文](README.zh-CN.md)　|　[Website](https://archgraph.org/?lang=en) · [Install](#install) · [Studio guide](https://archgraph.org/docs/studio.html?lang=en) · [Custom ontology](https://archgraph.org/docs/ontology.html?lang=en) · [Framework](https://archgraph.org/docs/capabilities.html?lang=en)
 
-A customer submits an order. The server saves it, but the response times out. **Can the client safely retry?** In ArchGraph Studio, you can define the answer on the **Order Service**, delegate the implementation from that element and return to it to inspect the evidence.
+In ArchGraph Studio, assign work directly from an architecture diagram. Select **Order Service**, specify a retry rule, ask Codex or OpenCode to implement it, then return to the component to review the test results and delivery history.
 
-## How to use
-
-| Step | What happens in Studio |
-| --- | --- |
-| **1 · Model** | Open the `.qea` working model. Select **Order Service** and record the idempotency rule as an acceptance test. |
-| **2 · Delegate** | Right-click the service and choose **Dispatch development task**. Ask Codex or OpenCode to implement the rule and its executable test. Studio creates a Git worktree from `HEAD` and keeps the architecture connection bound to the original project. |
-| **3 · Verify** | Choose **Independent verification** for independent verification in a fresh session. Have the reviewer reproduce the timeout and check the stored order count. Inspect the diff and evidence before choosing **Confirm acceptance**. |
-| **4 · Trace** | Open **Agent history** on the service to see linked tasks, agents and verification history. Record the delivery commit on the architecture element. |
-
-> **GIVEN** the service saved order `O-42` for key `K-17` but the client received no response<br>
-> **WHEN** the client retries the same order with `K-17`<br>
-> **THEN** return `O-42` and leave exactly one order in storage.
-
-After `argo-init`, ask your coding agent to locate the element, load its Skills and Rules, and run the test before and after changing the code. The intent graph is the single source of truth for the agreed design. Accepting the task records your decision. Integrate the worktree changes through your normal Git workflow.
-
-### Ask about earlier work
-
-Try asking *“Who verified order retries, and which failure did they reproduce?”* With your approval for each read, a Studio agent can list linked sessions (`studio_get_element_history`), search by text, agent or date (`studio_search_history`), then read selected user and assistant messages (`studio_get_session`). These tools cover the current project's Studio history. Links come from selected or recorded changed objects. A mention in chat alone does not create a link.
+[![ArchGraph Studio showing Order Service, its dependencies, properties and notes](docs/studio-images/windows.png)](https://archgraph.org/docs/studio.html?lang=en#windows)
 
 ## Install
 
@@ -42,6 +25,41 @@ archgraph-argo modeler --choose
 
 Select an existing `.qea` in the local browser window, or initialize a new workspace with the default ontology. From an existing project directory, `archgraph-argo modeler` opens the detected model. Use `--qea <file>` to select one explicitly.
 
+## Learn Studio by doing
+
+[The Studio manual](https://archgraph.org/docs/studio.html?lang=en) follows an order processing model through 16 lessons with 20 screenshots. Start at the beginning or jump to a task.
+
+| Goal | Tutorials |
+| --- | --- |
+| Set up a workspace | [Open a project](https://archgraph.org/docs/studio.html?lang=en#open) · [Dock windows](https://archgraph.org/docs/studio.html?lang=en#windows) · [Packages and diagrams](https://archgraph.org/docs/studio.html?lang=en#browser) |
+| Draw the architecture | [Use the Toolbox](https://archgraph.org/docs/studio.html?lang=en#toolbox) · [Navigate the canvas](https://archgraph.org/docs/studio.html?lang=en#diagram) · [Connect elements](https://archgraph.org/docs/studio.html?lang=en#connector) · [Edit attributes](https://archgraph.org/docs/studio.html?lang=en#properties) |
+| Organize a busy diagram | [Nested layout](https://archgraph.org/docs/studio.html?lang=en#layout) · [Route all connectors](https://archgraph.org/docs/studio.html?lang=en#routing) |
+| Explore the model | [SQL search](https://archgraph.org/docs/studio.html?lang=en#search) · [Trace dependencies](https://archgraph.org/docs/studio.html?lang=en#history) · [Compare with a baseline](https://archgraph.org/docs/studio.html?lang=en#audit) |
+| Deliver a change | [Specify a test](https://archgraph.org/docs/studio.html?lang=en#model) · [Delegate](https://archgraph.org/docs/studio.html?lang=en#delegate) · [Verify independently](https://archgraph.org/docs/studio.html?lang=en#verify) · [Agent history](https://archgraph.org/docs/studio.html?lang=en#trace) |
+
+Need a domain-specific vocabulary? [Extend the default ontology](https://archgraph.org/docs/ontology.html?lang=en#extend), then follow the [Team Graph walkthrough](https://archgraph.org/docs/case-team-graph.html?lang=en) to define types and test relationship direction.
+
+## How to use
+
+A customer submits an order. The server saves it, but the response times out. **Can the client safely retry?** In ArchGraph Studio, you can define the answer on the **Order Service**, delegate the implementation from that element and return to it to inspect the evidence.
+
+| Step | What happens in Studio |
+| --- | --- |
+| **1 · Model** | Open the `.qea` working model. Select **Order Service** and record the idempotency rule as an acceptance test. |
+| **2 · Delegate** | Right-click the service and choose **Dispatch development task**. Ask Codex or OpenCode to implement the rule and its executable test. Studio creates a Git worktree from `HEAD` and keeps the architecture connection bound to the original project. |
+| **3 · Verify** | Choose **Independent verification** to start a fresh review session. Have the reviewer reproduce the timeout and check the stored order count. Inspect the diff and evidence before choosing **Confirm acceptance**. |
+| **4 · Trace** | Open **Agent history** on the service to see linked tasks, agents and verification history. Record the delivery commit on the architecture element. |
+
+> **GIVEN** the service saved order `O-42` for key `K-17` but the client received no response<br>
+> **WHEN** the client retries the same order with `K-17`<br>
+> **THEN** return `O-42` and leave exactly one order in storage.
+
+After `argo-init`, ask your coding agent to locate the element, load its Skills and Rules, and run the test before and after changing the code. The intent graph is the single source of truth for the agreed design. Accepting the task records your decision. Integrate the worktree changes through your normal Git workflow.
+
+### Ask about earlier work
+
+Try asking *“Who verified order retries, and which failure did they reproduce?”* With your approval for each read, a Studio agent can list linked sessions (`studio_get_element_history`), search by text, agent or date (`studio_search_history`), then read selected user and assistant messages (`studio_get_session`). These tools cover the current project's Studio history. Links come from selected or recorded changed objects. A mention in chat alone does not create a link.
+
 ## Quick start
 
 [Build your own graph](#build-your-own-graph) with the default ontology or your own vocabulary. Semantic retrieval requires Neo4j and an embedding endpoint. Direct context reads, graph edits and local Enterprise Architect modeling work without them. Structural queries in **Cypher** (Neo4j's graph query language) require Neo4j.
@@ -56,7 +74,7 @@ ArchGraph is a **knowledge-graph framework** with an **ontology you define**. Pe
 
 ## Why ArchGraph
 
-A new agent can start with the Order Service, discover its contract and inspect the decisions that shaped it. Teams can change the vocabulary while keeping one MCP interface. ArchGraph treats the ontology as a **first-class, validated, runtime-resolved schema bundle**. [Compare approaches and operating costs](docs/capabilities.html#compare).
+A new agent can start with the Order Service, discover its contract and inspect the decisions that shaped it. Teams can change the vocabulary while keeping one MCP interface. ArchGraph treats the ontology as a **first-class, validated, runtime-resolved schema bundle**. [Compare approaches and operating costs](https://archgraph.org/docs/capabilities.html?lang=en#compare).
 
 ## Build your own graph
 
@@ -74,7 +92,7 @@ Choose one route after [installation](#install). Both establish an intent graph 
 1. Approve this Tier 3 schema change first. Ask the agent to consult the `ontologyAuthoring` contract from `queryNeo4jGraph` with `{"schema":true}` and the `ontology-authoring` skill. Edit only the workspace's `.argo/schema/`. Leave `~/.argo/schema/` unchanged.
 2. A bundle extending the default needs only `schema-bundle.config.json`. A **standalone** bundle needs a full `SystemArchitecture.schema.json` with `$defs` enums `archimateElementType` and `archimateRelationshipType`. Its **required** `schema-bundle.config.json` must declare `actorElementType` as an element type or `null` if the language has no actors. Missing this declaration fails closed and blocks validation and writes. Optional `schema-bundle.rules.json` adds endpoint constraints.
 3. Supply your own initial `design/KG/SystemArchitecture.json` with a root view and valid types. With a custom schema and no initial graph, `argo-init` stops with `NO_DEFAULT_GRAPH`. Run `argo-init` to validate the supplied graph.
-4. Preview, apply and validate as in Route A using **your** root view. [Follow the illustrated Team Graph walkthrough](docs/case-team-graph.html).
+4. Preview, apply and validate as in Route A using **your** root view. [Follow the illustrated Team Graph walkthrough](https://archgraph.org/docs/case-team-graph.html?lang=en).
 
 ![Team Graph example showing an agent, a team and service dependencies](docs/diagrams/team-graph-elements-relations.svg)
 
@@ -82,7 +100,7 @@ Choose one route after [installation](#install). Both establish an intent graph 
 
 An ontology defines the kinds of elements and relationships your team can model. A schema bundle in `.argo/schema/` drives validation, agent guidance and EA projection. Use `extends: "default"` to inherit **ArchiMate 3.2 + ARGO extensions**. ArchiMate is an enterprise-architecture modeling language. This repository adds a UML 2 state-machine profile through its own bundle.
 
-[Team Graph example](docs/case-team-graph.html) · [Prebuilt bundles](custom-schema/README.md) · [Ontology authoring](docs/ontology-authoring.md)
+[Team Graph example](https://archgraph.org/docs/case-team-graph.html?lang=en) · [Prebuilt bundles](custom-schema/README.md) · [Ontology authoring](docs/ontology-authoring.md)
 
 ## Ontology validation (optional)
 
@@ -127,9 +145,9 @@ The extension point is **open-closed**: any external validator that speaks the s
 
 ## Capabilities
 
-- [Tiered memory](docs/capabilities.html#memory) and [retrieval](docs/capabilities.html#retrieval) combine startup context, on-demand recall, an archive, semantic search and exact structural queries.
-- [Ontology](docs/ontology.html) and [quality checks](docs/capabilities.html#quality) support typed writes, deduplication, acceptance tests and commit traceability.
-- [EA interoperability](docs/capabilities.html#interop) and [host integration](docs/capabilities.html#harness) connect modeling tools and coding agents.
+- [Tiered memory](https://archgraph.org/docs/capabilities.html?lang=en#memory) and [retrieval](https://archgraph.org/docs/capabilities.html?lang=en#retrieval) combine startup context, on-demand recall, an archive, semantic search and exact structural queries.
+- [Ontology](https://archgraph.org/docs/ontology.html?lang=en) and [quality checks](https://archgraph.org/docs/capabilities.html?lang=en#quality) support typed writes, deduplication, acceptance tests and commit traceability.
+- [EA interoperability](https://archgraph.org/docs/capabilities.html?lang=en#interop) and [host integration](https://archgraph.org/docs/capabilities.html?lang=en#harness) connect modeling tools and coding agents.
 
 ## Supported Harnesses
 
@@ -165,7 +183,7 @@ DeepSeek Harness **cannot** do local cross-project reads because its bridge pins
 
 ## Docs
 
-- [Start](docs/getting-started.html) · [Studio](docs/studio.html) · [Ontology](docs/ontology.html) · [Framework](docs/capabilities.html)
+- [Start](https://archgraph.org/docs/getting-started.html?lang=en) · [Studio](https://archgraph.org/docs/studio.html?lang=en) · [Ontology](https://archgraph.org/docs/ontology.html?lang=en) · [Framework](https://archgraph.org/docs/capabilities.html?lang=en)
 - [Schema bundles / ontology decoupling](docs/schema-bundle-decoupling.md) · [Self-hosted embeddings](docs/self-hosted-embedding-deployment.md) · [MCP acceptance](docs/mcp-acceptance.md)
 - [Source code](https://github.com/derekhu0002/archgraph)
 
