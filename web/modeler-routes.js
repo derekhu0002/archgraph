@@ -137,7 +137,69 @@
     return usable[0] || [];
   }
 
-  function routes(a, b, obstacles = [], mode = 'auto', custom = []) {
+  // Stale waypoints can turn back along the same segment, or one pixel
+  // beside it. Distinguish that from a short step continuing forward.
+  function foldIndex(path) {
+    const side = (a,b,p) => (b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x);
+    const runs=[];
+    for(let i=1;i<path.length;i++) {
+      const p=path[i-1], q=path[i];
+      const x=q.x-p.x, y=q.y-p.y, length=Math.hypot(x,y);
+      if(length<1e-6) continue;
+      for(let j=runs.length-1;j>=0;j--) {
+        const r=runs[j];
+        if(j<runs.length-1 && side(r.p,r.q,p)*side(r.p,r.q,q)<0 &&
+            side(p,q,r.p)*side(p,q,r.q)<0) return i-1;
+        if (r.x*x+r.y*y >= -0.995*r.length*length) continue;
+        if (distance(r.q,p)<=4) return i-1;
+        // A detour can return to an earlier run without a proper crossing.
+        const project=v=>((v.x-r.p.x)*r.x+(v.y-r.p.y)*r.y)/r.length;
+        const overlap=Math.min(r.length,project(p))-Math.max(0,project(q));
+        if (overlap>.01 && Math.max(Math.abs(side(r.p,r.q,p)),Math.abs(side(r.p,r.q,q)))<=4*r.length)
+          return i-1;
+      }
+      runs.push({p,q,x,y,length});
+    }
+    return -1;
+  }
+  const folded=path=>foldIndex(path)>=0;
+
+  // A manual dock on the far side of a moved box must not route back through
+  // its own shape. Center placeholders are automatic perimeter intersections.
+  function inward(box,p,q) {
+    const eps=.01;
+    const normals=[];
+    if(Math.abs(p.x-box.x)<eps) normals.push(q.x-p.x);
+    if(Math.abs(p.x-box.x-box.width)<eps) normals.push(p.x-q.x);
+    if(Math.abs(p.y-box.y)<eps) normals.push(q.y-p.y);
+    if(Math.abs(p.y-box.y-box.height)<eps) normals.push(p.y-q.y);
+    return normals.length && normals.every(d=>d>eps);
+  }
+
+  function repair(a,b,path,mode,obstacles=[]) {
+    const last=path.length-1;
+    if(last<1 || (!folded(path) && !inward(a,path[0],path[1]) &&
+        !inward(b,path[last],path[last-1]))) return null;
+    // Recover only the rendered path. Preserve the original EA geometry for undo.
+    const s=center(a), t=center(b);
+    if(mode==='direct') return [s,t];
+    if(mode==='custom'||mode==='bezier') {
+      const pins=path.slice(1,-1).filter(p=>!inside(p,a)&&!inside(p,b));
+      // Remove only the offending turn. Keep unrelated hand-placed bends.
+      while (pins.length) {
+        const turn=foldIndex([s,...pins,t]);
+        if (turn<1) break;
+        pins.splice(turn-1,1);
+        if (turn>1 && turn<=pins.length && same(pins[turn-2],pins[turn-1])) pins.splice(turn-1,1);
+      }
+      return [s,...pins,t];
+    }
+    const natural=routes(a,b,obstacles,mode);
+    if(!folded([s,...natural,t])) return [s,...natural,t];
+    return [s,...automatic(s,t,a,b,obstacles,false),t];
+  }
+
+  function routes(a, b, obstacles = [], mode = 'auto', custom = [], onRepair) {
     if (!a || !b || mode === 'direct') return [];
     const s = center(a), t = center(b);
     const pins = custom.filter(p => Number.isFinite(p.x) && Number.isFinite(p.y) &&
@@ -183,6 +245,11 @@
           segment = automatic(p, q, source, target, avoid, false);
         }
         path.push(...segment, q);
+      }
+      if (folded(path)) {
+        const repaired = automatic(s, t, a, b, obstacles, false);
+        onRepair?.(repaired);
+        return repaired;
       }
       return compact(path);
     }
@@ -249,7 +316,7 @@
     const lead = (r, p, dir) => ({ ...p, [dir]: p[dir] + (p[dir] < center(r)[dir] ? -12 : 12) });
     const from = lead(a, s, first), to = lead(b, t, last);
     const blocks = obstacles.filter(r => !inside(s, r) && !inside(t, r));
-    const valid = path => path.every((p,i) => {
+    const valid = path => !folded(path) && path.every((p,i) => {
       if (!i) return true;
       const q = path[i-1];
       return aligned(p,q) && !crosses(p,q,a) && !crosses(p,q,b) && !blocks.some(r => crosses(p,q,r));
@@ -346,7 +413,7 @@
           if (same(p, q) || !aligned(p, q) || crosses(p, q, a) || crosses(p, q, b)) return;
           score += distance(p, q);
         }
-        if (score >= cost) return;
+        if (score >= cost || folded(path)) return;
         let blocked = false;
         for (const r of blocks) {
           for (let i = 1; i < path.length; i++) {
@@ -360,7 +427,7 @@
         if (blocked) return;
         for (let i = 1; i < path.length; i++) {
           score += penalty(path[i - 1], path[i]);
-          if (score >= cost) return;
+          if (score >= cost || folded(path)) return;
         }
         best = path;
         cost = score;
@@ -429,7 +496,7 @@
     });
   }
 
-  const api = { routes, insertBend, docked, withDocks, manualBends, batchRoute, adjustDocks };
+  const api = { routes, folded, repair, insertBend, docked, withDocks, manualBends, batchRoute, adjustDocks };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else globalThis.ModelerRoutes = api;
 })();

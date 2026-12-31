@@ -137,6 +137,7 @@ const DELIVERABLE_GUARDS = [
   ['FEATURE: ArchGraph Studio name and project repository in Help', 'tests/modeler-t4-e2e.test.js'],
   ['FEATURE: Selected element zoom anchor', 'tests/modeler-t4-e2e.test.js'],
   ['FEATURE: Live Pan and Zoom viewport drag', 'tests/modeler-t4-e2e.test.js'],
+  ['FEATURE: Connector reversal and terminal direction checks across styles', 'tests/modeler-routes.test.js'],
   ['FEATURE: Continuous Custom bend insertion and perimeter tracking', 'tests/modeler-t4-e2e.test.js'],
   ['FEATURE: Connector defaults and multi-selection routing shortcuts', 'tests/modeler-t4-e2e.test.js'],
   ['FEATURE: Ranked topology layouts and route captions', 'tests/modeler-view-layout.test.js'],

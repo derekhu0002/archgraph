@@ -75,6 +75,7 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
   const leader = el('label-leader');
   let links = new Map();
   const legacy = new WeakMap();
+  const displayedBends = new WeakMap();
   const parallel = new WeakMap();
 
   // Keep the same ordering across style changes, including opposite directions.
@@ -145,6 +146,7 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
   }
 
   function controls(link) {
+    if (displayedBends.has(link)) return displayedBends.get(link);
     if (drag?.link === link) return drag.points;
     if (slide?.link === link && slide.points) return slide.points;
     return legacy.get(link) || (link.points || []).map(p => ({ x: p.x, y: -p.y }));
@@ -197,7 +199,8 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
     const a = rect(source), b = rect(target);
     const active = slide?.link === link ? slide : null;
     const obstacles = [];
-    if (mode === 'auto') {
+    displayedBends.delete(link);
+    if (mode === 'auto' || mode.startsWith('orthogonal-') && controls(link).length) {
       for (const placed of state.currentDiagram.geometry.elements) {
         const cell = view.graph.getDataModel().getCell(vertexCellId(placed.ea_guid));
         const node = cell && view.getState(cell);
@@ -205,6 +208,28 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
       }
     }
     const bending = mode === 'custom' && drag?.link === link && drag.moved && source !== target;
+    buildPath(edge, result, {link,view,mode,a,b,obstacles,active,bending});
+    const center = r => ({x:r.x+r.width/2, y:r.y+r.height/2});
+    const end = edge.absolutePoints.at(-1);
+    const path = result.map(p=>p ? toModel(view,p) : center(a));
+    path.push(end ? toModel(view,end) : center(b));
+    const fixed = window.ModelerRoutes.repair(a,b,path,mode,obstacles);
+    if (fixed) {
+      // Let MaxGraph clip the new first and last legs against the live shapes.
+      const bends = fixed.slice(1,-1);
+      result.splice(0,result.length,null,...bends.map(p=>toView(view,p)));
+      edge.setAbsoluteTerminalPoint(null,false);
+      if (editableBends(mode)) displayedBends.set(link,bends);
+      const edit = active?.delta ? active : drag?.link === link && drag.moved ? drag : null;
+      if (edit) {
+        edit.geometry = window.ModelerRoutes.withDocks(link.geometry,a,b,fixed);
+        if (active && !editableBends(mode)) active.points = bends;
+      }
+    }
+
+  }
+
+  function buildPath(edge, result, {link,view,mode,a,b,obstacles,active,bending}) {
     if (bending || active?.delta || mode === 'bezier' || (manualDocks(mode) && hasDocks(link))) {
       const docks = active?.delta ? active.docks : savedDocks(link, a, b);
       const ends = [a, b].map((box, index) => {
@@ -296,7 +321,8 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
       for (const point of path.slice(1, -1)) result.push(toView(view, point));
       return;
     }
-    const points = window.ModelerRoutes.routes(a, b, obstacles, mode, editableBends(mode) ? controls(link) : []);
+    const points = window.ModelerRoutes.routes(a, b, obstacles, mode, editableBends(mode) ? controls(link) : [],
+      repaired=>displayedBends.set(link,repaired));
     for (const p of points) result.push(toView(view, p));
   }
 
@@ -475,7 +501,9 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
 
   function finishDrag(commit) {
     if (!drag) return;
-    const { link, points, moved, inserted, geometry, pointerId } = drag;
+    const { link, moved, inserted, pointerId } = drag;
+    const points = displayedBends.get(link) || drag.points;
+    const geometry = drag.geometry;
     drag = null;
     if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
     if (commit && (moved || inserted)) change(link, modeOf(link), points, geometry);
@@ -557,7 +585,8 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
 
   function finishSlide(commit) {
     if (!slide) return;
-    const { link, geometry, pointerId, points, end } = slide;
+    const { link, geometry, pointerId, end } = slide;
+    const points = displayedBends.get(link) || slide.points;
     slide = null;
     if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
     if (!commit || !geometry || (geometry === link.geometry && !points?.length)) {

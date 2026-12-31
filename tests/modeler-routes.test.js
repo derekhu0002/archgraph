@@ -120,3 +120,54 @@ test('GIVEN a legacy full path WHEN moving a terminal THEN old border coordinate
   assert.deepEqual(manualBends(a, b, [{ x: 60, y: 20 }, ...pins, { x: 250, y: 160 }]), pins);
   assert.deepEqual(manualBends(a, b, pins), pins);
 });
+
+test('GIVEN stale orthogonal pins after moving a component WHEN drawing a nested service THEN remove the folded run without editing QEA pins',()=>{
+  const a=box(280,380,180,80), b=box(200,260,110,37);
+  const pins=[{x:405,y:278},{x:405,y:279}];
+  for(const mode of ['orthogonal-rounded','orthogonal-square']) {
+    const result=routes(a,b,[box(140,220,242,116)],mode,pins);
+    checkPath(a,b,result,[]);
+    assert.deepEqual(result,[{x:370,y:278.5}]);
+    const reversed=routes(b,a,[],mode,[...pins].reverse());
+    checkPath(b,a,reversed,[]);
+    assert.equal(reversed.length,1);
+  }
+  assert.deepEqual(routes(a,b,[],'custom',pins),[{x:405,y:278},{x:405,y:279}]);
+});
+test('GIVEN orthogonal paths WHEN checking reversals THEN keep ordinary short steps and intentional wide detours',()=>{
+  const {folded}=require('../web/modeler-routes');
+  const fold=(gap,end)=>[{x:0,y:0},{x:40,y:0},{x:40,y:gap},{x:end,y:gap}];
+  for(const path of [fold(0,10),fold(1,10),fold(2,10).map(({x,y})=>({x:y,y:x}))])
+    assert.equal(folded(path),true);
+  assert.equal(folded(fold(1,80)),false);
+  assert.equal(folded(fold(24,10)),false);
+});
+
+test('GIVEN every connector family WHEN old geometry folds or enters a terminal THEN recover a clean path and preserve valid controls',()=>{
+  const {repair}=require('../web/modeler-routes');
+  const a=box(0,0), b=box(260,160);
+  for(const mode of ['custom','bezier','direct','auto','orthogonal-square','orthogonal-rounded',
+    'tree-horizontal','tree-vertical','lateral-horizontal','lateral-vertical']) {
+    const bad=[{x:60,y:20},{x:206,y:20},{x:206,y:21},{x:140,y:21},{x:140,y:180},{x:260,y:180}];
+    const fixed=repair(a,b,bad,mode);
+    assert.ok(fixed,mode);
+    assert.equal(repair(a,b,fixed,mode),null,mode);
+    if(mode==='direct') assert.equal(fixed.length,2);
+    assert.ok(repair(a,b,[{x:0,y:20},{x:260,y:180}],mode),mode);
+    assert.equal(repair(a,b,[{x:60,y:20},{x:120,y:20},{x:120,y:180},{x:260,y:180}],mode),null);
+  }
+});
+test('GIVEN freeform control paths WHEN checking folds THEN catch diagonal retracing and self crossings',()=>{
+  const {folded}=require('../web/modeler-routes');
+  assert.ok(folded([[0,0],[100,0],[100,50],[120,50],[120,0],[20,0],[20,100]].map(([x,y])=>({x,y}))));
+  assert.equal(folded([{x:0,y:0},{x:80,y:0},{x:80,y:30},{x:160,y:30},{x:160,y:0},{x:120,y:0}]),false);
+  assert.ok(folded([{x:0,y:0},{x:70,y:70},{x:15,y:16}]));
+  assert.ok(folded([{x:0,y:0},{x:80,y:80},{x:0,y:80},{x:80,y:0}]));
+  assert.equal(folded([{x:0,y:0},{x:10,y:10},{x:20,y:0}]),false);
+  const {repair}=require('../web/modeler-routes');
+  const pin={x:140,y:20}, a=box(0,0), b=box(260,160);
+  for(const mode of ['custom','bezier']) {
+    const clean=repair(a,b,[center(a),pin,{x:140,y:80},pin,center(b)],mode);
+    assert.deepEqual(clean,[center(a),pin,center(b)]);
+  }
+});
