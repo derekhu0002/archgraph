@@ -123,12 +123,13 @@
     #connector-handles .connector-endpoint { border-radius:50%; width:12px; height:12px; background:white; border:2px solid #1e66a5; cursor:grab; }
     #connector-handles .connector-endpoint:active { cursor:grabbing; }
     #connector-handles :is(.connector-bend,.connector-endpoint):is(:hover,:focus-visible) { background:#3878b8; outline:2px solid #a8cfee; }
+    #connector-handles .connector-bend.aligned { background:#1277c9; outline:3px solid #8acaff99; }
     #connector-tip { padding:3px 0; line-height:1.45; }
     #context-menu .line-style { display:flex; gap:6px; align-items:center; padding:4px 8px; white-space:nowrap; }
     #context-menu .line-style select { width:auto; flex:1; }
     #graph-container { position:absolute; inset:0; }
     #graph-container.grid-on {
-      background-image:radial-gradient(circle, #dedede .45px, transparent .78px);
+      background-image:radial-gradient(circle, #a8b7c6 .85px, transparent 1.22px);
       background-size: var(--grid-size) var(--grid-size);
       background-position: var(--grid-x) var(--grid-y);
     }

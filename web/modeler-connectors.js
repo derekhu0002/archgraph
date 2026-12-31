@@ -42,13 +42,13 @@ function onBorder(box, point, origin = point) {
 // Measure the tolerance in screen pixels. Short diagonal segments should
 // remain diagonal even if both of their dimensions fit inside the tolerance.
 function snapAxes(point, neighbors, scale, box) {
-  const tolerance = 6 / scale;
+  const tolerance = 12 / scale;
   for (const [axis, along] of [['x', 'y'], ['y', 'x']]) {
     let best = tolerance;
     let value = point[axis];
     for (const other of neighbors) {
       const gap = Math.abs(other[axis] - point[axis]);
-      if (gap > best || gap * 4 > Math.abs(other[along] - point[along])) continue;
+      if (gap > best || gap * 3 > Math.abs(other[along] - point[along])) continue;
       const next = { ...point, [axis]: other[axis] };
       if (box) {
         const border = onBorder(box, next);
@@ -125,10 +125,11 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
     return mutation;
   }
 
-  function change(link, name, bends = []) {
+  function change(link, name, bends = [], geometry) {
     if (!writable(link) || state.busy) return;
     const label = styles.find(([key]) => key === name)[1];
     const mutation = styleMutation(link,name,bends);
+    if (geometry !== undefined) mutation.geometry = geometry;
     return runCommand({ label: '连线样式 ' + label, forward: [mutation], inverse: [snapshot(link)], viewport: viewport() });
   }
 
@@ -203,10 +204,33 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
         if (node && node !== source && node !== target && node.width) obstacles.push(rect(node));
       }
     }
-    if (active?.delta || mode === 'bezier' || (manualDocks(mode) && hasDocks(link))) {
+    const bending = mode === 'custom' && drag?.link === link && drag.moved && source !== target;
+    if (bending || active?.delta || mode === 'bezier' || (manualDocks(mode) && hasDocks(link))) {
       const docks = active?.delta ? active.docks : savedDocks(link, a, b);
       const ends = [a, b].map((box, index) => {
         const original = docks[index];
+        // Only the ends adjacent to the edited bend follow it. A free end is
+        // represented by a zero offset and follows the renderer's perimeter ray.
+        if (bending && drag.index === (index ? drag.points.length - 1 : 0)) {
+          const p = drag.points[drag.index];
+          if (!state.snapToGrid) return null;
+          const foot = {
+            x: Math.max(box.x, Math.min(box.x + box.width, p.x)),
+            y: Math.max(box.y, Math.min(box.y + box.height, p.y))
+          };
+          if (p.x === foot.x || p.y === foot.y) {
+            drag.aligned = true;
+            return foot;
+          }
+          // Ease out of a corner onto the natural center ray instead of
+          // jumping inward as soon as the bend leaves the side's span.
+          const mix = Math.min(Math.abs(p.x-foot.x), Math.abs(p.y-foot.y)) * view.scale / 24;
+          if (mix >= 1) return null;
+          const cx = box.x + box.width/2, cy = box.y + box.height/2;
+          const dx = p.x-cx, dy = p.y-cy;
+          const t = Math.min(box.width/2/Math.abs(dx), box.height/2/Math.abs(dy));
+          return {x:foot.x + (cx + t*dx - foot.x)*mix, y:foot.y + (cy + t*dy - foot.y)*mix};
+        }
         // Native EA docks can sit a few pixels inside the shape. Project
         // non-zero offsets onto the perimeter, keeping automatic ends free.
         if (!active?.delta && Math.abs(original.x - box.x - box.width / 2) < .75 &&
@@ -215,6 +239,10 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
         const point = { x: original.x + active.delta.x, y: original.y + active.delta.y };
         return onBorder(box, point, active.end == null ? original : point);
       });
+      if (bending) {
+        const anchors = [a,b].map((r,i) => ends[i] || {x:r.x+r.width/2, y:r.y+r.height/2});
+        drag.geometry = window.ModelerRoutes.withDocks(link.geometry, a, b, anchors);
+      }
       if (active?.delta && manualDocks(mode) && state.snapToGrid) {
         const bends = mode === 'custom' ? controls(link) : [];
         // Only mutate the preview. A single-end edit leaves every bend fixed.
@@ -338,7 +366,7 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
     const pt = toView(edge.view, p);
     return [edge.visibleSourceState, edge.visibleTargetState].some(node => node && contains(node, pt));
   }
-  function addBend(link, p) {
+  function addBend(link, p, event) {
     const edge = edgeState(link);
     if (!edge || insideTerminal(edge, p)) return;
     const mode = modeOf(link);
@@ -346,7 +374,10 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
     if (path.length < 2) return;
     const polyline = [path[0], ...controls(link), path.at(-1)];
     const points = window.ModelerRoutes.insertBend(polyline, p);
-    change(link, mode, points);
+    if (event && mode === 'custom') {
+      if (points.length === polyline.length - 2) return;
+      startBend(link, points.findIndex(q => q.x === p.x && q.y === p.y), points, event, true);
+    } else change(link, mode, points);
   }
 
   function redrawEdge(link) {
@@ -357,7 +388,6 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
   }
 
   function displayHandles() {
-    if (drag) return;
     layer.replaceChildren();
     const link = selected();
     if (!writable(link)) return;
@@ -388,6 +418,7 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
       if (insideTerminal(edge, p)) return;
       const handle = document.createElement('button');
       handle.className = 'connector-bend';
+      if (drag?.index === index && drag.aligned) handle.classList.add('aligned');
       handle.title = '拖动拐点 · Ctrl+单击或 Delete 移除';
       handle.setAttribute('aria-label', '拐点 ' + (index + 1));
       const pt = toView(edge.view, p);
@@ -404,42 +435,50 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
         if (state.busy || event.button !== 0) return;
         event.stopPropagation();
         if (event.ctrlKey || event.shiftKey) { remove(); return; }
-        drag = { link, index, points: controls(link), pointerId: event.pointerId, handle };
-        handle.setPointerCapture(event.pointerId);
+        event.preventDefault();
+        startBend(link, index, controls(link), event, false);
       };
-      handle.onpointermove = event => {
-        if (!drag || drag.pointerId !== event.pointerId) return;
-        const point = graphPoint(event);
-        if (insideTerminal(edge, point)) return;
-        if (state.snapToGrid && modeOf(link) === 'custom') {
-          // A free terminal follows the ray from its center to this bend.
-          // A pinned terminal instead uses its actual perimeter coordinate.
-          const anchor = (node, end, prefix) => {
-            const pinned = new RegExp('(?:^|;)' + prefix + '[XY]=-?[1-9]', 'i').test(link.geometry);
-            return toModel(edge.view, pinned ? end : { x: node.x + node.width / 2, y: node.y + node.height / 2 });
-          };
-          const prev = drag.points[index - 1] || anchor(edge.visibleSourceState, edge.absolutePoints[0], 'S');
-          const next = drag.points[index + 1] || anchor(edge.visibleTargetState, edge.absolutePoints.at(-1), 'E');
-          snapAxes(point, [prev, next], edge.view.scale);
-          if (insideTerminal(edge, point)) return;
-        }
-        drag.points[index] = point;
-        drag.moved = true;
-        handle.style.left = toView(edge.view, point).x - canvas.scrollLeft + 'px';
-        handle.style.top = toView(edge.view, point).y - canvas.scrollTop + 'px';
-        redrawEdge(link);
-      };
-      handle.onpointerup = () => finishDrag(true);
-      handle.onpointercancel = handle.onlostpointercapture = () => finishDrag(false);
       layer.append(handle);
     });
   }
 
+  // Capture on the canvas, since the handles are rebuilt as the terminals slide.
+  function startBend(link, index, points, event, inserted) {
+    if (index < 0) return;
+    drag = { link, index, points: points.slice(), inserted, pointerId: event.pointerId };
+    canvas.setPointerCapture(event.pointerId);
+    if (inserted) { redrawEdge(link); displayHandles(); }
+  }
+
+  function moveBend(event) {
+    const {link, index, points} = drag;
+    const edge = edgeState(link);
+    const point = graphPoint(event);
+    if (!edge || insideTerminal(edge, point)) return;
+    drag.aligned = false;
+    if (state.snapToGrid && modeOf(link) === 'custom') {
+      const center = node => toModel(edge.view, {x:node.x + node.width/2, y:node.y + node.height/2});
+      const prev = points[index-1] || center(edge.visibleSourceState);
+      const next = points[index+1] || center(edge.visibleTargetState);
+      const candidate = {...point};
+      snapAxes(candidate, [prev,next], edge.view.scale);
+      if (!insideTerminal(edge, candidate)) {
+        Object.assign(point, candidate);
+        drag.aligned = [prev,next].some(p => p.x === point.x || p.y === point.y);
+      }
+    }
+    points[index] = point;
+    drag.moved = true;
+    redrawEdge(link);
+    displayHandles();
+  }
+
   function finishDrag(commit) {
     if (!drag) return;
-    const { link, points, moved } = drag;
+    const { link, points, moved, inserted, geometry, pointerId } = drag;
     drag = null;
-    if (commit && moved) change(link, modeOf(link), points);
+    if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
+    if (commit && (moved || inserted)) change(link, modeOf(link), points, geometry);
     else { redrawEdge(link); displayHandles(); }
   }
 
@@ -640,7 +679,7 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
       canvas.focus({ preventScroll: true });
       selectObject('relationship', link.ea_guid, { selectCell: true });
       if ((event.ctrlKey || event.shiftKey) && writable(link)) {
-        if (editableBends(modeOf(link))) addBend(link, graphPoint(event));
+        if (editableBends(modeOf(link))) addBend(link, graphPoint(event), event);
         else toast('切换到自定义线型后可添加拐点 (Ctrl+Shift+C)', 'info');
       } else if (writable(link)) {
         if (node.dataset.connectorLabel) startLabel(link, event);
@@ -648,6 +687,7 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
       }
     }, true);
     canvas.addEventListener('pointermove', event => {
+      if (drag?.pointerId === event.pointerId) return moveBend(event);
       if (labelDrag?.pointerId === event.pointerId) return moveLabel(event);
       if (!slide || slide.pointerId !== event.pointerId) return;
       const point = graphPoint(event);
@@ -658,16 +698,18 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
       displayHandles();
     });
     canvas.addEventListener('pointerup', event => {
+      if (drag?.pointerId === event.pointerId) finishDrag(true);
       if (labelDrag?.pointerId === event.pointerId) finishLabel(true);
       if (slide?.pointerId === event.pointerId) finishSlide(true);
     });
     for (const type of ['pointercancel', 'lostpointercapture']) {
       canvas.addEventListener(type, event => {
+        if (drag?.pointerId === event.pointerId) finishDrag(false);
         if (labelDrag?.pointerId === event.pointerId) finishLabel(false);
         if (slide?.pointerId === event.pointerId) finishSlide(false);
       });
     }
-    window.addEventListener('blur', () => finishLabel(false));
+    window.addEventListener('blur', () => { finishDrag(false); finishSlide(false); finishLabel(false); });
     canvas.addEventListener('scroll', displayHandles);
   }
 

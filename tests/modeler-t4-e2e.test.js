@@ -1623,7 +1623,7 @@ test('AT-modeler-t4-12: snap Direct endpoints and strokes with a screen-space to
     await menuClick(page, '#btn-zoom-out');
     await adjust(15);
     assert.ok(Math.abs(await slope()) > 9);
-    await adjust(3);
+    await adjust(10);
     assert.ok(Math.abs(await slope()) < 1);
     await attached('snapped Direct');
     await page.reload();
@@ -1649,7 +1649,7 @@ test('AT-modeler-t4-12: snap a Custom elbow in both axes, release it and undo', 
       assert.ok(Math.abs((await point(0))[1] - by) < 1.6, 'horizontal leg');
       assert.ok(Math.abs((await point(1))[0] - bx) < 1.6, 'vertical leg');
     };
-    await save(() => drag([x,y], tx-x+4, sy-y+4, aligned));
+    await save(() => drag([x,y], tx-x+10, sy-y+10, aligned));
     await aligned();
     const saved = route();
     const grip = await center(handle);
@@ -3125,3 +3125,71 @@ test('AT-modeler-t4-45 GIVEN a connected diagram WHEN switching ranked previews 
     await page.waitForSelector('#btn-redo:enabled',{state:'attached'});
     assert.deepEqual(route(),before);
   }));
+
+test('AT-Custom-continuous GIVEN a Custom line WHEN Ctrl-dragging THEN preview one bend and attached endpoints before saving once', t =>
+  connectorScenario(t, async ({page, style, point, bends, center, attached, drag, save, selectLine, route}) => {
+    await selectLine();
+    await save(() => style.selectOption('custom'));
+    const before = route();
+    const ends = () => Promise.all([point(0), point(1)]);
+    const distance = (a, b) => Math.hypot(a[0]-b[0], a[1]-b[1]);
+    const initial = await ends();
+    const [x, y] = await point(.34);
+    let writes = 0;
+    page.on('request', req => {
+      if (req.method()==='POST' && req.url().endsWith('/api/modeler/mutations')) writes++;
+    });
+    await page.mouse.move(x, y);
+    await page.keyboard.down('Control');
+    try {
+      await page.mouse.down();
+      await page.keyboard.press('Escape');
+      await page.mouse.up();
+      assert.equal(await bends.count(), 0);
+      assert.deepEqual(route(), before);
+      assert.equal(writes, 0);
+      await page.mouse.down();
+      assert.equal(await bends.count(), 1, 'pointerdown inserts a visible handle without waiting for release');
+      assert.ok(distance(await center(bends.first()), [x, y]) < 5);
+      for (const dy of [44, 82]) {
+        await page.mouse.move(x, y+dy, {steps:6});
+        assert.ok(distance(await center(bends.first()), [x, y+dy]) < 5, 'the same gesture moves the new bend');
+        const preview = await ends();
+        preview.forEach((p,i) => assert.ok(distance(p, initial[i]) > 4, 'terminal follows bend '+i));
+        await attached('continuous insertion preview');
+        assert.deepEqual(route(), before, 'preview never modifies QEA');
+        assert.equal(writes, 0);
+      }
+      await save(() => page.mouse.up());
+    } finally { await page.keyboard.up('Control'); }
+    assert.equal(writes, 1);
+    assert.ok(route().Path);
+    assert.equal(await bends.count(), 1);
+    await attached('after continuous insertion');
+    const inserted = route();
+    await menuClick(page, '#btn-undo');
+    await page.waitForSelector('#btn-redo:enabled', {state:'attached'});
+    assert.deepEqual(route(), before, 'one undo removes both insertion and movement');
+    await save(() => menuClick(page, '#btn-redo'));
+    assert.deepEqual(route(), inserted);
+
+    // GIVEN both ends have explicit docking coordinates WHEN the existing bend moves
+    // THEN neither end stays frozen, including during the preview and after reloading.
+    for (const end of ['source','target']) {
+      const handle = page.locator('.connector-endpoint[data-end="'+end+'"]');
+      const anchor = await center(handle), old = route().Geometry;
+      await save(() => drag(anchor, 0, -22));
+      assert.notEqual(route().Geometry, old);
+    }
+    const pinned = await ends();
+    const checkMoved = async () => {
+      await attached('previously pinned endpoints');
+      (await ends()).forEach((p,i) => assert.ok(distance(p, pinned[i]) > 4, 'pinned terminal follows bend '+i));
+    };
+    const grip = await center(bends.first());
+    await save(() => drag(grip, 14, -145, checkMoved));
+    await checkMoved();
+    await page.reload();
+    await waitLoaded(page);
+    await checkMoved();
+  }, 100));

@@ -135,6 +135,7 @@ const DELIVERABLE_GUARDS = [
   ['FEATURE: Architecture conversations, proposals and delivery', 'tests/modeler-studio-ui.test.js'],
   ['FEATURE: Adaptive connector layout and manual routing preservation', 'tests/modeler-view-layout.test.js'],
   ['FEATURE: ArchGraph Studio name and project repository in Help', 'tests/modeler-t4-e2e.test.js'],
+  ['FEATURE: Continuous Custom bend insertion and perimeter tracking', 'tests/modeler-t4-e2e.test.js'],
   ['FEATURE: Connector defaults and multi-selection routing shortcuts', 'tests/modeler-t4-e2e.test.js'],
   ['FEATURE: Ranked topology layouts and route captions', 'tests/modeler-view-layout.test.js'],
   ['FEATURE: Semantic nested diagram grid and scoped layout', 'tests/modeler-view-layout.test.js'],
