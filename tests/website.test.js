@@ -258,3 +258,14 @@ test('GIVEN a public page WHEN the reader chooses Chinese THEN it ships a local 
     for (const value of Object.values(translations)) assert.ok(typeof value === 'string' && value.trim());
   }
 });
+
+test('GIVEN either site language WHEN reaching a footer THEN readers can contact the maintainer by X or email', () => {
+  for (const name of ['index','studio','ontology','getting-started','capabilities','case-team-graph']) {
+    const html = readFileSync(path.join(ROOT, name === 'index' ? 'index.html' : 'docs/' + name + '.html'), 'utf8');
+    const footer = html.match(/<footer[^>]*>([\s\S]*?)<\/footer>/)[1];
+    assert.ok(footer.includes('href="https://x.com/DereckHu86738"'), name);
+    assert.ok(footer.includes('href="mailto:dereck.hu@gmail.com"'), name);
+    assert.ok(footer.includes('>Contact<'), name);
+    assert.equal(require(path.join(ROOT, 'docs/i18n', name + '.js')).translations.Contact, '联系方式');
+  }
+});
