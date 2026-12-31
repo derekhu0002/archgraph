@@ -7,6 +7,7 @@ const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
 const README = readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+const CHINESE = readFileSync(path.join(ROOT, 'README.zh-CN.md'), 'utf8');
 
 function sectionAfter(md, heading) {
   const re = new RegExp('## ' + heading + '[\\s\\S]*?(?=\\n## |$)');
@@ -14,7 +15,37 @@ function sectionAfter(md, heading) {
   return match ? match[0] : '';
 }
 
-test('readme: leads with the framework + knowledge-graph + own-ontology + MCP positioning', () => {
+for (const [lang,md] of [['en', README], ['zh', CHINESE]]) {
+  test('GIVEN a '+lang+' reader WHEN opening ArchGraph THEN see ADD through one traceable Studio example', () => {
+    const intro=md.slice(0,600);
+    assert.match(intro,/Architecture Driven Development/);
+    assert.match(intro,/\bADD\b/);
+    assert.match(intro,/ArchGraph Studio/);
+    assert.match(intro,/Order Service|订单服务/i);
+    assert.match(md,/idempoten|幂等/i);
+    assert.match(md,/retr(?:y|ies)|重试/i);
+    assert.match(md,/GIVEN[\s\S]{0,200}WHEN[\s\S]{0,200}THEN/i);
+    assert.match(md,/worktree/i);
+    assert.match(md,/independent (?:verification|acceptance)|独立验收/i);
+    assert.match(md,/Agent 履历/);
+    for (const tool of ['studio_get_element_history','studio_search_history','studio_get_session'])
+      assert.ok(md.includes(tool),tool);
+  });
+  test('GIVEN a '+lang+' reader WHEN launching Studio THEN distinguish full Studio prerequisites from the base CLI', () => {
+    assert.match(md,/Node\.js\s*(?:≥|>=)\s*18/);
+    assert.match(md,/Node\.js\s*(?:≥|>=)\s*24\.10/);
+    assert.match(md,/SQL/);
+    assert.match(md,/0\.31\.0/);
+    assert.match(md,/archgraph-argo modeler --choose/);
+    assert.match(md,/\.qea/);
+    assert.match(md,/OpenCode/);
+    assert.match(md,/Codex/);
+    assert.match(md,/NO_DEFAULT_GRAPH/);
+    assert.match(md,/WORKSPACE_WRITE_DENIED/);
+  });
+}
+
+test('readme: explains the framework + knowledge-graph + own-ontology + MCP positioning', () => {
   // GIVEN the README is the project's front door
   // WHEN a reader opens it
   // THEN the title/intro frame ArchGraph as a knowledge-graph framework with a

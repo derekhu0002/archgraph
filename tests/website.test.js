@@ -14,21 +14,27 @@ function slice(fromId, toId) {
   return a >= 0 && b > a ? HTML.slice(a, b) : '';
 }
 
-test('layout-style: tech-simple dark layout with nav, hero and sections', () => {
+test('layout-style: light editorial layout with nav, hero and sections', () => {
   // GIVEN the project website is published
   // WHEN a visitor opens the homepage in a browser
-  // THEN the page renders a dark tech-simple layout: nav bar, hero, title and sectioned content
+  // THEN the page renders an editorial layout: nav bar, hero, title and sectioned content
   assert.match(HTML, /<nav\b/, 'page should have a top navigation bar');
   assert.match(HTML, /class="hero"/, 'page should have a hero section');
   assert.match(HTML, /<h1[\s\S]*?ArchGraph/, 'hero should show the project name');
   const sections = HTML.match(/<section\b/g) || [];
   assert.ok(sections.length >= 4, 'page should have at least 4 content sections');
-  assert.match(HTML, /data-theme="dark"/, 'page should declare a dark tech theme');
+  assert.match(readFileSync(path.join(ROOT, "docs/home.css"), "utf8"), /data-theme="dark"/, 'dark theme remains available');
 });
 
-test('hero-positioning: homepage headlines the knowledge-graph framework and own-ontology value', () => {
+test('hero-positioning: ADD leads and the framework explains how', () => {
   // GIVEN the homepage is the primary landing page
   // WHEN a visitor reads the hero
+  assert.match(HTML, /<html[^>]+data-theme="light"/);
+  assert.match(HTML, /<h1>Architecture Driven Development<\/h1>/);
+  assert.match(HTML, /archgraph-argo modeler --choose/);
+  assert.match(HTML, /ArchGraph Studio/);
+  for (const step of ['Model', 'Delegate', 'Verify', 'Trace']) assert.match(HTML, new RegExp('>' + step + '<'));
+  assert.match(HTML, /independent reviewer/i);
   // THEN it names the knowledge-graph framework, the ontology-you-define differentiator, and MCP
   assert.match(HTML, /knowledge-graph framework/i, 'hero should name the knowledge-graph framework');
   assert.match(HTML, /ontology you define/i, 'hero should headline the customizable ontology');
@@ -237,4 +243,12 @@ test('english-quickstart: Route B makes the config mandatory for a standalone sc
   assert.match(section, /schema-bundle\.config\.json/, 'Route B must require the config for a standalone bundle');
   assert.match(section, /fails closed|failed/i, 'Route B must state the fail-closed consequence');
   assert.doesNotMatch(section, /optional\s+<code[^>]*>schema-bundle\.config\.json/, 'must not call the config optional for a standalone schema');
+});
+
+test('GIVEN the ADD example WHEN switching from home to the guide THEN the acceptance contract is unchanged', () => {
+  const guide = readFileSync(path.join(ROOT, 'docs/getting-started.html'), 'utf8');
+  for (const page of [HTML, guide]) {
+    for (const token of ['K-17', 'O-42', 'ADD']) assert.ok(page.includes(token));
+  }
+  assert.match(guide, /独立验收/);
 });

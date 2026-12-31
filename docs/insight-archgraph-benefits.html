@@ -1,99 +1,29 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="zh-CN" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ArchGraph 带来的额外收益 · Insights</title>
   <meta name="description" content="ArchGraph — the extra benefits beyond the unified model." />
-  <style>
-    :root {
-      --bg: #ffffff;
-      --bg-soft: #f5f7fa;
-      --border: #e6e8ee;
-      --text: #0f172a;
-      --muted: #5b6472;
-      --accent: #4d6bfe;
-      --code-bg: #f2f4f8;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.75;
-      -webkit-font-smoothing: antialiased;
-    }
-    a { color: var(--accent); text-decoration: none; }
-    a:hover { text-decoration: underline; }
-
-    .site-nav {
-      position: sticky;
-      top: 0;
-      z-index: 10;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      padding: 14px 24px;
-      background: rgba(255, 255, 255, 0.82);
-      backdrop-filter: blur(12px);
-      border-bottom: 1px solid var(--border);
-    }
-    .site-nav .brand { font-weight: 600; font-size: 0.95rem; color: var(--text); }
-    .site-nav .brand code { color: var(--accent); background: transparent; padding: 0; }
-    .site-nav .links { display: flex; gap: 20px; align-items: center; }
-    .site-nav .links a { color: var(--muted); font-size: 0.9rem; }
-    .site-nav .links a:hover { color: var(--text); text-decoration: none; }
-    .site-nav .gh-btn {
-      padding: 6px 14px;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      color: var(--text) !important;
-      background: var(--bg-soft);
-    }
-
-    main { max-width: 860px; margin: 0 auto; padding: 48px 24px 96px; }
-    h1 { font-size: 1.9rem; margin: 0 0 18px; letter-spacing: -0.02em; }
-    h2 { font-size: 1.3rem; margin: 32px 0 14px; letter-spacing: -0.01em; }
-    p { color: var(--text); }
-    .lead { color: var(--muted); max-width: 720px; margin: 0 0 24px; }
-    code {
-      background: var(--code-bg);
-      padding: 1px 6px;
-      border-radius: 5px;
-      font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
-      font-size: 0.9em;
-    }
-    .benefit {
-      background: var(--bg-soft);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 20px 22px;
-      margin-bottom: 14px;
-    }
-    .benefit h2 { margin: 0 0 8px; font-size: 1.08rem; }
-    .benefit p { margin: 0; color: var(--muted); font-size: 0.95rem; }
-    footer {
-      text-align: center;
-      color: var(--muted);
-      font-size: 0.85rem;
-      padding: 28px 24px;
-      border-top: 1px solid var(--border);
-    }
-  </style>
+  <script src="site.js"></script>
+  <link rel="stylesheet" href="site.css" />
 </head>
 <body>
-  <nav class="site-nav">
-    <span class="brand"><code>ArchGraph</code></span>
+  <nav class="site-nav" aria-label="主导航">
+    <a class="brand" href="../index.html"><svg width="29" height="30" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M2 10 16 2l14 8-14 8zM2 16l14 8 14-8M2 22l14 8 14-8"/></svg>ArchGraph</a>
     <div class="links">
-      <a href="index.html">Home</a>
-      <a href="insights.html">Insights</a>
-      <a class="gh-btn" href="https://github.com/derekhu0002/archgraph">GitHub</a>
+      <a href="getting-started.html">使用介绍</a>
+      <a href="case-team-graph.html">使用案例</a>
+      <a href="capabilities.html">能力总览</a>
+      <a href="insights.html" aria-current="page">业界洞察</a>
+      <a href="../index.html">主页</a>
     </div>
+    <button id="theme-toggle" type="button" aria-label="深色模式" aria-pressed="false" hidden>◐</button>
+    <a class="gh-btn" href="https://github.com/derekhu0002/archgraph" target="_blank" rel="noopener">GitHub ↗</a>
   </nav>
 
-  <main>
+  <main class="article">
+    <p class="eyebrow"><a href="insights.html">← 业界洞察</a></p>
     <h1>ArchGraph 带来的额外收益</h1>
     <p class="lead">
       ArchGraph 的核心目标是构建一种统一的语言，把 harness 设计与目标产品设计放进同一个模型里，
@@ -103,7 +33,7 @@
 
     <div class="benefit">
       <h2>跨平台 Agent 编排</h2>
-      <p>一张意图图谱同时驱动 GitHub Copilot、opencode 与 Cursor，共享同一套规则、技能与工具链。</p>
+      <p>一张意图图谱同时驱动 GitHub Copilot、OpenCode、Codex 与 Cursor，共享同一套规则、技能与工具链。</p>
     </div>
 
     <div class="benefit">
@@ -113,12 +43,12 @@
 
     <div class="benefit">
       <h2>最小上下文组装</h2>
-      <p>先武装再行动：只物化当前 Work Package 需要的 Skills 与 Rules。</p>
+      <p>按当前工作包的需要加载技能和规则，减少无关内容。</p>
     </div>
 
     <div class="benefit">
       <h2>单一事实来源</h2>
-      <p>每一次变更都映射到图谱元素，设计与代码不再漂移。</p>
+      <p>把代码变更登记到对应的图谱元素，方便评审者核对实现与设计。</p>
     </div>
 
     <div class="benefit">
@@ -133,7 +63,8 @@
   </main>
 
   <footer>
-    Generated as a GitHub Pages home site for the <code>ArchGraph</code> project.
+    <a href="../index.html">ArchGraph</a>
+    <a href="https://github.com/derekhu0002/archgraph" target="_blank" rel="noopener">GitHub ↗</a>
   </footer>
 </body>
 </html>

@@ -5,23 +5,26 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>使用案例 · 自定义业务域本体并建图 · ArchGraph</title>
   <meta name="description" content="ArchGraph 使用案例：以 Team Graph 为例，定义业务域本体（Agent Node / Team Node / Service Node），并一步步建元素、建关系、建视图、校验与语义召回。" />
+  <script src="site.js"></script>
   <link rel="stylesheet" href="site.css" />
 </head>
 <body>
-  <nav class="site-nav">
-    <a class="brand" href="../index.html"><code>ArchGraph</code></a>
+  <nav class="site-nav" aria-label="主导航">
+    <a class="brand" href="../index.html"><svg width="29" height="30" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M2 10 16 2l14 8-14 8zM2 16l14 8 14-8M2 22l14 8 14-8"/></svg>ArchGraph</a>
     <div class="links">
       <a href="getting-started.html">使用介绍</a>
       <a href="case-team-graph.html" aria-current="page">使用案例</a>
       <a href="capabilities.html">能力总览</a>
+      <a href="insights.html">业界洞察</a>
       <a href="../index.html">主页</a>
-      <a class="gh-btn" href="https://github.com/derekhu0002/archgraph" target="_blank" rel="noopener">GitHub</a>
     </div>
+    <button id="theme-toggle" type="button" aria-label="深色模式" aria-pressed="false" hidden>◐</button>
+    <a class="gh-btn" href="https://github.com/derekhu0002/archgraph" target="_blank" rel="noopener">GitHub ↗</a>
   </nav>
 
   <main>
     <p class="eyebrow">使用案例 · 自定义业务域本体</p>
-    <h1>用团队协作本体（Team Graph）建一张图</h1>
+    <h1>用 Team Graph 建模团队与服务</h1>
     <p class="lead">
       本页用一个<strong>真实可运行的例子</strong>演示 ArchGraph 最核心的一条路径：
       <strong>定义你自己的业务本体 → 建元素 → 建关系 → 建视图 → 校验并做语义召回</strong>。
@@ -50,6 +53,7 @@
       </p>
 
       <h3>哪些文件必需、哪些可选</h3>
+      <div class="table-scroll" role="region" tabindex="0" aria-label="数据表格，可横向滚动">
       <table>
         <thead>
           <tr><th>文件</th><th>是否必需</th><th>作用</th></tr>
@@ -77,7 +81,9 @@
           </tr>
         </tbody>
       </table>
+      </div>
       <h3>两条起步路线：继承默认 vs. 完全自定义</h3>
+      <div class="table-scroll" role="region" tabindex="0" aria-label="数据表格，可横向滚动">
       <table>
         <thead>
           <tr><th>起步方式</th><th>你要写的东西</th><th>适用场景</th></tr>
@@ -95,6 +101,7 @@
           </tr>
         </tbody>
       </table>
+      </div>
 
       <p class="lead">
         <strong>要建模一个不是 Team Graph 的领域，就改下面这两个 <code>$defs</code> 枚举数组里的字符串</strong>：
@@ -220,6 +227,7 @@ cp -r custom-schema/team-graph/.argo/schema &lt;your-repo&gt;/.argo/schema</code
 
       <h3>本体定义（本案例）</h3>
       <p class="lead">元素类型三种、关系类型两种，以及「谁能连谁」的端点矩阵：</p>
+      <div class="table-scroll" role="region" tabindex="0" aria-label="数据表格，可横向滚动">
       <table>
         <thead>
           <tr><th>种类</th><th>名称</th><th>说明 / 合法端点</th></tr>
@@ -232,6 +240,7 @@ cp -r custom-schema/team-graph/.argo/schema &lt;your-repo&gt;/.argo/schema</code
           <tr><td>关系类型</td><td><code>Depends On</code></td><td>合法端点：<code>Team Node → {Service Node, Team Node}</code>；<code>Service Node → Service Node</code>；<code>Agent Node → {Team Node, Service Node}</code>。</td></tr>
         </tbody>
       </table>
+      </div>
       <p class="lead">
         另外两个不变量：根视图必须叫 <code>SystemArchitecture</code>；每个视图最多容纳 <strong>12 个元素</strong>
         （<code>maxElementsPerView: 12</code>）。
@@ -563,8 +572,8 @@ cp -r custom-schema/team-graph/.argo/schema &lt;your-repo&gt;/.argo/schema</code
   </main>
 
   <footer>
-    ArchGraph —— 面向 Agentic Engineering 的架构图驱动框架 ·
-    <a href="https://github.com/derekhu0002/archgraph" target="_blank" rel="noopener">GitHub</a>
+    <a href="../index.html">ArchGraph</a>
+    <a href="https://github.com/derekhu0002/archgraph" target="_blank" rel="noopener">GitHub ↗</a>
   </footer>
 </body>
 </html>

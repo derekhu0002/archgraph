@@ -5,29 +5,32 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>能力总览 · ArchGraph</title>
   <meta name="description" content="ArchGraph 能力总览：本体与建模、Agent 长期记忆、检索、图谱质量、多宿主部署、联邦共享、互操作、可观测与成本。" />
+  <script src="site.js"></script>
   <link rel="stylesheet" href="site.css" />
 </head>
 <body>
-  <nav class="site-nav">
-    <a class="brand" href="../index.html"><code>ArchGraph</code></a>
+  <nav class="site-nav" aria-label="主导航">
+    <a class="brand" href="../index.html"><svg width="29" height="30" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M2 10 16 2l14 8-14 8zM2 16l14 8 14-8M2 22l14 8 14-8"/></svg>ArchGraph</a>
     <div class="links">
       <a href="getting-started.html">使用介绍</a>
       <a href="case-team-graph.html">使用案例</a>
       <a href="capabilities.html" aria-current="page">能力总览</a>
+      <a href="insights.html">业界洞察</a>
       <a href="../index.html">主页</a>
-      <a class="gh-btn" href="https://github.com/derekhu0002/archgraph" target="_blank" rel="noopener">GitHub</a>
     </div>
+    <button id="theme-toggle" type="button" aria-label="深色模式" aria-pressed="false" hidden>◐</button>
+    <a class="gh-btn" href="https://github.com/derekhu0002/archgraph" target="_blank" rel="noopener">GitHub ↗</a>
   </nav>
 
   <main>
     <p class="eyebrow">能力总览 · Capabilities</p>
-    <h1>框架给了你什么</h1>
+    <h1>ArchGraph 能力总览</h1>
     <p class="lead">
-      ArchGraph 已经长成一个面向 coding agent 的长期记忆系统：一张你既能推理、又能信任的架构图，
-      部署在你已经在用的宿主里。下面按能力分组，逐条说明。
+      架构驱动开发（ADD）把设计、开发任务和验收证据关联到同一个架构元素。可以先看<a href="getting-started.html#order">订单重试示例</a>，再了解支撑这个流程的各项能力。
     </p>
     <div class="toc">
       <a href="#compare">与其他做法对比</a>
+      <a href="#studio">Studio</a>
       <a href="#ontology">本体与建模</a>
       <a href="#memory">Agent 长期记忆</a>
       <a href="#retrieval">检索</a>
@@ -44,6 +47,7 @@
         给 coding agent 提供上下文，常见有四种做法。它们各有真实的优点，也各有真实的短板 —— 下面如实列出，
         以及当上下文变成「一张经校验的类型化图谱、走单一 MCP 接口」时，哪些问题被解决。
       </p>
+      <div class="table-scroll" role="region" tabindex="0" aria-label="数据表格，可横向滚动">
       <table class="compare">
         <thead>
           <tr><th>做法</th><th>今天能给你什么</th><th>短板</th><th>ArchGraph 补上的</th></tr>
@@ -81,11 +85,19 @@
           </tr>
         </tbody>
       </table>
+      </div>
       <div class="note">
         <strong>如实说明：</strong> ArchGraph 是一个需要你自己部署的<strong>框架</strong>，不是一个开箱即用的托管服务。
         语义召回需要 <strong>Neo4j</strong> + 一个 <strong>embedding</strong> 端点；在未配置它们时，<code>argo-init</code> 的结构同步与语义生命周期步骤会报告 <strong>failed</strong>，
         但图谱本身（上下文读写、去重、EA 互操作）依然可用。
       </div>
+    </section>
+
+    <section id="studio">
+      <h2>ArchGraph Studio</h2>
+      <p class="lead">在本地打开 <code>.qea</code> 模型，查看元素、属性和关系，调整图表布局，按基线检查模型变化。</p>
+      <p class="lead">选中架构元素后，可通过 Codex 或 OpenCode 咨询、设计和委派开发。用「Agent 履历」查看关联会话，或逐次授权助手检索当前项目的历史记录。</p>
+      <a href="getting-started.html#studio">查看 Studio 启动步骤 →</a>
     </section>
 
     <section id="ontology">
@@ -235,8 +247,8 @@
   </main>
 
   <footer>
-    ArchGraph —— 面向 Agentic Engineering 的架构图驱动框架 ·
-    <a href="https://github.com/derekhu0002/archgraph" target="_blank" rel="noopener">GitHub</a>
+    <a href="../index.html">ArchGraph</a>
+    <a href="https://github.com/derekhu0002/archgraph" target="_blank" rel="noopener">GitHub ↗</a>
   </footer>
 </body>
 </html>

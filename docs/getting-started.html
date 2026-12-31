@@ -5,32 +5,36 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>使用介绍 · ArchGraph</title>
   <meta name="description" content="ArchGraph 使用介绍：面向新用户的入门指南 —— 这是什么、适合谁、前置条件、安装部署、初始化工作区，以及日常怎么用。" />
+  <script src="site.js"></script>
   <link rel="stylesheet" href="site.css" />
 </head>
 <body>
-  <nav class="site-nav">
-    <a class="brand" href="../index.html"><code>ArchGraph</code></a>
+  <nav class="site-nav" aria-label="主导航">
+    <a class="brand" href="../index.html"><svg width="29" height="30" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M2 10 16 2l14 8-14 8zM2 16l14 8 14-8M2 22l14 8 14-8"/></svg>ArchGraph</a>
     <div class="links">
       <a href="getting-started.html" aria-current="page">使用介绍</a>
       <a href="case-team-graph.html">使用案例</a>
       <a href="capabilities.html">能力总览</a>
+      <a href="insights.html">业界洞察</a>
       <a href="../index.html">主页</a>
-      <a class="gh-btn" href="https://github.com/derekhu0002/archgraph" target="_blank" rel="noopener">GitHub</a>
     </div>
+    <button id="theme-toggle" type="button" aria-label="深色模式" aria-pressed="false" hidden>◐</button>
+    <a class="gh-btn" href="https://github.com/derekhu0002/archgraph" target="_blank" rel="noopener">GitHub ↗</a>
   </nav>
 
   <main>
     <p class="eyebrow">使用介绍 · Getting Started</p>
-    <h1>给新用户的入门指南</h1>
+    <h1>开始使用 ArchGraph</h1>
     <p class="lead">
-      这份文档面向第一次接触 ArchGraph 的人：先讲清它是什么、能为你做什么，再一步一步带你安装、配置、
-      初始化，最后说明日常使用时你的 coding agent 会自动替你做什么。跟着读一遍，你就能把第一个项目跑起来。
+      架构驱动开发（ADD）从一个可验证的约束开始。下面以订单重试为例，介绍如何在 ArchGraph Studio 中建模、委派开发、独立验收和追溯变更。
     </p>
     <div class="toc">
       <a href="#what">这是什么</a>
       <a href="#who">适合谁</a>
       <a href="#prereq">前置条件</a>
       <a href="#install">安装与部署</a>
+      <a href="#studio">启动 Studio</a>
+      <a href="#order">订单重试示例</a>
       <a href="#init">初始化工作区</a>
       <a href="#daily">日常怎么用</a>
       <a href="#model">建模自己的东西</a>
@@ -40,20 +44,16 @@
     <section id="what">
       <h2>这是什么 / 能为你做什么</h2>
       <p class="lead">
-        ArchGraph 是给 <strong>AI coding agent 用的「长期记忆」</strong>。它把你的项目架构建模成一张
+        ArchGraph 让人和 AI 编程助手围绕同一份架构协作。它把项目中的组件、接口、依赖和设计决策组织成一张
         <strong>意图图谱（intent graph）</strong>，并通过一个统一的 <strong>MCP 接口</strong>让 agent 读写：
         agent 不用每次把整个项目重新读一遍，就能恢复上下文、找到「这个任务对应架构里的哪个元素」，
         然后在改动前先定位、改动后把 commit 登记回图谱。默认用 <strong>ArchiMate 3.2 + ARGO 扩展</strong> 建模，
         但它也支持换成你自己的业务本体（见<a href="#model">建模自己的东西</a>）。
       </p>
       <p class="lead">
-        一句话：<strong>它让 agent 的记忆变成一张干净、可查、可追溯的架构图，而不是一堆散落的文件。</strong>
-        写入会自动去重，所以图谱不会越用越乱，语义检索也能一直保持准确。
-      </p>
-      <p class="lead">
-        它既不是「把上下文散在文件里」，也不是「只做语义召回的向量库」，也不是「把模型与 agent 读写路径分开」的通用图/本体工具 ——
-        关键差别在于：本体是一个一等公民、受校验、运行时解析的 schema bundle，而读和写都走同一个 MCP 接口。
-        <a href="capabilities.html#compare">看与其他做法的对比（含 ArchGraph 自身成本）→</a>
+        团队可以在 Studio 查看和编辑本地 <code>.qea</code> 草稿，按架构元素分派任务、评审实现，并在不同会话之间追溯决策。
+        图谱写入时会检查重复项，读写都使用同一套本体约束。
+        <a href="capabilities.html#compare">查看方案对比与使用成本 →</a>
       </p>
     </section>
 
@@ -70,18 +70,18 @@
     <section id="prereq">
       <h2>前置条件</h2>
       <p class="lead">
-        用大白话说：<strong>大部分功能开箱即用，只有「结构化查询」和「语义检索」需要额外配置。</strong>
-        下面三样东西里，Node.js 一定要装；Neo4j 和 embedding 端点只有在你需要这些能力时才需要。
+        基础 ARGO 工具链声明的最低版本为 Node.js 18。下表列出使用完整 Studio 功能的环境要求。若要使用 AI 助手，请另外安装并登录 Codex 或 OpenCode。结构化查询和语义检索还有以下依赖。
       </p>
+      <div class="table-scroll" role="region" tabindex="0" aria-label="数据表格，可横向滚动">
       <table>
         <thead>
-          <tr><th>组件</th><th>是否必需</th><th>作用（大白话）</th></tr>
+          <tr><th>组件</th><th>是否必需</th><th>用途</th></tr>
         </thead>
         <tbody>
           <tr>
-            <td>Node.js（&ge; 18）</td>
+            <td>Node.js 24.10 或更高版本</td>
             <td>必需</td>
-            <td>ArchGraph 本身和 MCP 服务端跑在 Node 上，安装它才能用。</td>
+            <td>Studio 使用内置 SQLite 读写模型。SQL 搜索依赖 SQLite 授权器，可运行 <code>node --version</code> 检查版本。</td>
           </tr>
           <tr>
             <td>Neo4j 图数据库</td>
@@ -95,6 +95,7 @@
           </tr>
         </tbody>
       </table>
+      </div>
       <div class="note">
         <strong>不配 Neo4j / embedding 会怎样？</strong> 意图图谱本身的<strong>上下文读取</strong>
         （如 <code>getIntentElementContext</code>、<code>getArchitectureViewContext</code>）、
@@ -107,7 +108,7 @@
     <section id="install">
       <h2>安装与部署</h2>
       <p class="lead">两条命令，把工具链、Skills、Rules 和 MCP 服务端一次装好，并注册进你的宿主。</p>
-      <pre><code>npm install -g archgraph-argo
+      <pre><code>npm install -g archgraph-argo@latest
 argo-deploy</code></pre>
       <p class="lead">
         <code>argo-deploy</code> 会自动把 <code>argo</code> MCP 服务端注册到
@@ -125,6 +126,7 @@ argo-deploy</code></pre>
         <code>~/.argo/.env</code>。<strong>已有的、非空的值会被保留</strong>，所以你随时可以事后直接编辑该文件再重跑。
         下表是常用的 <code>.env</code> 键（另有若干可选的语义检索调优键；完整清单见 <code>argo/.env.example</code>，未知键会被 secret 预检拒绝）：
       </p>
+      <div class="table-scroll" role="region" tabindex="0" aria-label="数据表格，可横向滚动">
       <table>
         <thead>
           <tr><th>配置项</th><th>填什么</th></tr>
@@ -145,6 +147,7 @@ argo-deploy</code></pre>
           <tr><td><code>QWEN_KEY</code></td><td>embedding 端点的 API Key（例如阿里云 DashScope）。</td></tr>
         </tbody>
       </table>
+      </div>
       <div class="note">
         <strong>自建 / 内网 / 离线怎么办？</strong> 设 <code>ARGO_EMBEDDING_PROFILE=openai-compatible</code>，
         指向任意 OpenAI 兼容的 embedding 服务即可。详见
@@ -156,13 +159,33 @@ argo-deploy</code></pre>
       </div>
     </section>
 
+    <section id="studio">
+      <h2>启动 ArchGraph Studio</h2>
+      <p class="lead">进入项目目录，运行下面的命令。浏览器会打开本地项目选择页。</p>
+      <pre><code>archgraph-argo modeler --choose</code></pre>
+      <p class="lead">已有模型时，通过「文件 → 打开项目」选择 <code>.qea</code> 文件。也可以运行 <code>archgraph-argo modeler --qea &lt;文件路径&gt;</code> 指定模型。若项目根目录只有一个模型，可直接运行 <code>archgraph-argo modeler</code>。</p>
+      <p class="lead">新项目可在选择页使用默认本体初始化，也可按下节步骤操作。委派开发任务前，请确认工作区是至少有一次提交的 Git 仓库根目录。</p>
+      <p class="note">Studio 直接读写选中的模型文件。若要练习，可先复制一份模型，再打开副本。连接参数可在「文件 → 环境配置」中检查。</p>
+    </section>
+
+    <section id="order">
+      <h2>订单已保存，响应却超时了</h2>
+      <p class="lead">如果客户再次提交订单，如何避免重复下单？在已有订单服务和测试环境的项目中，可以这样走完一次 ADD 流程。</p>
+      <ol class="clean">
+        <li><strong>建模。</strong>选中「订单服务」，添加测试用例。假设第一次请求用幂等键 <code>K-17</code> 创建了订单 <code>O-42</code>，但客户端没有收到响应。再次提交相同请求时，服务应返回原订单，数据库中只保留一条记录。</li>
+        <li><strong>委派。</strong>右键选择「派发开发任务…」，要求 Agent 先用可执行测试复现问题，再实现幂等处理。开发使用独立 Git 工作树，架构数据仍来自主项目。</li>
+        <li><strong>验收。</strong>发起「独立验收」，让新会话模拟超时重试，核对返回的订单号和存储记录数。审阅代码差异和测试结果后再确认验收。</li>
+        <li><strong>追溯。</strong>从订单服务打开「Agent 履历」，查看关联任务和验收会话。将交付提交号登记到对应的架构元素。</li>
+      </ol>
+    </section>
+
     <section id="init">
       <h2>初始化工作区：argo-init</h2>
       <p class="lead">
         进入你的项目后，让 coding agent 执行一次 <code>argo-init</code>（argo-init CLI）。这一步会做四件事：
       </p>
       <ul class="clean">
-        <li>当项目里没有 <code>design/KG/SystemArchitecture.json</code> 时，创建一个初始图谱（<em>注意：仅内置默认 ArchiMate 3.2 schema 会自动创建；用自定义本体时图谱写你自己提供，否则初始化会 fail-closed</em>）。</li>
+        <li>当项目里没有 <code>design/KG/SystemArchitecture.json</code> 时，创建一个初始图谱（<em>注意：仅内置默认 ArchiMate 3.2 schema 会自动创建；使用自定义本体时需自行提供图谱，否则初始化会 fail-closed</em>）。</li>
         <li>执行第一次「JSON → Neo4j」同步，把结构投影写进图数据库。</li>
         <li>初始化语义检索（Graph RAG）生命周期，让向量召回可用。</li>
         <li>校验整张架构图是否合法、一致。</li>
@@ -244,8 +267,8 @@ argo-deploy</code></pre>
   </main>
 
   <footer>
-    ArchGraph —— 面向 Agentic Engineering 的架构图驱动框架 ·
-    <a href="https://github.com/derekhu0002/archgraph" target="_blank" rel="noopener">GitHub</a>
+    <a href="../index.html">ArchGraph</a>
+    <a href="https://github.com/derekhu0002/archgraph" target="_blank" rel="noopener">GitHub ↗</a>
   </footer>
 </body>
 </html>

@@ -1,51 +1,101 @@
 # ArchGraph
 
-**A knowledge-graph framework with an ontology you define — wired into your coding agent through one MCP interface.**
+**Architecture Driven Development (ADD) for teams building software with AI agents.**
 
-**English** · [简体中文](README.zh-CN.md)
+**English** · [简体中文](README.zh-CN.md)　|　[Launch Studio](#install) · [Build a graph](#build-your-own-graph) · [Why ArchGraph](#why-archgraph) · [Capabilities](#capabilities) · [Docs](#docs) · [Community](#community)
 
-For teams running coding agents on a real codebase, ArchGraph gives the agent durable, tiered long-term memory on an **intent graph** — a versioned architecture graph that records *why* the system is built the way it is, not just how. You and the agent read and write it through a single **MCP** server (**MCP** = **Model Context Protocol**, the open standard that lets an AI tool call external servers as tools). The graph's shape is set by an **ontology** — its vocabulary of element and relationship types — and that ontology is yours to define. The built-in default is **ArchiMate 3.2 + ARGO extensions**, where **ArchiMate** is a standard enterprise-architecture modeling language and **ARGO** is the toolchain and agent-workflow layer behind the `argo-deploy` and `argo-init` commands. A repository can plug in its own ontology — and this one does. **One install, one interface to learn.**
+A customer submits an order. The server saves it, but the response times out. **Can the client safely retry?** In ArchGraph Studio, you can define the answer on the **Order Service**, delegate the implementation from that element and return to it to inspect the evidence.
 
-Ready to try it? Jump to **[Build your own graph](#build-your-own-graph)**.
+## How to use
 
-[Install](#install) · [Build your own graph](#build-your-own-graph) · [Why ArchGraph](#why-archgraph) · [Capabilities](#capabilities) · [Docs](#docs) · [Community](#community)
+| Step | What happens in Studio |
+| --- | --- |
+| **1 · Model** | Open the `.qea` working model. Select **Order Service** and record the idempotency rule as an acceptance test. |
+| **2 · Delegate** | Right-click the service and choose **派发开发任务…**. Ask Codex or OpenCode to implement the rule and its executable test. Studio creates a Git worktree from `HEAD` and keeps the architecture connection bound to the original project. |
+| **3 · Verify** | Choose **独立验收** for independent verification in a fresh session. Have the reviewer reproduce the timeout and check the stored order count. Inspect the diff and evidence before choosing **确认验收**. |
+| **4 · Trace** | Open **Agent 履历** on the service to see linked tasks, agents and verification history. Record the delivery commit on the architecture element. |
 
-![ArchGraph core model — one graph for the agent's memory and the product's design](docs/diagrams/core-model.svg)
+> **GIVEN** the service saved order `O-42` for key `K-17` but the client received no response<br>
+> **WHEN** the client retries the same order with `K-17`<br>
+> **THEN** return `O-42` and leave exactly one order in storage.
+
+After `argo-init`, ask your coding agent to locate the element, load its Skills and Rules, and run the test before and after changing the code. The intent graph is the single source of truth for the agreed design. Accepting the task records your decision. Integrate the worktree changes through your normal Git workflow.
+
+### Ask about earlier work
+
+Try asking *“Who verified order retries, and which failure did they reproduce?”* With your approval for each read, a Studio agent can list linked sessions (`studio_get_element_history`), search by text, agent or date (`studio_search_history`), then read selected user and assistant messages (`studio_get_session`). These tools cover the current project's Studio history. Links come from selected or recorded changed objects. A mention in chat alone does not create a link.
+
+## Install
+
+**ArchGraph Studio 0.31.0** · Use **Node.js ≥ 24.10** for full functionality, including SQL search. The base ARGO toolchain declares **Node.js ≥ 18**. For AI tasks, install and authenticate Codex or OpenCode locally. Development tasks require a Git repository root with an initial commit.
+
+```bash
+npm install -g archgraph-argo
+argo-deploy
+```
+
+`argo-deploy` registers the `argo` MCP server (Model Context Protocol) and installs skills and rules for GitHub Copilot, Cursor, OpenCode, DeepSeek Harness, OpenClaw and Codex. Complete the settings in `~/.argo/.env` and restart your host. Configure Neo4j and an OpenAI-compatible embedding endpoint for semantic retrieval.
+
+```bash
+archgraph-argo modeler --choose
+```
+
+Select an existing `.qea` in the local browser window, or initialize a new workspace with the default ontology. From an existing project directory, `archgraph-argo modeler` opens the detected model. Use `--qea <file>` to select one explicitly.
+
+## Quick start
+
+[Build your own graph](#build-your-own-graph) with the default ontology or your own vocabulary. Semantic retrieval requires Neo4j and an embedding endpoint. Direct context reads, graph edits and local Enterprise Architect modeling work without them. Structural queries in **Cypher** (Neo4j's graph query language) require Neo4j.
 
 ## What is this?
 
-If you run coding agents on a real codebase, every session starts cold and the "why" behind the system lives nowhere. ArchGraph makes **one architecture graph** the single source of truth — the agent's memory and the product's design in one model. It is *one MCP interface* to install and learn: the agent restores context at session start, recalls detail on demand, and reuses what it already knows instead of duplicating it (a duplicate needs an explicit override).
+ArchGraph is a **knowledge-graph framework** with an **ontology you define**. People and agents use **one MCP interface** to read and update one architecture graph, the single source of truth for design intent. This versioned **intent graph** connects decisions, responsibilities, tests and commits. Writes reuse existing objects and flag near-duplicates for review.
 
-- **Architects / tech leads** — one model of the product, the harness, and the agents.
-- **Agent users** — memory restored at session start, recalled on demand, reused instead of duplicated.
-- **Platform teams** — one interface, deployed into the editor you already use.
+**ArchGraph Studio** is the local modeling and task interface. Its Enterprise Architect (EA) compatible `.qea` file holds the working model. Review semantic changes before promoting them to the canonical graph. **ARGO** is the toolchain that initializes the workspace, connects agents and validates the graph.
 
-→ Full onboarding: **[docs/getting-started.html](docs/getting-started.html)**
+![ArchGraph core model showing agent memory and product design](docs/diagrams/core-model.svg)
 
 ## Why ArchGraph
 
-Every team running coding agents hits the same wall: the code is in the repo, but the *reasoning* behind it lives nowhere. Four common fixes exist, and each works until it doesn't.
+A new agent can start with the Order Service, discover its contract and inspect the decisions that shaped it. Teams can change the vocabulary while keeping one MCP interface. ArchGraph treats the ontology as a **first-class, validated, runtime-resolved schema bundle**. [Compare approaches and operating costs](docs/capabilities.html#compare).
 
-The real differentiator is **not** "custom vs. locked". Protégé/OWL, Neo4j, TerminusDB, and Archi/EA all let you extend a model or bring your own vocabulary. It is that ArchGraph makes the ontology a **first-class, validated, runtime-resolved schema bundle** — and puts it behind **one MCP interface** the agent reads *and* writes, with typed dedup and commit traceability built in.
+## Build your own graph
 
-The honest, cost-included comparison lives in one canonical place — **[docs/capabilities.html#compare](docs/capabilities.html#compare)**.
+Choose one route after [installation](#install). Both establish an intent graph as the single source of truth.
+
+### Route A · Default ontology
+
+1. Ask your coding agent to run `argo-init` in the project root. It creates and validates `design/KG/SystemArchitecture.json` with a root view named `SystemArchitecture`.
+2. Resolve that existing view's real `view_id` using `getArchitectureViewContext` or `queryNeo4jGraph`. Reuse it when adding the Order Service. Creating a second root with the same name causes an ID conflict.
+3. Ask your coding agent to call `previewSystemArchitectureMutation` and inspect the result before `applySystemArchitectureMutation`. Attach elements and relationships to the existing view.
+4. Call `validateSystemArchitecture` and check the active types with `queryNeo4jGraph` and `{"schema":true}`.
+
+### Route B · Your own ontology
+
+1. Approve this Tier 3 schema change first. Ask the agent to consult the `ontologyAuthoring` contract from `queryNeo4jGraph` with `{"schema":true}` and the `ontology-authoring` skill. Edit only the workspace's `.argo/schema/`. Leave `~/.argo/schema/` unchanged.
+2. A bundle extending the default needs only `schema-bundle.config.json`. A **standalone** bundle needs a full `SystemArchitecture.schema.json` with `$defs` enums `archimateElementType` and `archimateRelationshipType`. Its **required** `schema-bundle.config.json` must declare `actorElementType` as an element type or `null` if the language has no actors. Missing this declaration fails closed and blocks validation and writes. Optional `schema-bundle.rules.json` adds endpoint constraints.
+3. Supply your own initial `design/KG/SystemArchitecture.json` with a root view and valid types. With a custom schema and no initial graph, `argo-init` stops with `NO_DEFAULT_GRAPH`. Run `argo-init` to validate the supplied graph.
+4. Preview, apply and validate as in Route A using **your** root view. [Follow the illustrated Team Graph walkthrough](docs/case-team-graph.html).
+
+![Team Graph example showing an agent, a team and service dependencies](docs/diagrams/team-graph-elements-relations.svg)
 
 ## Bring your own ontology
 
-A knowledge-graph framework that speaks only one language is not a framework. ArchGraph separates the **core** from the **ontology**: a repository drops a *schema bundle* under `.argo/schema/` (element/relationship types, endpoint rules, an actor contract, an optional guide), and validation, MCP guidance, and the `.qea` projection follow it. A bundle can `extends: "default"` — inheriting the built-in **ArchiMate 3.2 + ARGO extensions** — and add its own types; no framework change required.
+An ontology defines the kinds of elements and relationships your team can model. A schema bundle in `.argo/schema/` drives validation, agent guidance and EA projection. Use `extends: "default"` to inherit **ArchiMate 3.2 + ARGO extensions**. ArchiMate is an enterprise-architecture modeling language. This repository adds a UML 2 state-machine profile through its own bundle.
 
-This repository is the proof: its own bundle uses `extends: "default"` and layers a **UML 2 state-machine profile** on top, resolved at runtime from `.argo/schema/` rather than hardcoded in the framework.
-
-→ Worked example — define an ontology, then build the graph step by step: **[docs/case-team-graph.html](docs/case-team-graph.html)** · prebuilt ontology catalog: [`custom-schema/`](custom-schema/README.md) (Team Graph · Finance CDM · Industry 4.0 AAS · STIX Threat Intelligence · UML 2 · SysML · IPD · Mathematics) · full authoring reference (types, relationship structure, axioms/constraints): **[docs/ontology-authoring.md](docs/ontology-authoring.md)**
+[Team Graph example](docs/case-team-graph.html) · [Prebuilt bundles](custom-schema/README.md) · [Ontology authoring](docs/ontology-authoring.md)
 
 ## Ontology validation (optional)
 
-Your schema bundle already enforces endpoint rules. ArchGraph can go further and run a **real ontology / reasoning engine** at the same validation timings the framework already uses — **on write** (the change's delta subgraph) and **at init** (the whole graph) — to catch what a schema alone cannot:
+<details>
+<summary>Configure OWL and SHACL validation</summary>
+
+
+The optional validator checks the changed subgraph on write and the whole graph at initialization. It detects
 
 - **logical contradictions** (OWL inconsistency — e.g. an element that is two disjoint types, or a single-valued slot with two values), and
 - **constraint violations** (SHACL, compiled from your endpoint matrix).
 
-It is **opt-in and off by default**; when enabled it is **fail-close** — a configured-but-unavailable engine is a **blocking error**, not a silent pass (an advisory validator can opt out per entry with `onError: "warn"`).
+Validation is off by default. Enabling it makes an unavailable engine a blocking error. Advisory validators may set `onError: "warn"` per entry.
 
 **Enable it.**
 
@@ -73,85 +123,13 @@ python -c "import pyshacl, owlready2; print('ok')"
 
 The extension point is **open-closed**: any external validator that speaks the small contract (argv tokens `{workspaceRoot}` / `{graphPath}` / `{mode}`; reads the post-mutation document and touched ids from the environment; prints `{errors, warnings}`) is added as **one entry** in `ARGO_VALIDATION_EXTENSIONS` — no framework change. Spec: [`argo/scripts/ontology-projection/EXTENSION_PROTOCOL.md`](argo/scripts/ontology-projection/EXTENSION_PROTOCOL.md).
 
-## Install
-
-**Prerequisite: Node.js ≥ 18** (the ARGO toolchain and the MCP server both run on Node).
-
-```bash
-npm install -g archgraph-argo
-argo-deploy
-```
-
-`argo-deploy` registers the `argo` MCP server and installs the skills and rules into **GitHub Copilot, Cursor, OpenCode, DeepSeek Harness, OpenClaw, and Codex** (agents are installed where the host supports them). It then prompts for the few settings in `~/.argo/.env`. **After deploying, restart your editor / host** so it reloads the MCP server. Semantic queries additionally need **Neo4j** and an **embedding** endpoint — see [Build your own graph](#build-your-own-graph).
-
-## Quick start
-
-There is **one** canonical start: **[Build your own graph](#build-your-own-graph)** — install once, then pick Route A (the default ontology) or Route B (your own). That section carries every step and MCP call; this one deliberately keeps no second copy, so there is only one path to follow.
-
-**The one prerequisite that is not out of the box:** semantic (Graph RAG) retrieval needs a **Neo4j** instance and an OpenAI-compatible **embedding** endpoint. Context reads, writes, and Enterprise Architect interop work without them; the **Cypher** (Neo4j's graph query language) structural projection and all semantic retrieval need Neo4j.
-
-## Build your own graph
-
-Pick **one** of two routes. Everything happens through your coding agent and the ARGO MCP server; the only commands you run yourself are the install. Once initialized, the intent graph is the single source of truth.
-
-### Route A — default ontology (fastest)
-
-No schema work: use the built-in **ArchiMate 3.2 + ARGO extensions**.
-
-1. **Install (once).** Requires **Node.js ≥ 18**.
-
-   ```bash
-   npm install -g archgraph-argo
-   argo-deploy
-   ```
-
-   Then **restart your editor / host** so it reloads the MCP server.
-
-2. **Initialize.** Ask your coding agent to run `argo-init` (the workspace-init CLI). It creates and validates the starter `design/KG/SystemArchitecture.json`, which already contains the project's root view named `SystemArchitecture`.
-
-3. **Add elements and relationships.** Ask your coding agent to call `applySystemArchitectureMutation` and attach every new element and relationship to the project's **existing root view** — tell it to resolve that view's real `view_id` first (`queryNeo4jGraph` / `getArchitectureViewContext`). Do **not** pre-create a view: a new view called `SystemArchitecture` would collide with the one `argo-init` made, and any `view_ids` pointing at a different id would then fail.
-
-4. **Verify.** Ask your coding agent to call `validateSystemArchitecture`, then `queryNeo4jGraph` with `{"schema": true}` to confirm the element and relationship types in effect.
-
-### Route B — your own ontology
-
-1. **Install (once).** As in Route A.
-
-2. **Author your schema.** Put your modeling language under `.argo/schema/`. A **standalone** bundle — a full `SystemArchitecture.schema.json`, editing its two `$defs` enum arrays, `archimateElementType` and `archimateRelationshipType` — **must also declare `actorElementType` in `schema-bundle.config.json`**, set to one of your element types (or to `null` if your schema genuinely has no actor concept), or loading fails closed (`bundleValidation.status: "failed"`) and validation/writes are blocked. A bundle that only `extends: "default"` needs just the config. `schema-bundle.rules.json` stays optional (without it, endpoint checks are permissive). An agent does not need to be told the mechanism: its startup `queryNeo4jGraph {schema:true}` returns an `ontologyAuthoring` contract, and the shipped `ontology-authoring` skill carries the full procedure. Treat it as a Tier 3 structural change — approve first, edit only the workspace `.argo/schema` (never `~/.argo/schema`), then run `validateSystemArchitecture` and `argo-init`.
-
-3. **Author the graph yourself.** With a custom schema, `argo-init` does **not** create the graph — the packaged default would not match your vocabulary — and it **fails closed** with `NO_DEFAULT_GRAPH`. Before any MCP write, create `design/KG/SystemArchitecture.json` by hand, using your own element and relationship types and your own root view. Then ask your coding agent to run `argo-init` to validate it.
-
-4. **Add into YOUR root view.** Ask your coding agent to call `applySystemArchitectureMutation`, attaching each element and relationship to the root view **you authored** (not the default one).
-
-5. **Verify.** Ask your coding agent to call `validateSystemArchitecture`, then `queryNeo4jGraph` with `{"schema": true}`.
-
-The fully-illustrated, step-by-step walkthrough is **[docs/case-team-graph.html](docs/case-team-graph.html)** (Chinese), and the prebuilt example bundles are catalogued in [`custom-schema/`](custom-schema/README.md). The result looks like this:
-
-![Team Graph example — Agent 001 assigned to Team A, Team A depends on Service A, Service A depends on Service B](docs/diagrams/team-graph-elements-relations.svg)
+</details>
 
 ## Capabilities
 
-Each line links to a short page — this is the map, not the manual.
-
-- **[Tiered long-term memory](docs/capabilities.html#memory)** — a compact working memory at session start, a long-term memory recalled on demand, and an archive.
-- **[Pluggable ontology](docs/capabilities.html#ontology)** — ship your own schema bundle; the default (ArchiMate 3.2 + ARGO extensions) is data, not code.
-- **[Semantic + structural retrieval](docs/capabilities.html#retrieval)** — Graph RAG recall plus read-only Cypher for exact structure.
-- **[Deduplicated writes](docs/capabilities.html#quality)** — reuse an existing element, relationship, or view instead of copying it; near-duplicates are blocked as candidates.
-- **[Acceptance-test-first + traceability](docs/capabilities.html#quality)** — every change is testable, and the commit id is registered back onto the element.
-- **[Enterprise Architect interop](docs/capabilities.html#interop)** — the graph projects to `.qea`; human EA edits return as a semantic diff.
-- **[Federated graph sharing](docs/capabilities.html#federation)** — sovereign graphs joined by a registry–broker; reads authorized and returned by reference.
-- **[One MCP interface, six hosts](docs/capabilities.html#harness)** — install once, run in Copilot, Cursor, OpenCode, DeepSeek Harness, OpenClaw, and Codex.
-
-## How to use
-
-**Initialize once** (`argo-init`), then open your project and let your coding agent work. It will:
-
-1. locate the architecture element behind the task before changing anything,
-2. arm itself with that element's Skills and Rules,
-3. work test-first (GIVEN-WHEN-THEN) and trace every commit back to the graph,
-4. reuse an existing element by default — a near-duplicate needs an explicit override.
-
-The intent architecture graph is the single source of truth.
+- [Tiered memory](docs/capabilities.html#memory) and [retrieval](docs/capabilities.html#retrieval) combine startup context, on-demand recall, an archive, semantic search and exact structural queries.
+- [Ontology](docs/capabilities.html#ontology) and [quality checks](docs/capabilities.html#quality) support typed writes, deduplication, acceptance tests and commit traceability.
+- [EA interoperability](docs/capabilities.html#interop), [federation](docs/capabilities.html#federation) and [host integration](docs/capabilities.html#harness) let teams share architecture across tools and projects.
 
 ## Supported Harnesses
 
@@ -164,16 +142,16 @@ The intent architecture graph is the single source of truth.
 | OpenClaw          | ✓ | ✓ | ✓ | — |
 | Codex             | ✓ | ✓ | ✓ | — |
 
-A single `argo-deploy` registers the `argo` MCP server and installs all artifacts into each harness automatically.
+The Agents column covers host-specific agent definitions. Studio can still run Codex tasks.
 
 ## Cross-project read/write
 
-Cross-project access runs over **two separate channels** — they must not be conflated:
+The framework supports two channels for cross-project reads. Studio history queries stay within the active project.
 
-1. **Local path** — a per-call `workspaceRoot` reads a peer project's graph on the same machine. Writes are **read-only by design**: a foreign write is refused with `WORKSPACE_WRITE_DENIED`.
+1. **Local path** — a per-call `workspaceRoot` reads a peer project's graph on the same machine. This channel is **read-only**. A foreign write returns `WORKSPACE_WRITE_DENIED`.
 2. **Federated** — a per-call `projectId` is routed through the **federation center**, authorized there (denied by default), and returned by reference.
 
-Whether the local channel works depends on the harness, because a harness may bridge the MCP server and pin the workspace per call:
+Some hosts pin the workspace for each call.
 
 | Harness | Local read (`workspaceRoot`) | Local write | Federated read (`projectId`) |
 |---------|:----------------------------:|:-----------:|:----------------------------:|
@@ -182,13 +160,13 @@ Whether the local channel works depends on the harness, because a harness may br
 | DeepSeek Harness | ✗ | ✗ | ✓ |
 | GitHub Copilot   | ✓ | blocked (`WORKSPACE_WRITE_DENIED`) | ✓ |
 | Cursor           | ✓ | blocked (`WORKSPACE_WRITE_DENIED`) | ✓ |
-| OpenClaw         | 不涉及 | 不涉及 | ✓ |
+| OpenClaw         | not applicable | not applicable | ✓ |
 
 DeepSeek Harness **cannot** do local cross-project access: its bridge pins the session workspace, so the request never reaches the server as written and only the federated channel works.
 
 ## Community
 
-ArchGraph runs on open co-building: share and reuse **architecture subgraphs** across projects. Sharing is **federated** — each project keeps its graph sovereign, and members register, discover, authorize, and read opened content **by reference** (denied by default; nothing copied or merged). The center is a **registry–broker** that holds federation metadata, never content.
+Each project keeps a sovereign graph. In the **federated** community, members register and discover subgraphs, authorize access and read **by reference**. Cross-member access is denied by default. The center acts as a registry and broker, storing only federation metadata.
 
 - **Community site** — https://argo.derekworkspacev5.com/archgraph/
 - **graph-wiki** (graph-asset home) — https://github.com/derekhu0002/graph-wiki

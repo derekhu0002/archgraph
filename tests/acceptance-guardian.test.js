@@ -88,6 +88,7 @@ const DELIVERABLE_GUARDS = [
   ['Secret .env preflight (never-committed; ACL not enforced)', 'tests/semantic-env-guard.test.js'],
   ['Semantic backfill reconcile', 'tests/semantic-backfill-reconcile.test.js'],
   ['Eval harness deliverable (eval-seed)', 'tests/eval-seed.test.js'],
+  ['ADD bilingual README', 'tests/readme.test.js'],
   ['Web project deliverable', 'tests/website.test.js'],
   ['FEATURE: docs detail pages (getting-started / capabilities / worked case)', 'tests/docs-pages.test.js'],
   ['WeChat publishing deliverable', 'tests/wechat-article.test.js'],

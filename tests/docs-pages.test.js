@@ -36,6 +36,34 @@ function internalLinks(html) {
     .filter(h => !/^(https?:|mailto:|#)/.test(h));
 }
 
+test('GIVEN the main site WHEN a reader opens a guide or insight THEN navigation, assets and local anchors work from every page', () => {
+  const pages = [...Object.keys(PAGES), 'insights.html', 'insight-archgraph-benefits.html', 'industry-insight-graph-driven-agent.html'];
+  for (const file of pages) {
+    const html = read(file);
+    assert.match(html, /<html lang="zh-CN" data-theme="light">/, file);
+    assert.match(html, /<link rel="stylesheet" href="site\.css"/, file);
+    assert.match(html, /<a class="brand" href="\.\.\/index\.html">(?:<svg.*?<\/svg>)?ArchGraph<\/a>/, file);
+    assert.match(html, /<script src="site\.js"/, file);
+    assert.match(html, /id="theme-toggle"/, file);
+    assert.match(html, /aria-current="page"/, file);
+    assert.equal(html.match(/<h1\b/g)?.length, 1, file);
+    for (const href of [...html.matchAll(/href="([^"]+)"/g)].map(m => m[1])) {
+      if (/^(?:https?:|mailto:)/.test(href)) continue;
+      const [target, anchor] = href.split('#');
+      assert.ok(existsSync(path.resolve(DOCS, target || file)), file + ' → ' + href);
+      if (anchor) assert.ok(read(target || file).includes('id="' + anchor + '"'), file + ' → ' + href);
+    }
+  }
+});
+
+test('GIVEN a project with a QEA WHEN following the quick start THEN the Studio launch and runtime requirements are documented', () => {
+  const html = read('getting-started.html');
+  assert.match(html, /Node\.js 24\.10/);
+  assert.match(html, /archgraph-argo modeler --choose/);
+  assert.match(html, /ArchGraph Studio/);
+  assert.match(read('capabilities.html'), /getting-started\.html#studio/);
+});
+
 test('AT docs-pages: every detail page exists, is Chinese, and shares the docs shell', () => {
   // GIVEN the homepage/README link three detail pages
   // WHEN each is opened

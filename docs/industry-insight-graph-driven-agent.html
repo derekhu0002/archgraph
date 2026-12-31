@@ -5,120 +5,25 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>知识图谱驱动的 Agent 构建 · 业界洞察</title>
   <meta name="description" content="Knowledge graph driven Agent engineering — industry insight report." />
-  <style>
-    :root {
-      --bg: #ffffff;
-      --bg-soft: #f5f7fa;
-      --border: #e6e8ee;
-      --text: #0f172a;
-      --muted: #5b6472;
-      --accent: #4d6bfe;
-      --accent-soft: rgba(77, 107, 254, 0.08);
-      --code-bg: #f2f4f8;
-    }
-    * { box-sizing: border-box; }
-    html { scroll-behavior: smooth; }
-    body {
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.75;
-      -webkit-font-smoothing: antialiased;
-    }
-    a { color: var(--accent); text-decoration: none; }
-    a:hover { text-decoration: underline; }
-
-    .site-nav {
-      position: sticky;
-      top: 0;
-      z-index: 10;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      padding: 14px 24px;
-      background: rgba(255, 255, 255, 0.85);
-      backdrop-filter: blur(12px);
-      border-bottom: 1px solid var(--border);
-    }
-    .site-nav .brand { font-weight: 600; font-size: 0.95rem; color: var(--text); }
-    .site-nav .brand code { color: var(--accent); background: transparent; padding: 0; }
-    .site-nav .back {
-      padding: 6px 14px;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      color: var(--text) !important;
-      background: var(--bg-soft);
-      font-size: 0.9rem;
-    }
-    .site-nav .back:hover { border-color: var(--accent); text-decoration: none; }
-
-    main { max-width: 880px; margin: 0 auto; padding: 48px 24px 96px; }
-    .article-head { border-bottom: 1px solid var(--border); padding-bottom: 28px; margin-bottom: 32px; }
-    .article-head h1 {
-      font-size: clamp(1.7rem, 4vw, 2.5rem);
-      margin: 0 0 12px;
-      letter-spacing: -0.02em;
-      line-height: 1.2;
-    }
-    .article-head .subtitle { color: var(--muted); margin: 0; font-size: 0.95rem; }
-    .method-note {
-      background: var(--accent-soft);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 16px 20px;
-      font-size: 0.92rem;
-      color: var(--muted);
-      margin: 0 0 32px;
-    }
-    h2 {
-      font-size: 1.45rem;
-      margin: 48px 0 16px;
-      letter-spacing: -0.02em;
-      padding-bottom: 8px;
-      border-bottom: 1px solid var(--border);
-    }
-    h3 { font-size: 1.12rem; margin: 28px 0 10px; }
-    p { margin: 0 0 14px; }
-    ul, ol { margin: 0 0 16px; padding-left: 22px; }
-    li { margin-bottom: 6px; }
-    code {
-      background: var(--code-bg);
-      padding: 1px 6px;
-      border-radius: 5px;
-      font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
-      font-size: 0.9em;
-    }
-    table { width: 100%; border-collapse: collapse; margin: 0 0 20px; font-size: 0.92rem; }
-    th, td { border: 1px solid var(--border); padding: 10px 12px; text-align: left; vertical-align: top; }
-    th { background: var(--bg-soft); }
-    blockquote {
-      margin: 0 0 18px;
-      padding: 12px 18px;
-      border-left: 3px solid var(--accent);
-      background: var(--accent-soft);
-      border-radius: 0 8px 8px 0;
-      color: var(--muted);
-    }
-    .ref { font-size: 0.9rem; color: var(--muted); }
-    .ref li { margin-bottom: 8px; }
-    footer {
-      text-align: center;
-      color: var(--muted);
-      font-size: 0.85rem;
-      padding: 28px 24px;
-      border-top: 1px solid var(--border);
-    }
-  </style>
+  <script src="site.js"></script>
+  <link rel="stylesheet" href="site.css" />
 </head>
 <body>
-  <nav class="site-nav">
-    <span class="brand"><code>ArchGraph</code></span>
-    <a class="back" href="../index.html">&larr; 返回首页</a>
+  <nav class="site-nav" aria-label="主导航">
+    <a class="brand" href="../index.html"><svg width="29" height="30" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M2 10 16 2l14 8-14 8zM2 16l14 8 14-8M2 22l14 8 14-8"/></svg>ArchGraph</a>
+    <div class="links">
+      <a href="getting-started.html">使用介绍</a>
+      <a href="case-team-graph.html">使用案例</a>
+      <a href="capabilities.html">能力总览</a>
+      <a href="insights.html" aria-current="page">业界洞察</a>
+      <a href="../index.html">主页</a>
+    </div>
+    <button id="theme-toggle" type="button" aria-label="深色模式" aria-pressed="false" hidden>◐</button>
+    <a class="gh-btn" href="https://github.com/derekhu0002/archgraph" target="_blank" rel="noopener">GitHub ↗</a>
   </nav>
 
-  <main>
+  <main class="article">
+    <p class="eyebrow"><a href="insights.html">← 业界洞察</a></p>
     <header class="article-head">
       <h1>知识图谱驱动的 Agent 构建</h1>
       <p class="subtitle">业界洞察报告 · Knowledge-graph-driven Agent Engineering</p>
@@ -141,6 +46,7 @@
     <h2>二、为什么 Agent 需要知识图谱（动机与价值）</h2>
     <p>Neo4j 的《GraphRAG Manifesto》把当前阶段称为 RAG 的 <strong>"Blue Links 时代"</strong>：纯自回归 LLM + 向量 RAG 存在天花板——向量只回答"相似性"，却无法表达"事物之间的关系"，且难以解释决策依据 [1]。</p>
     <p>向量与图谱是两种本质不同的知识表示：</p>
+    <div class="table-scroll" role="region" tabindex="0" aria-label="数据表格，可横向滚动">
     <table>
       <thead>
         <tr><th>维度</th><th>向量表示</th><th>图谱表示</th></tr>
@@ -152,6 +58,7 @@
         <tr><td>可治理性</td><td>弱</td><td>强（权限、溯源、审计）</td></tr>
       </tbody>
     </table>
+    </div>
     <p>基线 RAG 的两个公认短板被 Microsoft 明确点出：<strong>① 无法"连点成线"</strong>（跨片段综合推理）；<strong>② 无法对大数据集做全局语义概括</strong> [2]。GraphRAG 通过 LLM 生成的知识图谱补足这两点，且 tokens 消耗减少 26%–97% [1][2]。</p>
     <p>对 <strong>Agent</strong> 而言，图谱带来三大类收益 [1]：</p>
     <ul>
@@ -187,6 +94,7 @@
     <blockquote>"Memory records what happened. An ontology turns what happened into knowledge. Distillation turns that knowledge into something an agent can run." [4]</blockquote>
 
     <h2>四、主流框架与开源项目对比</h2>
+    <div class="table-scroll" role="region" tabindex="0" aria-label="数据表格，可横向滚动">
     <table>
       <thead>
         <tr><th>项目</th><th>定位</th><th>关键特征</th><th>来源</th></tr>
@@ -200,8 +108,10 @@
         <tr><td><strong>GPT-Researcher</strong></td><td>深度研究 Agent</td><td>Planner + 执行 Agent + Publisher；Deep Research 树状探索；MCP 集成</td><td>[6]</td></tr>
       </tbody>
     </table>
+    </div>
 
     <h2>五、实证数据（效果验证）</h2>
+    <div class="table-scroll" role="region" tabindex="0" aria-label="数据表格，可横向滚动">
     <table>
       <thead>
         <tr><th>研究/机构</th><th>结果</th><th>来源</th></tr>
@@ -214,6 +124,7 @@
         <tr><td><strong>英国 NICD 独立研究（510 个复杂问题）</strong></td><td><strong>Agent 真实度 +80%</strong>；回答数 2 倍；幻觉更少；token 更省</td><td>[3]</td></tr>
       </tbody>
     </table>
+    </div>
     <p>NICD 细节：GraphRAG 真实度评分 63 vs 纯向量 35；精确率 .38 vs .18、召回率 .35 vs .15；拒答率从 71.1% 降到 34.7%（回答率 28.9% → 65.3%）。关键洞察：<strong>无需重手工本体，仅用"标题 + 章节 + 链接"的轻量图结构即可显著提升 Agent 可靠性</strong> [3]。</p>
 
     <h2>六、应用场景与趋势</h2>
@@ -230,6 +141,7 @@
 
     <h2>七、对本项目的启示（开放知识图谱工程）</h2>
     <p>对照业界前沿，本仓库正在实践的方法论与趋势<strong>高度吻合</strong>，且形成互补闭环：</p>
+    <div class="table-scroll" role="region" tabindex="0" aria-label="数据表格，可横向滚动">
     <table>
       <thead>
         <tr><th>本项目实践</th><th>对应业界趋势</th></tr>
@@ -242,6 +154,7 @@
         <tr><td>KGlibrary 参考库</td><td>轻量图结构即可增益 Agent 可靠性（NICD 结论）</td></tr>
       </tbody>
     </table>
+    </div>
     <p><strong>可借鉴的下一步</strong>：</p>
     <ol>
       <li>为意图图谱引入<strong>社区/层次索引</strong>（Leiden 聚类 + 社区摘要），支撑"全局性"查询；</li>
@@ -261,7 +174,8 @@
   </main>
 
   <footer>
-    Generated as a subpage of the <code>ArchGraph</code> GitHub Pages site.
+    <a href="../index.html">ArchGraph</a>
+    <a href="https://github.com/derekhu0002/archgraph" target="_blank" rel="noopener">GitHub ↗</a>
   </footer>
 </body>
 </html>

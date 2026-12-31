@@ -1,232 +1,64 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ArchGraph — a knowledge-graph framework with an ontology you define</title>
-  <meta name="description" content="ArchGraph — a knowledge-graph framework with a customizable ontology, wired into your coding agent through one MCP interface. Durable, tiered long-term memory on an ArchiMate 3.2 (or your own) intent graph." />
-  <style>
-    :root {
-      --bg: #0a0a0b;
-      --bg-soft: #101013;
-      --surface: #141418;
-      --surface-2: #17171c;
-      --border: rgba(255, 255, 255, 0.09);
-      --border-strong: rgba(255, 255, 255, 0.16);
-      --text: #f4f5f7;
-      --muted: #9aa1ab;
-      --accent: #6b8cff;
-      --accent-strong: #8aa2ff;
-      --ok: #34d399;
-      --code: #e8eaf0;
-      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", Roboto, Helvetica, Arial, sans-serif;
-      --mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Menlo, Consolas, monospace;
-      --maxw: 1120px;
-    }
-    * { box-sizing: border-box; }
-    html { scroll-behavior: smooth; }
-    body {
-      margin: 0;
-      background: var(--bg);
-      color: var(--text);
-      font-family: var(--sans);
-      line-height: 1.7;
-      -webkit-font-smoothing: antialiased;
-    }
-    a { color: var(--accent-strong); text-decoration: none; }
-    a:hover { text-decoration: underline; }
-    .container { max-width: var(--maxw); margin: 0 auto; padding: 0 24px; }
-    .muted { color: var(--muted); }
-    .mono { font-family: var(--mono); }
-
-    /* ---------- header ---------- */
-    .site-header {
-      position: sticky; top: 0; z-index: 50;
-      background: rgba(10, 10, 11, 0.72);
-      backdrop-filter: blur(14px);
-      border-bottom: 1px solid var(--border);
-    }
-    .header-inner { display: flex; align-items: center; justify-content: space-between; height: 62px; gap: 16px; }
-    .brand { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 650; letter-spacing: -0.01em; }
-    .brand:hover { text-decoration: none; }
-    .brand .mark { width: 22px; height: 22px; border-radius: 6px; flex: 0 0 auto; background: linear-gradient(135deg, #6b8cff, #a06bff); }
-    .brand .tag { font-family: var(--mono); font-size: 11px; font-weight: 500; padding: 3px 8px; border-radius: 8px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.04); color: var(--muted); }
-    .nav { display: flex; align-items: center; gap: 22px; }
-    .nav a.link { color: var(--muted); font-size: 0.9rem; }
-    .nav a.link:hover { color: var(--text); text-decoration: none; }
-    .btn { display: inline-flex; align-items: center; gap: 8px; font-size: 0.9rem; font-weight: 550; padding: 8px 16px; border-radius: 10px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.03); color: var(--text); cursor: pointer; }
-    .btn:hover { border-color: var(--border-strong); text-decoration: none; }
-    .btn.primary { background: var(--accent); border-color: var(--accent); color: #0a0a0b; }
-    .btn.primary:hover { filter: brightness(1.08); }
-    .menu-btn { display: none; background: none; border: 0; color: var(--text); cursor: pointer; padding: 6px; }
-    .mobile-nav { display: none; flex-direction: column; gap: 4px; padding: 10px 0 18px; border-bottom: 1px solid var(--border); }
-    .mobile-nav a { color: var(--muted); padding: 10px 2px; }
-
-    /* ---------- hero ---------- */
-    .hero { position: relative; overflow: hidden; padding: 88px 0 72px; }
-    .hero::before {
-      content: ""; position: absolute; inset: -40% 0 auto 0; height: 640px; z-index: 0;
-      background: radial-gradient(640px 320px at 30% 0%, rgba(107, 140, 255, 0.22), transparent 70%),
-                  radial-gradient(560px 300px at 85% 10%, rgba(160, 107, 255, 0.16), transparent 70%);
-      pointer-events: none;
-    }
-    .hero-grid { position: relative; z-index: 1; display: grid; grid-template-columns: 1.12fr 0.88fr; gap: 52px; align-items: center; }
-    .eyebrow { font-family: var(--mono); font-size: 13px; letter-spacing: 0.02em; color: var(--accent-strong); margin: 0 0 16px; }
-    h1 { font-size: clamp(2.1rem, 4.6vw, 3.3rem); line-height: 1.1; letter-spacing: -0.025em; margin: 0 0 20px; }
-    h1 .accent { color: var(--accent-strong); }
-    .hero p.lead { color: var(--muted); font-size: 1.05rem; max-width: 560px; margin: 0 0 12px; }
-    .hero-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 26px; }
-
-    /* ---------- terminal ---------- */
-    .term { background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.4); }
-    .term-tabs { display: flex; gap: 2px; padding: 8px 8px 0; }
-    .term-tab { font-family: var(--mono); font-size: 12.5px; color: var(--muted); padding: 8px 14px; border-radius: 9px 9px 0 0; border: 1px solid transparent; border-bottom: 0; background: transparent; cursor: pointer; }
-    .term-tab.active { color: var(--text); background: rgba(255, 255, 255, 0.05); border-color: var(--border); }
-    .term-body { border-top: 1px solid var(--border); }
-    .term-bar { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--border); }
-    .dots { display: flex; gap: 6px; }
-    .dots i { width: 10px; height: 10px; border-radius: 50%; display: block; }
-    .dots i:nth-child(1) { background: #ff5f57; } .dots i:nth-child(2) { background: #febc2e; } .dots i:nth-child(3) { background: #28c840; }
-    .copy { font-family: var(--mono); font-size: 12px; color: var(--muted); background: none; border: 0; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
-    .copy:hover { color: var(--text); }
-    .term pre { margin: 0; padding: 18px; font-family: var(--mono); font-size: 13.5px; line-height: 1.75; color: var(--code); white-space: pre-wrap; word-break: break-word; }
-    .term pre .p { color: var(--accent-strong); user-select: none; }
-    .term-panel { display: none; }
-    .term-panel.active { display: block; }
-
-    /* ---------- sections ---------- */
-    section { scroll-margin-top: 78px; }
-    .section { padding: 74px 0; border-top: 1px solid var(--border); }
-    .section h2 { font-size: clamp(1.6rem, 3vw, 2.2rem); letter-spacing: -0.02em; margin: 0 0 14px; }
-    .section p.lead { color: var(--muted); max-width: 760px; margin: 0 0 20px; font-size: 1.02rem; }
-    .kicker { font-family: var(--mono); font-size: 12px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--accent-strong); margin: 0 0 12px; }
-    .read-more { display: inline-flex; align-items: center; gap: 8px; font-weight: 550; margin-top: 4px; }
-
-    .callout { border: 1px solid var(--border-strong); border-left: 3px solid var(--accent); background: rgba(107, 140, 255, 0.07); border-radius: 12px; padding: 22px 24px; margin: 8px 0 4px; }
-    .callout h3 { margin: 0 0 8px; font-size: 1.15rem; }
-    .callout p { color: var(--muted); margin: 0 0 10px; }
-
-    .about-img { width: 100%; max-width: 940px; display: block; margin: 26px auto 0; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
-
-    ul.clean { color: var(--muted); padding-left: 20px; margin: 0 0 18px; }
-    ul.clean li { margin: 8px 0; }
-    ul.clean a { color: var(--accent-strong); }
-
-    .harness { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 18px; }
-    .harness span { font-family: var(--mono); font-size: 12.5px; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 5px 12px; background: rgba(255, 255, 255, 0.03); }
-
-    .spotlights { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-top: 26px; }
-    .spotlight { margin: 0; border: 1px solid var(--border); border-radius: 14px; overflow: hidden; background: var(--surface); transition: border-color 0.25s ease; }
-    .spotlight:hover { border-color: var(--border-strong); }
-    .spotlight img { display: block; width: 100%; height: auto; border-bottom: 1px solid var(--border); }
-    .spotlight figcaption { padding: 14px 16px; color: var(--muted); font-size: 0.88rem; }
-    .spotlight figcaption strong { color: var(--text); }
-
-    pre.code { background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; overflow-x: auto; font-family: var(--mono); font-size: 13px; color: var(--code); margin: 0 0 14px; }
-    code.inline { font-family: var(--mono); font-size: 0.88em; background: rgba(255, 255, 255, 0.06); padding: 1px 6px; border-radius: 5px; }
-
-    footer { border-top: 1px solid var(--border); padding: 34px 24px; color: var(--muted); font-size: 0.85rem; }
-    .footer-inner { max-width: var(--maxw); margin: 0 auto; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
-
-    .reveal { opacity: 0; transform: translateY(16px); transition: opacity 0.6s ease, transform 0.6s ease; }
-    .reveal.in { opacity: 1; transform: none; }
-
-    @media (max-width: 900px) {
-      .hero-grid { grid-template-columns: 1fr; gap: 36px; }
-    }
-    @media (max-width: 760px) {
-      .nav { display: none; }
-      .menu-btn { display: inline-flex; }
-      .mobile-nav.open { display: flex; }
-    }
-  </style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ArchGraph — Architecture Driven Development</title>
+  <meta name="description" content="Model your system in ArchGraph Studio, delegate implementation to coding agents and verify the result against the architecture.">
+  <link rel="stylesheet" href="docs/home.css">
+  <script defer src="docs/site.js"></script>
+  <script defer src="docs/home.js"></script>
 </head>
-<body>
-  <header class="site-header">
-    <div class="container header-inner">
-      <a class="brand" href="#top" aria-label="ArchGraph">
-        <span class="mark"></span>
-        <span>ArchGraph</span>
-        <span class="tag">graph memory</span>
-      </a>
-      <nav class="nav">
-        <a class="link" href="#about">About</a>
-        <a class="link" href="#why">Why</a>
-        <a class="link" href="#ontology">Ontology</a>
-        <a class="link" href="#capabilities">Capabilities</a>
-        <a class="link" href="#install">Install</a>
-        <a class="link" href="#validation">Validation</a>
-        <a class="link" href="#quickstart">Build your own graph</a>
-        <a class="link" href="#howto">How to use</a>
-        <a class="link" href="#community">Community</a>
-        <a class="link" href="docs/getting-started.html">Docs</a>
-        <a class="link" href="docs/insights.html">Insights</a>
-        <a class="btn" href="https://github.com/derekhu0002/archgraph" target="_blank" rel="noopener">GitHub</a>
-      </nav>
-      <button class="menu-btn" aria-label="Menu" onclick="document.querySelector('.mobile-nav').classList.toggle('open')">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-      </button>
-    </div>
-    <nav class="mobile-nav container">
-      <a href="#about">About</a>
-      <a href="#why">Why</a>
-      <a href="#ontology">Ontology</a>
-      <a href="#capabilities">Capabilities</a>
-      <a href="#install">Install</a>
-      <a href="#validation">Validation</a>
-      <a href="#quickstart">Build your own graph</a>
-      <a href="#howto">How to use</a>
-      <a href="#community">Community</a>
-      <a href="docs/getting-started.html">Docs</a>
-      <a href="docs/insights.html">Insights</a>
-      <a href="https://github.com/derekhu0002/archgraph" target="_blank" rel="noopener">GitHub</a>
-    </nav>
-  </header>
-
-  <a id="top"></a>
+<body id="top">
+<header>
+  <a class="brand" href="#top"><svg width="29" height="30" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M2 10 16 2l14 8-14 8zM2 16l14 8 14-8M2 22l14 8 14-8"/></svg>ArchGraph</a>
+  <nav id="links-nav">
+    <a href="#workflow">How it works</a><a href="#studio">Studio</a><a href="#capabilities">Framework</a><a href="docs/getting-started.html">Docs</a><a href="docs/insights.html">Insights</a><a href="#community">Community</a>
+  </nav>
+  <div class="tools">
+    <button hidden id="theme-toggle" class="theme" aria-label="Toggle dark mode" aria-pressed="false">◐</button>
+    <a class="pill" href="https://github.com/derekhu0002/archgraph">GitHub ↗</a>
+    <button class="menu-btn" aria-label="Menu" aria-expanded="false" aria-controls="links-nav">☰</button>
+  </div>
+</header>
+<main>
   <section class="hero">
-    <div class="container hero-grid">
-      <div>
-        <p class="eyebrow">ArchGraph · architecture-graph driven Agentic Engineering</p>
-        <h1>A knowledge-graph framework with an <span class="accent">ontology you define</span> — for your coding agent.</h1>
-        <p class="lead">Your coding agent forgets everything between sessions, and the "why" behind your system lives nowhere. ArchGraph fixes that: it keeps one <strong>architecture graph</strong> — a picture of your project's parts and how they relate — as the agent's durable memory and your product's design, read and written over a single <strong>MCP</strong> (<strong>Model Context Protocol</strong>) server.</p>
-        <p class="lead">The graph's vocabulary — its <strong>ontology</strong>, the set of types and relationships it may hold — is yours to define. The built-in default is <strong>ArchiMate 3.2 + ARGO extensions</strong> (<strong>ArchiMate</strong> is a standard enterprise-architecture modeling language; <strong>ARGO</strong> is the toolchain and agent-workflow layer behind <code class="inline">argo-deploy</code> and <code class="inline">argo-init</code>); a repository can plug in its own. One install, one interface to learn, and a graph that stays clean because writes are deduplicated.</p>
-        <div class="hero-actions">
-          <a class="btn primary" href="#install">Install ArchGraph</a>
-          <a class="btn" href="docs/getting-started.html">Read the guide</a>
-          <a class="btn" href="https://github.com/derekhu0002/archgraph" target="_blank" rel="noopener">View on GitHub</a>
-        </div>
+    <h1>Architecture Driven Development</h1>
+    <p>Design your system in ArchGraph. Give coding agents a model to work from and clear tests to prove the change.</p>
+    <a class="pill" href="#install">Get started</a><a class="more" href="#studio">Explore Studio →</a>
+  </section>
+  <section id="workflow" aria-label="Architecture Driven Development example">
+    <svg id="model" viewBox="-300 -250 600 500" aria-hidden="true"></svg>
+    <div class="story">
+      <div class="eyeline">ADD in practice &nbsp; / &nbsp; Order service</div>
+      <div aria-live="polite">
+        <article><h2>Model the contract</h2><p>Order O-42 was saved, but the response timed out. Give the order service one rule. Retrying with key K-17 must return the same order.</p></article>
+        <article hidden><h2>Delegate the change</h2><p>Select the order service in Studio. Ask a Codex or OpenCode agent to implement retry handling against the rule and its acceptance test.</p></article>
+        <article hidden><h2>Verify the result</h2><p>Ask an independent reviewer to retry with K-17 in a fresh session. Verify that the service returns O-42 and exactly one order exists in storage.</p></article>
+        <article hidden><h2>Trace the decision</h2><p>Reopen the service’s task history to see which agent worked on it. Compare the model with its audit baseline and review the evidence.</p></article>
       </div>
-      <div class="term reveal">
-        <div class="term-tabs">
-          <button class="term-tab active" data-term="install">Install</button>
-          <button class="term-tab" data-term="init">Quick start</button>
-        </div>
-        <div class="term-body">
-          <div class="term-bar">
-            <span class="dots"><i></i><i></i><i></i></span>
-            <button class="copy" data-copy="npm install -g archgraph-argo&#10;argo-deploy">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-              Copy
-            </button>
-          </div>
-          <div class="term-panel active" data-panel="install">
-            <pre><span class="p">$ </span>npm install -g archgraph-argo
-<span class="p">$ </span>argo-deploy</pre>
-          </div>
-          <div class="term-panel" data-panel="init">
-            <pre><span class="p">$ </span>argo-init   <span class="muted"># initialize the workspace (CLI)</span></pre>
-          </div>
-        </div>
+      <div class="steps" role="group" aria-label="Choose a step">
+        <button aria-pressed="true">Model</button><button aria-pressed="false">Delegate</button><button aria-pressed="false">Verify</button><button aria-pressed="false">Trace</button>
       </div>
     </div>
   </section>
-
+  <nav class="jump" aria-label="On this page">
+    <a href="#about">Overview</a><a href="#why">Comparison</a><a href="#ontology">Ontology</a><a href="#install">Install</a><a href="#validation">Validation</a><a href="#quickstart">Build a graph</a><a href="#howto">Usage</a>
+  </nav>
+  <section class="section" id="studio">
+    <div class="container">
+      <p class="kicker">ArchGraph Studio</p>
+      <h2>Start with a component.</h2>
+      <p>Open a workspace and its Enterprise Architect <code>.qea</code> file. Sketch a component, connect its dependencies and write its test cases. Select the component to discuss the design with an agent or delegate a scoped task.</p>
+      <p>Choose the engine and model, review tool permissions and follow the session from Studio. The QEA file holds your working model. Review changes before promoting them to the canonical graph.</p>
+      <a class="read-more" href="docs/getting-started.html#studio">Studio setup guide (中文) →</a>
+    </div>
+  </section>
   <section id="about" class="section">
     <div class="container">
-      <p class="kicker">What is this?</p>
-      <h2>One graph for the agent's memory and the product's design.</h2>
-      <p class="lead">Running coding agents on a real codebase hurts in two ways: every session starts cold, and the "why" behind the system lives nowhere. ArchGraph makes <strong>one architecture graph</strong> the single source of truth — a durable, tiered memory the agent reads semantically and writes with reuse-by-default (a duplicate needs an explicit override), plus a model you can reason over. It is one MCP interface to install and learn.</p>
+      <p class="kicker">The framework</p>
+      <h2>One model across sessions.</h2>
+      <p class="lead">ArchGraph is an open-source knowledge-graph framework with an ontology you define. Coding agents access it through the Model Context Protocol (MCP). An agent starting a new session can retrieve the order service, its acceptance criteria and the decision behind the retry rule.</p>
       <ul class="clean">
         <li><strong>Architects / tech leads</strong> — one model of the product, the harness, and the agents.</li>
         <li><strong>Agent users</strong> — memory restored at session start, recalled on demand, reused instead of duplicated.</li>
@@ -240,7 +72,7 @@
   <section id="why" class="section">
     <div class="container">
       <p class="kicker">Why ArchGraph</p>
-      <h2>The comparison lives on one page.</h2>
+      <h2>How does graph memory compare?</h2>
       <p class="lead">The usual fixes for agent context — loose files, a plain vector store, a wiki/ADR folder, a general graph or ontology tool — each work until they don't. The real differentiator isn't "custom vs. locked": Protégé/OWL, Neo4j, TerminusDB, and Archi/EA all let you extend a model. It is a <strong>first-class, validated, runtime-resolved schema bundle behind one MCP interface</strong>, with typed dedup and commit traceability built in.</p>
       <p><a class="read-more" href="docs/capabilities.html#compare">See the full comparison — including what ArchGraph itself costs you →</a></p>
     </div>
@@ -249,7 +81,7 @@
   <section id="ontology" class="section">
     <div class="container">
       <p class="kicker">Bring your own ontology</p>
-      <h2>Not locked to one modeling language.</h2>
+      <h2>Choose your modeling language.</h2>
       <p class="lead">ArchGraph separates the <strong>core</strong> from the <strong>ontology</strong>. A repository drops a <em>schema bundle</em> under <code class="inline">.argo/schema/</code> — element and relationship types, endpoint rules, an actor contract — and validation, MCP guidance, and the <code class="inline">.qea</code> projection follow it. A bundle can <code class="inline">extends: "default"</code> — inheriting the built-in <strong>ArchiMate 3.2 + ARGO extensions</strong> — and add its own types, with no framework change.</p>
       <div class="callout reveal">
         <h3>This repository is its own proof</h3>
@@ -288,10 +120,33 @@
   <section id="install" class="section">
     <div class="container">
       <p class="kicker">Install &amp; deploy</p>
-      <h2>Two commands, and you're ready.</h2>
+      <h2>Install ArchGraph locally.</h2>
       <p class="lead"><strong>Requires Node.js ≥ 18.</strong> One <code class="inline">argo-deploy</code> registers the <strong>MCP server</strong> and installs the skills and rules into GitHub Copilot, Cursor, OpenCode, DeepSeek Harness, <strong>OpenClaw</strong>, and <strong>Codex</strong> (agents where the host supports them), then walks you through <code class="inline">~/.argo/.env</code>.</p>
-      <pre class="code">npm install -g archgraph-argo
-argo-deploy</pre>
+      <div class="term reveal">
+        <div class="term-tabs">
+          <button class="term-tab active" data-term="install" aria-pressed="true">Install</button>
+          <button class="term-tab" data-term="init" aria-pressed="false">Quick start</button>
+        </div>
+        <div class="term-body">
+          <div class="term-bar">
+            <span class="dots"><i></i><i></i><i></i></span>
+            <button class="copy" aria-live="polite">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              Copy
+            </button>
+          </div>
+          <div class="term-panel active" data-panel="install">
+            <pre><span class="p">$ </span>npm install -g archgraph-argo
+<span class="p">$ </span>argo-deploy</pre>
+          </div>
+          <div class="term-panel" data-panel="init">
+            <pre><span class="p">$ </span>argo-init   <span class="muted"># initialize the workspace (CLI)</span></pre>
+          </div>
+        </div>
+      </div>
+      <p>For the full Studio experience use Node.js 24.10 or later. Sign in to Codex or OpenCode for AI tasks. Development tasks require a Git repository with an initial commit. After deployment, run this command in the project root.</p>
+      <pre class="code">archgraph-argo modeler --choose</pre>
+
       <p class="lead" style="margin-top:18px;">For context reads and writes, deduplication, and Enterprise Architect interop, <strong>Node.js is all you need</strong> — no database. The <strong>structural</strong> Cypher (Neo4j's graph query language) projection and all <strong>semantic</strong> Graph RAG additionally need a <strong>Neo4j</strong> instance and an OpenAI-compatible <strong>embedding</strong> endpoint; until those are configured, <code class="inline">argo-init</code>'s structural sync and semantic lifecycle <strong>report failed</strong> (the graph itself is still created).</p>
       <p class="lead"><strong>After deploying, restart your editor / host</strong> so it reloads the new MCP server.</p>
       <p><a class="read-more" href="docs/getting-started.html">Prerequisites and configuration →</a></p>
@@ -384,53 +239,9 @@ argo-deploy</pre>
         &nbsp;·&nbsp;
         <a href="https://github.com/derekhu0002/graph-wiki" target="_blank" rel="noopener">graph-wiki</a>
       </p>
-      <p class="muted" style="font-size:0.86rem;">Theme note: this homepage uses a dark theme; the detail pages under <code class="inline">docs/</code> use a light theme.</p>
     </div>
   </section>
-
-  <footer>
-    <div class="footer-inner">
-      <span>ArchGraph — an architecture-graph driven framework for Agentic Engineering.</span>
-      <span><a href="https://github.com/derekhu0002/archgraph" target="_blank" rel="noopener">GitHub</a> · OSS</span>
-    </div>
-  </footer>
-
-  <script>
-    (function () {
-      // Terminal tabs
-      document.querySelectorAll('.term-tab').forEach(function (tab) {
-        tab.addEventListener('click', function () {
-          var key = tab.getAttribute('data-term');
-          var root = tab.closest('.term');
-          root.querySelectorAll('.term-tab').forEach(function (t) { t.classList.toggle('active', t === tab); });
-          root.querySelectorAll('.term-panel').forEach(function (p) { p.classList.toggle('active', p.getAttribute('data-panel') === key); });
-        });
-      });
-      // Copy buttons
-      document.querySelectorAll('.copy').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          var text = btn.getAttribute('data-copy') || (btn.closest('.term').querySelector('.term-panel.active pre') || {}).innerText || '';
-          if (navigator.clipboard) navigator.clipboard.writeText(text).catch(function () {});
-          var old = btn.lastChild.textContent;
-          btn.lastChild.textContent = ' Copied';
-          setTimeout(function () { btn.lastChild.textContent = old; }, 1200);
-        });
-      });
-      // Close mobile nav on link click
-      document.querySelectorAll('.mobile-nav a').forEach(function (a) {
-        a.addEventListener('click', function () { document.querySelector('.mobile-nav').classList.remove('open'); });
-      });
-      // Scroll reveal
-      var reveals = document.querySelectorAll('.reveal');
-      if ('IntersectionObserver' in window) {
-        var obs = new IntersectionObserver(function (entries) {
-          entries.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); obs.unobserve(e.target); } });
-        }, { threshold: 0.12 });
-        reveals.forEach(function (el) { obs.observe(el); });
-      } else {
-        reveals.forEach(function (el) { el.classList.add('in'); });
-      }
-    })();
-  </script>
+</main>
+<footer><a class="brand" href="#top">ArchGraph ↑</a><a href="https://github.com/derekhu0002/archgraph/blob/main/README.zh-CN.md">中文 README</a><a href="https://github.com/derekhu0002/archgraph">GitHub ↗</a></footer>
 </body>
 </html>
