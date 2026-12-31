@@ -280,7 +280,12 @@ function updateCanvasChrome() {
   if (!container) return;
   const scale = graph && graph.getView ? graph.getView().scale : state.zoom;
   const translate = graph && graph.getView ? graph.getView().translate : { x: 0, y: 0 };
-  const size = 10 * (Number.isFinite(scale) ? scale : 1);
+  const zoom = Number.isFinite(scale) ? scale : 1;
+  const size = 10 * zoom;
+  // Dot density grows with inverse area. Fade a little faster so the grid
+  // recedes in overview mode without changing the model's snap interval.
+  container.style.setProperty('--grid-opacity', Math.min(1, zoom) ** 3);
+  container.classList.toggle('grid-too-dense', size <= 2.5);
   container.style.setProperty('--grid-size', `${size}px`);
   container.style.setProperty('--grid-x', `${Number.isFinite(translate.x) ? (translate.x * scale - size / 2) % size : 0}px`);
   container.style.setProperty('--grid-y', `${Number.isFinite(translate.y) ? (translate.y * scale - size / 2) % size : 0}px`);

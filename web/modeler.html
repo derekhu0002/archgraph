@@ -128,8 +128,8 @@
     #context-menu .line-style { display:flex; gap:6px; align-items:center; padding:4px 8px; white-space:nowrap; }
     #context-menu .line-style select { width:auto; flex:1; }
     #graph-container { position:absolute; inset:0; }
-    #graph-container.grid-on {
-      background-image:radial-gradient(circle, #a8b7c6 .85px, transparent 1.22px);
+    #graph-container.grid-on:not(.grid-too-dense) {
+      background-image:radial-gradient(circle, rgba(168,183,198,var(--grid-opacity,1)) .85px, transparent 1.22px);
       background-size: var(--grid-size) var(--grid-size);
       background-position: var(--grid-x) var(--grid-y);
     }

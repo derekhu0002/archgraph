@@ -357,6 +357,21 @@ test('AT-modeler-t4-01：EA 风格外壳/菜单工具栏状态栏/搜索导航�
     const panNodeAfter = await page.locator(`[data-modeler-guid="${client.ea_guid}"]`).boundingBox();
     assert.ok(Math.abs(panNodeAfter.x - panNodeBefore.x) > 5 || Math.abs(panNodeAfter.y - panNodeBefore.y) > 5, 'middle-dragging blank canvas pans the view');
     await menuClick(page, '#btn-fit');
+    // GIVEN a dotted sheet WHEN zooming out THEN fade the dots without disabling snapping.
+    const gridAt=async value=>page.evaluate(value=>{
+      const slider=document.querySelector('#map-scale');
+      slider.value=value;
+      slider.dispatchEvent(new Event('input'));
+      return getComputedStyle(document.querySelector('#graph-container')).backgroundImage;
+    },value);
+    const fullGrid=await gridAt(100);
+    assert.match(fullGrid,/rgb\(168, 183, 198\)/);
+    assert.match(await gridAt(50),/rgba\(168, 183, 198, 0\.1/);
+    assert.equal(await gridAt(25),'none');
+    assert.equal(await gridAt(10),'none');
+    assert.ok(await page.locator('#btn-snap').evaluate(n=>n.classList.contains('active')));
+    assert.equal(await gridAt(100),fullGrid);
+    await menuClick(page, '#btn-fit');
     // GIVEN the default dotted sheet WHEN toggled off THEN the grid disappears.
     assert.equal(await page.locator('#graph-container').evaluate(node => node.classList.contains('grid-on')), true);
     await menuClick(page, '#btn-grid');
