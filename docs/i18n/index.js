@@ -2,6 +2,7 @@
 
 ((target) => {
   target.translations = {
+  "Contact": "联系方式",
   "ArchGraph — Architecture Driven Development": "ArchGraph — 架构驱动开发",
   "ArchGraph": "ArchGraph",
   "Start": "入门",

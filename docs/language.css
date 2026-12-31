@@ -23,3 +23,23 @@ html[lang="zh-CN"] :is(article,.container,.lead) { line-height: 1.8; }
   body .site-nav .links { gap: 6px; }
   body .site-nav .brand, body header .brand { font-size: 19px; gap: 4px; }
 }
+
+footer.site-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 22px 36px;
+  height: auto;
+  line-height: 1.55;
+}
+.site-footer .brand { font-size: 21px; font-weight: 600; letter-spacing: -.04em; color: inherit; margin-right: 0; }
+.site-footer .resources, .site-footer address { display: flex; align-items: baseline; gap: 10px 22px; flex-wrap: wrap; font-style: normal; }
+.site-footer address { margin-left: auto; }
+.site-footer address strong { font-weight: 500; }
+.site-footer a:hover { text-decoration: underline; }
+@media(max-width: 1000px) { .site-footer address { flex-basis: 100%; margin-left: 0; } }
+@media(max-width: 560px) {
+  .site-footer .brand { flex-basis: 100%; }
+  .site-footer address { display: grid; }
+}
