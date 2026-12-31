@@ -242,7 +242,7 @@
       "name": "project website",
       "parent": "1240",
       "type": "Application Component",
-      "description": "GitHub Pages 项目主页（index.html），本项目的对外门户。向访客展示：项目定位（ArchGraph：构建一种统一语言，将 harness 设计与目标产品设计放进同一模型，提供统一视图以作业与观察、形成人对 Agent 工作的掌控力；What is this 置于页面最前）、紧随其后的 Install 部署小节（npm install -g archgraph-argo 与 argo-deploy 两条命令，说明前置依赖：Neo4j 图数据库存结构投影 + embedding/向量引擎供语义 Graph RAG，及 ~/.argo/.env 中 ARGO_NEO4J_DATABASE_URL/USERNAME/PASSWORD、ARGO_EMBEDDING_*、QWEN_KEY 等配置键与取值来源）、How to use 小节（先 argo init / initializeWorkspace 初始化工作区，再用户视角的编码代理工作流：定位元素、武装 Skills/Rules、测试先行、提交可追溯），并提供 GitHub 仓库入口；Community 区块衔接对外社区（community_site https://argo.derekworkspacev5.com/archgraph/ 与图资产仓库 graph_wiki_repo https://github.com/derekhu0002/graph-wiki：子图共建共享/治理规范/开放共建，导航与 hero 均提供入口；参考图库角色由社区子图库承接，主页不再展示 KGlibrary Reference Library 入口）；Insights 通过导航链接到独立列表页 docs/insights.html（含「ArchGraph 带来的额外收益」洞察文章）。已配置自定义域名 archgraph.org（DNS A 记录指向 GitHub Pages），与默认域名 https://derekhu0002.github.io/archgraph/ 等价访问。",
+      "description": "ArchGraph Studio 0.31.0 对外定位为架构驱动开发（ADD）。官网、双语 README、中文指南共用订单 O-42 重试幂等键 K-17 的建模、委派、独立验收、履历追溯示例。首页交互分层图与六个详情页共享浅色默认、深色切换和响应式导航。保留 MCP、本体、安装与验证入口。\n以下为历次门户设计记录，页面顺序和命令以当前版为准。\nGitHub Pages 项目主页（index.html），本项目的对外门户。向访客展示：项目定位（ArchGraph：构建一种统一语言，将 harness 设计与目标产品设计放进同一模型，提供统一视图以作业与观察、形成人对 Agent 工作的掌控力；What is this 置于页面最前）、紧随其后的 Install 部署小节（npm install -g archgraph-argo 与 argo-deploy 两条命令，说明前置依赖：Neo4j 图数据库存结构投影 + embedding/向量引擎供语义 Graph RAG，及 ~/.argo/.env 中 ARGO_NEO4J_DATABASE_URL/USERNAME/PASSWORD、ARGO_EMBEDDING_*、QWEN_KEY 等配置键与取值来源）、How to use 小节（先 argo init / initializeWorkspace 初始化工作区，再用户视角的编码代理工作流：定位元素、武装 Skills/Rules、测试先行、提交可追溯），并提供 GitHub 仓库入口；Community 区块衔接对外社区（community_site https://argo.derekworkspacev5.com/archgraph/ 与图资产仓库 graph_wiki_repo https://github.com/derekhu0002/graph-wiki：子图共建共享/治理规范/开放共建，导航与 hero 均提供入口；参考图库角色由社区子图库承接，主页不再展示 KGlibrary Reference Library 入口）；Insights 通过导航链接到独立列表页 docs/insights.html（含「ArchGraph 带来的额外收益」洞察文章）。已配置自定义域名 archgraph.org（DNS A 记录指向 GitHub Pages），与默认域名 https://derekhu0002.github.io/archgraph/ 等价访问。",
       "attributes": [
         {
           "name": "commit",
@@ -383,6 +383,11 @@
         {
           "name": "deliveryStatus",
           "value": "delivered"
+        },
+        {
+          "name": "commit",
+          "value": "d1ca826",
+          "description": "README.md, README.zh-CN.md, docs/capabilities.html, docs/case-team-graph.html, docs/getting-started.html, docs/home.css, docs/home.js, docs/industry-insight-graph-driven-agent.html, docs/insight-archgraph-benefits.html, docs/insights.html, docs/site.css, docs/site.js, index.html, tests/acceptance-guardian.test.js, tests/docs-pages.test.js, tests/readme.test.js, tests/website.test.js"
         }
       ],
       "testcases": [
@@ -392,6 +397,27 @@
           "type": "Acceptance Test",
           "Input": "tests/custom-domain.test.js",
           "acceptanceCriteria": "tests/custom-domain.test.js"
+        },
+        {
+          "name": "AT-ADD-website",
+          "type": "Acceptance Test",
+          "Input": "tests/website.test.js",
+          "acceptanceCriteria": "tests/website.test.js",
+          "description": "GIVEN ArchGraph Studio 0.31.0 WHEN 阅读 website THEN ADD 入口、Studio 启动说明与原有文档引用可用。"
+        },
+        {
+          "name": "AT-ADD-readme",
+          "type": "Acceptance Test",
+          "Input": "tests/readme.test.js",
+          "acceptanceCriteria": "tests/readme.test.js",
+          "description": "GIVEN ArchGraph Studio 0.31.0 WHEN 阅读 readme THEN ADD 入口、Studio 启动说明与原有文档引用可用。"
+        },
+        {
+          "name": "AT-ADD-docs-pages",
+          "type": "Acceptance Test",
+          "Input": "tests/docs-pages.test.js",
+          "acceptanceCriteria": "tests/docs-pages.test.js",
+          "description": "GIVEN ArchGraph Studio 0.31.0 WHEN 阅读 docs-pages THEN ADD 入口、Studio 启动说明与原有文档引用可用。"
         }
       ]
     },
@@ -18658,6 +18684,22 @@
           "description": "package.json"
         }
       ]
+    },
+    {
+      "id": "overseer-add-site-031-001",
+      "name": "ADD 官网及双语 README 改版验收 d1ca826",
+      "type": "Business Object",
+      "description": "ArchGraph Studio 0.31.0 对外定位为架构驱动开发（ADD）。官网、双语 README、中文指南共用订单 O-42 重试幂等键 K-17 的建模、委派、独立验收、履历追溯示例。首页交互分层图与六个详情页共享浅色默认、深色切换和响应式导航。保留 MCP、本体、安装与验证入口。\nd1ca826 README.md, README.zh-CN.md, docs/capabilities.html, docs/case-team-graph.html, docs/getting-started.html, docs/home.css, docs/home.js, docs/industry-insight-graph-driven-agent.html, docs/insight-archgraph-benefits.html, docs/insights.html, docs/site.css, docs/site.js, index.html, tests/acceptance-guardian.test.js, tests/docs-pages.test.js, tests/readme.test.js, tests/website.test.js。66 项通过。独立复验 320/375px 导航已修复截断，复制命令取当前面板。用系统字体保持轻量，未推送既有未发布提交。T2 overseer-add-site-031-001\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-add-site-031-001",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "delivered"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -22992,7 +23034,8 @@
         "overseer-codex-adaptation-001",
         "overseer-site-v2-outline-detail-pages-milestone-001",
         "overseer-langgraph-windmill-paperclip-001",
-        "overseer-discussion-architect-first-workmode-001"
+        "overseer-discussion-architect-first-workmode-001",
+        "overseer-add-site-031-001"
       ],
       "included_relationships": []
     },
