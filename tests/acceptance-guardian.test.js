@@ -119,6 +119,8 @@ const DELIVERABLE_GUARDS = [
   ['FEATURE: Studio independent verification and evidence', 'tests/modeler-studio-delivery.test.js'],
   ['FEATURE: Studio session isolation and approval', 'tests/modeler-studio.test.js'],
   ['FEATURE: Architecture conversations, proposals and delivery', 'tests/modeler-studio-ui.test.js'],
+  ['FEATURE: Adaptive connector layout and manual routing preservation', 'tests/modeler-view-layout.test.js'],
+  ['FEATURE: Connector defaults and multi-selection routing shortcuts', 'tests/modeler-t4-e2e.test.js'],
   ['FEATURE: Ranked topology layouts and route captions', 'tests/modeler-view-layout.test.js'],
   ['FEATURE: Semantic nested diagram grid and scoped layout', 'tests/modeler-view-layout.test.js'],
   ['FEATURE: Modeler audit time range, filtered selection and net changes', 'tests/modeler-t4-e2e.test.js'],

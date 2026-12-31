@@ -255,7 +255,7 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
   get('send').onclick=()=>{
     if(!input.value.trim()) return;
     if(!canApply()) return showError(Error('请先保存当前模型编辑'));
-    action('send',{agent:get('agent').value,refs:refs(),message:input.value,mode:mode.value,model:get('model').value.trim(),provider:provider.value});
+    action('send',{defaultStyle:document.getElementById('default-connector-style')?.value,agent:get('agent').value,refs:refs(),message:input.value,mode:mode.value,model:get('model').value.trim(),provider:provider.value});
   };
   input.onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter'&&!e.isComposing) {e.preventDefault();get('send').click();}};
   get('revoke').onclick=()=>action('revoke');

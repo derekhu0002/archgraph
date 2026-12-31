@@ -653,6 +653,10 @@ test('AT-modeler-t4-04：快速连接候选菜单、取消、工具箱关系与�
     const count = () => queryDb(file, db => db.prepare('SELECT COUNT(*) AS n FROM t_connector').get().n);
     const original = count();
     assert.equal(await page.inputValue('#connect-type'), '');
+    const defaults = page.locator('#default-connector-style');
+    assert.equal(await defaults.inputValue(), 'custom');
+    const newest = () => queryDb(file, db => db.prepare(
+      'SELECT l.Style,l.Path FROM t_diagramlinks l ORDER BY l.ConnectorID DESC LIMIT 1').get());
     const center = async locator => {
       const rect = await locator.boundingBox();
       return [rect.x + rect.width / 2, rect.y + rect.height / 2];
@@ -690,6 +694,17 @@ test('AT-modeler-t4-04：快速连接候选菜单、取消、工具箱关系与�
     const model = await fetchModel(base);
     const relation = model.relationships.find(r => r.name === 'Association' && r.source_id === model.elements.find(e => e.name === '应用组件1').ea_guid);
     assert.equal(relation.target_id, model.elements.find(e => e.name === '应用组件2').ea_guid);
+    assert.match(newest().Style, /(?:^|;)Mode=3(?:;|$)/i);
+    assert.doesNotMatch(newest().Style, /(?:^|;)TREE=[^;]+/i);
+    assert.equal(newest().Path || '', '', 'Custom starts without bends');
+    // WHEN changing the new-link preference THEN existing geometry is untouched.
+    const previous = newest();
+    for (const value of ['auto', 'orthogonal-rounded', 'orthogonal-square', 'custom', 'direct']) {
+      await menuSelect(page, '#default-connector-style', value);
+      assert.equal(await defaults.inputValue(), value);
+    }
+    await page.keyboard.press('Escape');
+    assert.deepEqual(newest(), previous);
     await menuClick(page, '#btn-undo');
     await waitFeedback(page, '已撤销', 'ok');
     assert.equal(count(), original);
@@ -703,6 +718,10 @@ test('AT-modeler-t4-04：快速连接候选菜单、取消、工具箱关系与�
     await waitFeedback(page, '完成：创建关系 Association', 'ok');
     assert.equal(count(), original + 1);
     assert.ok(await page.isHidden('#relationship-menu'));
+    assert.match(newest().Style, /(?:^|;)Mode=1(?:;|$)/i);
+    await page.reload();
+    await waitLoaded(page);
+    assert.equal(await defaults.inputValue(), 'direct');
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
@@ -1023,7 +1042,7 @@ async function connectorScenario(t, run, targetY = 340, type = 'Association') {
     const response = await page.request.post(base + '/api/modeler/mutations', { data: { mutations: [
       { type: 'addDiagram', packageGuid, diagram: { ea_guid: diagramGuid, name: 'Routing' } },
       node('Source', sourceGuid, 60, 100), node('Target', targetGuid, 500, targetY),
-      { type: 'addRelationship', diagramGuid, relationship: { ea_guid: relationshipGuid,
+      { type: 'addRelationship', diagramGuid, mode: 2, relationship: { ea_guid: relationshipGuid,
         name: 'uses', type, sourceGuid, targetGuid } },
     ] } });
     assert.equal(response.status(), 200, await response.text());
@@ -1175,6 +1194,21 @@ test('AT-modeler-t4-07：拖动连线端点不脱离，移动元素自动布线�
     await save(() => page.locator('#context-menu select').selectOption('auto'));
     await attached('auto again');
     assert.equal(await bends.count(), 0);
+    const beforeTyping = route();
+    const field = page.locator('#toolbox-search');
+    if (!await page.isVisible('#toolbox-search')) await page.click('#toolbox-tab');
+    await field.focus();
+    await field.evaluate(input => {
+      window.addEventListener('keydown', e => {
+        if (e.target === input) input.dataset.prevented = String(e.defaultPrevented);
+      });
+    });
+    for (const key of ['a', 'd', 'c']) {
+      await field.press('Control+Shift+' + key);
+      assert.equal(await field.getAttribute('data-prevented'), 'false');
+    }
+    assert.deepEqual(route(), beforeTyping);
+    await field.blur();
     for (const [key, mode] of [['d', 'direct'], ['c', 'custom'], ['a', 'auto']]) {
       await selectLine();
       await save(() => page.keyboard.press('Control+Shift+' + key));
@@ -1483,6 +1517,7 @@ test('AT-modeler-t4-10: automatic routing keeps diagram objects fixed and is und
     });
     await page.mouse.click(...point);
     await menuClick(page, '#btn-route');
+    assert.equal(await page.inputValue('#route-style'), 'OR');
     await page.click('#route-cancel');
     assert.deepEqual(stored(), initial);
     await menuClick(page, '#btn-route');
@@ -1493,6 +1528,7 @@ test('AT-modeler-t4-10: automatic routing keeps diagram objects fixed and is und
     const after = stored();
     assert.equal(after.length, 3);
     assert.ok(after.every((row, i) => row.Style !== initial[i].Style));
+    assert.ok(after.every(row => /(?:^|;)TREE=OR(?:;|$)/i.test(row.Style)));
     assert.ok(after.slice(0, 2).every(row => row.Path && row.Path.length > 5));
     assert.notEqual(after[0].Path, after[1].Path);
     assert.deepEqual(objects(), positions);
@@ -1505,6 +1541,43 @@ test('AT-modeler-t4-10: automatic routing keeps diagram objects fixed and is und
     await waitLoaded(page);
     assert.deepEqual(stored(), after);
     assert.deepEqual(objects(), positions);
+    // WHEN explicitly routing the whole diagram with square corners THEN all links change.
+    const persist = async action => {
+      const [reply] = await Promise.all([
+        page.waitForResponse(r => r.url().endsWith('/api/modeler/mutations') && r.request().method() === 'POST'),
+        action(),
+      ]);
+      assert.equal(reply.status(), 200, await reply.text());
+      await page.waitForSelector('#btn-undo:enabled', { state: 'attached' });
+    };
+    await menuClick(page, '#btn-route');
+    await page.selectOption('#route-style', 'OS');
+    await persist(() => page.click('#route-apply'));
+    assert.ok(stored().every(row => /(?:^|;)TREE=OS(?:;|$)/i.test(row.Style)));
+    const square = stored();
+    // GIVEN a mixed selection of nodes and links THEN each shortcut updates all three in one undo.
+    await page.setViewportSize({ width: 1880, height: 1220 });
+    const box = guid => page.locator('[data-modeler-guid="' + guid + '"]').first().boundingBox();
+    for (const [key, mode] of [['a', 2], ['d', 1], ['c', 3]]) {
+      const a = await box(targetGuid), b = await box(start);
+      await page.mouse.move(a.x - 25, a.y - 25);
+      await page.mouse.down();
+      await page.mouse.move(b.x + b.width + 25, b.y + b.height + 25, { steps: 10 });
+      await page.mouse.up();
+      assert.equal(await page.locator('[data-modeler-kind=relationship][data-modeler-selected=true]').count(), 3);
+      await persist(() => page.keyboard.press('Control+Shift+' + key));
+      const updated = stored();
+      assert.equal(updated.length, 3);
+      for (const row of updated) {
+        assert.ok(row.Style.includes('Mode=' + mode), row.Style);
+        assert.doesNotMatch(row.Style, /(?:^|;)TREE=[^;]+/i);
+      }
+      assert.deepEqual(objects(), positions);
+    }
+    await menuClick(page, '#btn-undo');
+    await page.waitForSelector('#btn-redo:enabled', { state: 'attached' });
+    assert.ok(stored().every(row => /(?:^|;)Mode=1(?:;|$)/i.test(row.Style)));
+    assert.notDeepEqual(stored(), square);
   } finally {
     await browser.close();
     await service.stop();
@@ -3031,6 +3104,7 @@ test('AT-modeler-t4-45 GIVEN a connected diagram WHEN switching ranked previews 
     assert.equal(count(),initial);
     await save(()=>page.click('#nested-apply'));
     assert.match(route().Geometry,/LMT=.*OX=/);
+    assert.match(route().Style,/(?:^|;)TREE=OR(?:;|$)/i);
     assert.equal(count(),initial+1);
     await menuClick(page,'#btn-undo');
     await page.waitForSelector('#btn-redo:enabled',{state:'attached'});

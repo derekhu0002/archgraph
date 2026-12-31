@@ -109,6 +109,7 @@ test('modeler-t2 API: element/relationship CRUD with explicit EA GUID, tagged va
       mutations: [{
         type: 'addRelationship',
         diagramGuid,
+        mode: 2,
         relationship: {
           ea_guid: relGuid,
           name: 'uses',

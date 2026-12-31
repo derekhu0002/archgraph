@@ -278,7 +278,9 @@ test('AT-modeler-t2-01：默认 schema 下 MaxGraph 画布渲染/元素与关系
     await waitFeedback(page, '更新视图 T2 Renamed View', 'ok');
     assert.equal(queryDb(file, (db) => db.prepare('SELECT Name FROM t_diagram WHERE ea_guid=?').get(diagramGuid).Name), 'T2 Renamed View');
 
-    // relationship create via form
+    // Request Auto explicitly to exercise EA path serialization via the form.
+    await menuSelect(page, '#default-connector-style', 'auto');
+    await page.keyboard.press('Escape');
     await menuClick(page, '#btn-new-relationship');
     await page.selectOption('#new-rel-source', client.ea_guid);
     await page.selectOption('#new-rel-target', serviceEl.ea_guid);

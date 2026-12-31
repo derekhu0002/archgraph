@@ -3385,7 +3385,7 @@ async function createRelationship(sourceGuid, targetGuid, type, name) {
     sourceGuid,
     targetGuid,
   };
-  const mutation = { type: 'addRelationship', diagramGuid: diagramLocator(state.currentDiagram), relationship };
+  const mutation = { type: 'addRelationship', diagramGuid: diagramLocator(state.currentDiagram), relationship, defaultStyle: el('default-connector-style').value };
   const view = state.graph?.getView();
   state.pendingSelection = { kind: 'relationship', eaGuid: guid };
   const result = await runCommand({
@@ -3994,7 +3994,7 @@ function runReroute() {
     dialog.close();
     if (diagram !== state.currentDiagram || state.busy) return feedback('图已变化，请重新执行布线', 'error');
     try {
-      const { forward, inverse, skipped } = connectors.batchRoute(el('route-spacing').valueAsNumber);
+      const { forward, inverse, skipped } = connectors.batchRoute(el('route-spacing').valueAsNumber, null, el('route-style').value);
       if (!forward.length) return feedback('没有可重新布线的关系，原路径已保留', 'info');
       const label = '全图自动布线 ' + forward.length + ' 条' + (skipped ? '，保留原路径 ' + skipped + ' 条' : '');
       await runCommand({ label, forward, inverse, viewport: connectors.viewport() });
@@ -4783,6 +4783,11 @@ function bindEvents() {
   el('diagram-filter').onchange = applyRelationshipFilter;
   bindNotes();
   connectors.bind();
+  const defaults = el('default-connector-style');
+  const connectorKey = 'archgraph.modeler.connector:';
+  defaults.value = safeStorageGet(connectorKey) || 'custom';
+  if (!defaults.value) defaults.value = 'custom';
+  defaults.onchange = () => safeStorageSet(connectorKey, defaults.value);
   bindToolbox();
   el('browser-cancel').onclick = () => el('browser-dialog').close();
   function showProject(project) {
@@ -5111,7 +5116,7 @@ function bindEvents() {
 
   window.addEventListener('keydown', (event) => {
     const tag = (event.target && event.target.tagName) || '';
-    const editing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag);
+    const editing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag) || event.target?.isContentEditable;
     if (el('studio-dialog').open || event.target.closest?.('#studio-pane') || el('env-dialog').open || el('test-dialog').open || el('visibility-dialog').open || el('mdg-dialog').open || el('project-dialog').open || el('model-action').open || el('usage-dialog').open || el('appearance-dialog').open || el('nested-dialog').open || el('route-dialog').open || el('attribute-dialog').open || el('browser-dialog').open || (!relationshipMenu.hidden && event.key !== 'Escape')) return;
     if (document.querySelector('.audit-dialog[open], #audit-visual-dialog[open]')) return;
     if ((!el('sql-search').hidden || !el('audit-page').hidden) && !((event.ctrlKey || event.metaKey) && event.key.toLowerCase()==='f')) {

@@ -185,6 +185,7 @@ function createStudio(project,dir,execute=runEngine) {
       if(s.mode==='design'&&answer?.mutations) {
         const batch=answer.mutations;
         if(!Array.isArray(batch)) throw Error('提议格式无效，mutations 必须是数组');
+        for(const m of batch) if(m?.type==='addRelationship' && s.defaultStyle) m.defaultStyle=s.defaultStyle;
         if(!batch.length) {
           s.status='complete';
           s.messages.push({role:'system',text:'没有模型变更，无需审批。'});
@@ -243,6 +244,7 @@ function createStudio(project,dir,execute=runEngine) {
     if(JSON.stringify(scope).length>120000) throw Error('上下文过大，请缩小选区');
     const s=old||{id:randomUUID(),provider,model:String(body.model||'').slice(0,150),mode,refs,
       parent:parent?.id,title:message.slice(0,80),messages:[]};
+    s.defaultStyle=body.defaultStyle || parent?.defaultStyle || 'custom';
     if(!old) {
       s.created=Date.now();
       s.agent=String(body.agent||'').trim().slice(0,100)||provider+' · '+s.id.slice(0,8);

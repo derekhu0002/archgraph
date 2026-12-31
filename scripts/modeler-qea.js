@@ -17,7 +17,7 @@ const { DatabaseSync } = require('node:sqlite');
 const { withFileLock } = require('../argo/scripts/file-lock.js');
 const syncLib = require('../argo/scripts/ea-qea-sync-lib.js');
 const layoutLib = require('../argo/scripts/ea-diagram-layout.js');
-const { docked } = require('../web/modeler-routes.js');
+const { docked, batchRoute, withDocks } = require('../web/modeler-routes.js');
 const { loadSchemaBundleAndOntology, resolveTypeEnums } = require('../argo/scripts/schema-bundle.js');
 const mdg = require('../argo/scripts/ea-mdg.js');
 const draftTarget = require('../argo/scripts/qea-draft-target.js');
@@ -621,6 +621,16 @@ function replaceToken(raw, key, value) {
   return raw + (raw && !raw.endsWith(';') ? ';' : '') + token;
 }
 
+function creationStyle(mutation) {
+  if (mutation.style !== undefined || mutation.mode !== undefined || mutation.tree !== undefined)
+    return normalizeLinkStyle(mutation, 'Mode=2;');
+  const defaults = new Map([['direct',{mode:1}], ['auto',{mode:2}],
+    ['orthogonal-rounded',{mode:3,tree:'OR'}], ['orthogonal-square',{mode:3,tree:'OS'}]]);
+  const style = normalizeLinkStyle(defaults.get(mutation.defaultStyle) || {mode:3});
+  // Only links created without manual routing data opt into subsequent layout changes.
+  return mutation.points || mutation.path || mutation.geometry || mutation.edge != null ? style : style + 'AGLayout=1;';
+}
+
 function normalizeLinkStyle(mutation, previous = '') {
   if (mutation.style !== undefined && typeof mutation.style !== 'string') throw new Error('style must be a string');
   const base = mutation.style ?? previous;
@@ -869,6 +879,26 @@ function routeDiagramLinks(db, diagramId, options = {}) {
   const linkRows = diagramConnectors(db,diagramId);
   const onlyGuid = options.connectorGuid ? text(options.connectorGuid) : null;
   const routes = {};
+  if (options.memberCount != null && options.reroute) {
+    const visible = linkRows.filter(l => l.placed && !l.Hidden && !l.composition?.nested);
+    const simple = options.memberCount <= 6 && visible.length <= 6 && !linkRows.some(l => l.composition?.nested);
+    const edges = visible.filter(l => /(?:^|;)AGLayout=1;/i.test(l.Style))
+      .map(link => ({link, a:boxes.get(link.sourceGuid), b:boxes.get(link.targetGuid)}))
+      .filter(e => e.a && e.b && e.a !== e.b);
+    const paths = simple || !edges.length ? [] : batchRoute(edges, obstacles, 12);
+    const save = db.prepare('UPDATE t_diagramlinks SET Path=?,Geometry=?,Style=? WHERE rowid=?');
+    edges.forEach(({link,a,b}, i) => {
+      const line = paths[i];
+      if (!simple && !(line?.length >= 2)) return;
+      const path = simple ? '' : layoutLib.serializeRoutePoints(line.slice(1,-1).map(p => ({x:Math.round(p.x),y:-Math.round(p.y)})));
+      const geometry = simple ? text(link.Geometry).replace(/(?:^|;)(?:SX|SY|EX|EY)=[^;]*/gi,'').replace(/^;/,'')
+        : withDocks(link.Geometry,a,b,line);
+      const style = normalizeLinkStyle(simple ? {mode:1} : {mode:3,tree:'OR'},link.Style);
+      save.run(path, geometry, style, link.row_id);
+      link.Style = style;
+      routes[text(link.ea_guid)] = {path,geometry,points:syncLib.parseRoutePoints(path),edge:syncLib.parseEdgeToken(geometry),...linkStyle(style)};
+    });
+  }
   const saveRoute = db.prepare('UPDATE t_diagramlinks SET Path=?,Geometry=? WHERE rowid=?');
   for (const link of linkRows) {
     if (!link.placed || link.Hidden || link.composition?.nested) continue;
@@ -1206,7 +1236,7 @@ function addRelationship(db, mutation, context) {
     eaGuid,
   );
   writeProfile(db,context,eaGuid,mapped,true);
-  const style = normalizeLinkStyle(mutation, 'Mode=2;');
+  const style = creationStyle(mutation);
   const routePath = mutation.mode === 1 ? '' : normalizeRouteInput(mutation);
   const linkGeometry = normalizeLinkGeometry(mutation);
   if (mutation.diagramGuid) {
@@ -1534,10 +1564,10 @@ function setRelationshipGeometry(db, mutation, context) {
     const expected = mutation.restoreImplicit;
     const rows = db.prepare('SELECT rowid AS rid,* FROM t_diagramlinks WHERE DiagramID=? AND ConnectorID=?').all(diagram.Diagram_ID,row.Connector_ID);
     const link = rows[0];
-    if (rows.length!==1 || Number(link.Hidden) || expected.mode!==3 || expected.tree!=='OS' ||
+    if (rows.length!==1 || Number(link.Hidden) || expected.mode!==3 || !['OR','OS'].includes(expected.tree) ||
         expected.guid!==mutation.guid || expected.diagramGuid!==mutation.diagramGuid ||
         link.Path!==normalizeRouteInput(expected) || link.Geometry!==expected.geometry ||
-        link.Style!==normalizeLinkStyle({mode:3,tree:'OS'},'Mode=2;')) {
+        link.Style!==normalizeLinkStyle({mode:3,tree:expected.tree},'Mode=2;')+(expected.layoutManaged?'AGLayout=1;':'')) {
       throw Error('连线已变化，无法安全恢复隐式关系');
     }
     db.prepare('DELETE FROM t_diagramlinks WHERE rowid=?').run(link.rid);
@@ -1546,7 +1576,13 @@ function setRelationshipGeometry(db, mutation, context) {
   const link = ensureDiagramLink(db,diagram.Diagram_ID,row);
   const routePath = normalizeRouteInput(mutation);
   const linkGeometry = normalizeLinkGeometry(mutation, text(link.Geometry));
-  const style = normalizeLinkStyle(mutation, text(link.Style));
+  let style = normalizeLinkStyle(mutation, text(link.Style));
+  const docks = raw => text(raw).match(/(?:^|;)(?:SX|SY|EX|EY)=[^;]*/gi)?.join('') || '';
+  const movedDock = linkGeometry !== null && docks(linkGeometry) !== docks(link.Geometry);
+  if (mutation.style === undefined && (mutation.mode != null || mutation.tree != null || routePath !== null || mutation.edge != null || movedDock)) {
+    const manual = linkStyle(style).mode === 2 ? 0 : '';
+    style = replaceToken(style, 'AGLayout', mutation.layoutManaged ? 1 : manual);
+  }
   if (routePath === null && linkGeometry === null && mutation.mode === undefined &&
       mutation.tree === undefined && mutation.style === undefined) {
     throw new Error('setRelationshipGeometry requires path, points, geometry, edge or style');
@@ -1613,7 +1649,7 @@ function layoutDiagram(db, mutation, context) {
   }
   const reroute = mutation.route === true || mutation.reroute === true
     || Boolean(mutation.options && (mutation.options.reroute === true || mutation.options.route === true));
-  const routes = routeDiagramLinks(db, diagram.Diagram_ID, { reroute });
+  const routes = routeDiagramLinks(db, diagram.Diagram_ID, { reroute, memberCount:members.length });
   return {
     diagram: { ea_guid: text(diagram.ea_guid), name: text(diagram.Name) },
     mode,

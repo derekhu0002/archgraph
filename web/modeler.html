@@ -761,6 +761,12 @@
         <option value="force">力导向布局</option>
         <option value="grid">网格布局</option>
       </select></label></li>
+          <li><label class="menu-setting">新建连线
+            <select id="default-connector-style">
+              <option value="custom">Custom · 自定义</option><option value="direct">Direct · 直连</option>
+              <option value="auto">Auto · 自动路由</option><option value="orthogonal-rounded">正交 · 圆角</option>
+              <option value="orthogonal-square">正交 · 直角</option>
+            </select></label></li>
           <li><button type="button" role="menuitem" id="btn-layout" data-action="layout">自动布局与布线</button></li>
           <li class="menu-section" role="presentation">连线</li>
           <li><button type="button" role="menuitem" id="btn-route" data-action="route">全图自动布线…</button></li>
@@ -1233,6 +1239,7 @@
     <form id="route-form">
       <h2 id="route-title">全图自动布线 · Auto Route</h2>
       <p id="route-count"></p>
+      <label>线型 <select id="route-style"><option value="OR">正交 · 圆角</option><option value="OS">正交 · 直角</option></select></label>
       <label>网格间距 (px) <input id="route-spacing" type="number" min="4" max="48" value="12" required> 4 – 48</label>
       <p>保持元素位置，沿水平和垂直方向绕开元素，尽量减少交叉和重叠。将替换原有路径和手动拐点，可一次撤销。</p>
       <div class="row"><button id="route-apply" type="submit">应用</button><button id="route-cancel" type="button">取消</button></div>

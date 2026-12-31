@@ -118,11 +118,17 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
       guid: link.ea_guid, style: link.style || '', geometry: link.geometry || '', path: link.path || '' };
   }
 
-  function change(link, name, bends = []) {
-    if (!writable(link) || state.busy) return;
-    const [, label, mode, tree = ''] = styles.find(([key]) => key === name);
+  function styleMutation(link, name, bends) {
+    const [, , mode, tree = ''] = styles.find(([key]) => key === name);
     const mutation = { type: 'setRelationshipGeometry', diagramGuid: diagramLocator(state.currentDiagram),
       guid: link.ea_guid, mode, tree, points: bends.map(p => ({ x: Math.round(p.x), y: -Math.round(p.y) })) };
+    return mutation;
+  }
+
+  function change(link, name, bends = []) {
+    if (!writable(link) || state.busy) return;
+    const label = styles.find(([key]) => key === name)[1];
+    const mutation = styleMutation(link,name,bends);
     return runCommand({ label: '连线样式 ' + label, forward: [mutation], inverse: [snapshot(link)], viewport: viewport() });
   }
 
@@ -456,7 +462,8 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
     select.replaceChildren();
     for (const [key, label] of styles) {
       if (key === 'bezier' && modeOf(link) !== key && !/flow|transition/i.test(findRelationship(link.ea_guid)?.type)) continue;
-      select.add(new Option(label, key));
+      const shortcut = {auto:'A',direct:'D',custom:'C'}[key];
+      select.add(new Option(shortcut ? label + ' · Ctrl+Shift+' + shortcut : label, key));
     }
     select.value = modeOf(link);
     select.disabled = !writable(link);
@@ -606,10 +613,19 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
       finishDrag(false);
       return true;
     }
-    if (!event.ctrlKey || !event.shiftKey || !writable(selected())) return false;
+    if (!event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey) return false;
     const mode = { a: 'auto', c: 'custom', d: 'direct' }[event.key.toLowerCase()];
     if (!mode) return false;
-    chooseStyle(selected(), mode);
+    const links = state.multiSelection.length > 1
+      ? state.multiSelection.filter(i => i.kind === 'relationship').map(i => current(i.eaGuid)) : [selected()];
+    const targets = links.filter(l => writable(l) && !l.hidden && !l.unplaced);
+    if (!targets.length) return false;
+    const changed = targets.filter(l => modeOf(l) !== mode);
+    if (!state.busy && !event.repeat && changed.length) runCommand({
+      label:'连线样式 ' + styles.find(([key]) => key === mode)[1],
+      forward:changed.map(l => styleMutation(l,mode,editableBends(mode) && editableBends(modeOf(l)) ? controls(l) : [])),
+      inverse:changed.map(snapshot), viewport:viewport()
+    });
     return true;
   }
 
@@ -661,7 +677,7 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
       guid: link.ea_guid, points: legacy.get(link).map(p => ({ x: p.x, y: -p.y })) };
   }
 
-  function batchRoute(spacing, proposed) {
+  function batchRoute(spacing, proposed, tree = 'OR') {
     const plan = { forward: [], inverse: [], skipped: 0 };
     const diagram = state.currentDiagram;
     if (!diagram || state.busy) return plan;
@@ -676,6 +692,9 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
       const from = rel?.source_id || rel?.source?.ea_guid;
       const to = rel?.target_id || rel?.target?.ea_guid;
       const a = boxes.get(from), b = boxes.get(to);
+      const managed = /(?:^|;)AGLayout=1;/i.test(link.style);
+      const legacyAuto = modeOf(link) === 'auto' && !/(?:^|;)AGLayout=0;/i.test(link.style);
+      if (proposed && !link.implicit && !legacyAuto && !managed) continue;
       if (proposed && (link.unplaced || link.hidden || proposed.nested.has(link.ea_guid) ||
           (!proposed.active.has(from) && !proposed.active.has(to)))) continue;
       if (!a || !b || a === b || link.hidden || (!proposed && link.composition?.nested) || !writable(link)) {
@@ -700,7 +719,7 @@ export function connectorTools({ state, el, diagramLocator, edgeCellId, vertexCe
         ? labelGeometry(link.geometry, {x:0,y:0}, {}) : link.geometry;
       plan.inverse.push(snapshot(link));
       plan.forward.push({ type: 'setRelationshipGeometry', diagramGuid: diagramLocator(diagram),
-        guid: link.ea_guid, mode: 3, tree: 'OS',
+        guid: link.ea_guid, mode: 3, tree, layoutManaged:!!proposed,
         geometry: window.ModelerRoutes.withDocks(geometry, a, b, path),
         points: path.slice(1, -1).map(p => ({ x: Math.round(p.x), y: -Math.round(p.y) })) });
       if (proposed && link.implicit) plan.inverse.at(-1).restoreImplicit = plan.forward.at(-1);

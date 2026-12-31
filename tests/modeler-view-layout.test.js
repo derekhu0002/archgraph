@@ -242,9 +242,9 @@ test('T3 auto layout + routing: switchable layouts persist EA geometry and route
     const relationships = await modeler.applyModelerMutations({
       qeaPath: file, workspaceRoot: dir, context,
       mutations: [
-        { type: 'addRelationship', diagramGuid, relationship: { name: 'a-b', type: 'Association', sourceGuid: a, targetGuid: b } },
-        { type: 'addRelationship', diagramGuid, relationship: { name: 'b-c', type: 'Association', sourceGuid: b, targetGuid: c } },
-        { type: 'addRelationship', diagramGuid, relationship: { name: 'a-d', type: 'Association', sourceGuid: a, targetGuid: d } },
+        { type: 'addRelationship', diagramGuid, mode: 2, relationship: { name: 'a-b', type: 'Association', sourceGuid: a, targetGuid: b } },
+        { type: 'addRelationship', diagramGuid, mode: 2, relationship: { name: 'b-c', type: 'Association', sourceGuid: b, targetGuid: c } },
+        { type: 'addRelationship', diagramGuid, mode: 2, relationship: { name: 'a-d', type: 'Association', sourceGuid: a, targetGuid: d } },
       ],
     });
     const relGuids = relationships.results.map((entry) => entry.relationship.ea_guid);
@@ -335,6 +335,57 @@ test('T3 auto layout + routing: switchable layouts persist EA geometry and route
   }
 });
 
+for (const [members, visible, tree] of [[6, 6, ''], [7, 6, 'OR'], [6, 7, 'OR']]) {
+  test(`GIVEN ${members} elements and ${visible} visible links WHEN laying out THEN fresh Custom becomes ${tree || 'Direct'} and manual bends survive`, async t => {
+    const { dir, file, context, pkg, diagramGuid } = await createViewFixture('modeler-line-policy-');
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const apply = (...mutations) => modeler.applyModelerMutations({
+      qeaPath: file, workspaceRoot: dir, context,
+      mutations: mutations.map(m => ({ diagramGuid, ...m })),
+    });
+    const created = await apply(...Array.from({ length: members }, (_, i) => ({
+      type: 'addElement', packageGuid: pkg, element: { name: 'Node ' + i, type: 'Application Component' },
+      geometry: { left: i * 300, right: i * 300 + 160, top: -60, bottom: -140 },
+    })));
+    const ids = created.results.map(r => r.element.ea_guid);
+    const edges = [[0,1],[1,2],[2,3],[3,4],[4,5],[0,5],[0,2],[0,3]];
+    const links = await apply(...edges.slice(0, visible + 1).map(([a,b], i) => ({
+      type: 'addRelationship', hidden: i === visible, ...(i === 2 ? { mode: 1 } : {}),
+      relationship: { name: 'Edge ' + i, type: 'Association', sourceGuid: ids[a], targetGuid: ids[b] },
+    })));
+    const guids = links.results.map(r => r.relationship.ea_guid);
+    const read = () => {
+      const diagram = modeler.readModelerModel(file, { typeMapping: context.typeMapping })
+        .diagrams.find(d => d.ea_guid === diagramGuid);
+      return guids.map(guid => diagram.geometry.links.find(l => l.ea_guid === guid));
+    };
+    const initial = read();
+    assert.equal(initial[0].mode, 3);
+    assert.equal(initial[0].tree, '');
+    assert.deepEqual(initial[0].points, []);
+    assert.equal(initial[2].mode, 1);
+    assert.equal(initial[visible].hidden, true);
+    await apply({ type: 'setRelationshipGeometry', guid: guids[1], mode: 3, points: [{ x: 530, y: -230 }] });
+    await apply({ type: 'setRelationshipGeometry', guid: guids[5], geometry:'SX=80;SY=15;' });
+    const endpoint = read()[5];
+    const manual = read()[1];
+    const layout = { type: 'layoutDiagram', mode: 'relayout', layout: 'grid' };
+    await apply({ ...layout, route: false });
+    assert.deepEqual(read()[0], initial[0]);
+    await apply({ ...layout, route: true });
+    const after = read();
+    assert.deepEqual(after[5], endpoint);
+    for (const i of [0, 3, 4]) {
+      assert.equal(after[i].mode, tree ? 3 : 1);
+      assert.equal(after[i].tree, tree);
+      if (!tree) assert.deepEqual(after[i].points, []);
+    }
+    assert.deepEqual(after[1], manual);
+    assert.deepEqual(after[2], initial[2]);
+    assert.deepEqual(after[visible], initial[visible]);
+  });
+}
+
 test('GIVEN EA link styles WHEN vertices move or routes change THEN auto reflows and custom bends, dock tokens and endpoint identities survive', async t => {
   const { dir, file, context, pkg, diagramGuid } = await createViewFixture('modeler-route-modes-');
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -348,7 +399,7 @@ test('GIVEN EA link styles WHEN vertices move or routes change THEN auto reflows
   })));
   const [a, b, c] = created.results.map(r => r.element.ea_guid);
   const links = await apply(...[[a, b], [b, c], [a, c]].map(([sourceGuid, targetGuid]) => ({
-    type: 'addRelationship', relationship: { name: 'joins', sourceGuid, targetGuid, type: 'Association' },
+    type: 'addRelationship', mode: 2, relationship: { name: 'joins', sourceGuid, targetGuid, type: 'Association' },
   })));
   const [auto, custom, direct] = links.results.map(r => r.relationship.ea_guid);
   const read = guid => modeler.readModelerModel(file, { typeMapping: context.typeMapping }).diagrams
@@ -433,7 +484,7 @@ test('T3 geometry storage: pure layout/route writes touch only .qea geometry, ke
     const [sourceGuid, targetGuid] = created.results.map((entry) => entry.element.ea_guid);
     await modeler.applyModelerMutations({
       qeaPath: file, workspaceRoot: dir, context,
-      mutations: [{ type: 'addRelationship', diagramGuid, relationship: { name: 'flow', type: 'Association', sourceGuid, targetGuid } }],
+      mutations: [{ type: 'addRelationship', diagramGuid, mode: 2, relationship: { name: 'flow', type: 'Association', sourceGuid, targetGuid } }],
     });
     const canonicalFile = path.join(dir, 'SystemArchitecture.json');
     fs.writeFileSync(canonicalFile, '{"name":"sentinel"}');
@@ -490,7 +541,7 @@ test('T3 dual schema: custom workspace schema supports view management, layout a
     const [idleGuid, runningGuid] = states.results.map((entry) => entry.element.ea_guid);
     const transition = await modeler.applyModelerMutations({
       qeaPath: file, workspaceRoot: dir, context,
-      mutations: [{ type: 'addRelationship', diagramGuid, relationship: { name: 'start', type: 'Transition', sourceGuid: idleGuid, targetGuid: runningGuid } }],
+      mutations: [{ type: 'addRelationship', diagramGuid, mode: 2, relationship: { name: 'start', type: 'Transition', sourceGuid: idleGuid, targetGuid: runningGuid } }],
     });
     const transitionGuid = transition.results[0].relationship.ea_guid;
     const laidOut = await modeler.applyModelerMutations({
@@ -537,7 +588,7 @@ test('T3 service API: tree, diagram CRUD, switchable layout and route endpoints 
     const elements = await json('/api/modeler/elements', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ packageGuid: pkg, diagramGuid, geometry: { left: 20, top: 120, right: 200, bottom: 30 }, element: { name: 'One', type: 'Business Actor' } }) });
     const two = await json('/api/modeler/elements', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ packageGuid: pkg, diagramGuid, geometry: { left: 320, top: 120, right: 500, bottom: 30 }, element: { name: 'Two', type: 'Business Object' } }) });
     assert.equal(elements.status, 200);
-    const rel = await json('/api/modeler/relationships', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ diagramGuid, relationship: { name: 'links', type: 'Association', sourceGuid: elements.payload.result.element.ea_guid, targetGuid: two.payload.result.element.ea_guid } }) });
+    const rel = await json('/api/modeler/relationships', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ diagramGuid, mode: 2, relationship: { name: 'links', type: 'Association', sourceGuid: elements.payload.result.element.ea_guid, targetGuid: two.payload.result.element.ea_guid } }) });
     assert.equal(rel.status, 200);
     assert.match(rel.payload.result.route.path, EA_PATH_RE, 'HTTP relationship create auto-routes');
 
