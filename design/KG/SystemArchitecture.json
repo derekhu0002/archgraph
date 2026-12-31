@@ -242,7 +242,7 @@
       "name": "project website",
       "parent": "1240",
       "type": "Application Component",
-      "description": "当前主站 69b05e4：撤下 Insights 三页及导航。Studio 英文手册按 Start、建模、布局、查询评审、Agent 交付组织 16 课，20 张隔离样例实机截图，六个工作区导航热点，附按文本筛选目录、深链和原图。旧 Markdown 研究存档独立保留。\n历史交付：\n当前官网 f25a9ee：9 个英文页面，Start、Studio、Ontology、Framework、Insights 五项导航。Studio 结合订单重试讲解选取工作区、建模、委派、独立验收和追溯。Ontology 讲解扩展默认类型、独立语言、验证关系方向与 Team Graph 示例。10 张架构图依照 Studio 普通样式生成。移除社区及跨项目联邦等公开介绍，保留运行功能与独立中文 README。\n历史记录：\nArchGraph Studio 0.31.0 对外定位为架构驱动开发（ADD）。官网、双语 README、中文指南共用订单 O-42 重试幂等键 K-17 的建模、委派、独立验收、履历追溯示例。首页交互分层图与六个详情页共享浅色默认、深色切换和响应式导航。保留 MCP、本体、安装与验证入口。\n以下为历次门户设计记录，页面顺序和命令以当前版为准。\nGitHub Pages 项目主页（index.html），本项目的对外门户。向访客展示：项目定位（ArchGraph：构建一种统一语言，将 harness 设计与目标产品设计放进同一模型，提供统一视图以作业与观察、形成人对 Agent 工作的掌控力；What is this 置于页面最前）、紧随其后的 Install 部署小节（npm install -g archgraph-argo 与 argo-deploy 两条命令，说明前置依赖：Neo4j 图数据库存结构投影 + embedding/向量引擎供语义 Graph RAG，及 ~/.argo/.env 中 ARGO_NEO4J_DATABASE_URL/USERNAME/PASSWORD、ARGO_EMBEDDING_*、QWEN_KEY 等配置键与取值来源）、How to use 小节（先 argo init / initializeWorkspace 初始化工作区，再用户视角的编码代理工作流：定位元素、武装 Skills/Rules、测试先行、提交可追溯），并提供 GitHub 仓库入口；Community 区块衔接对外社区（community_site https://argo.derekworkspacev5.com/archgraph/ 与图资产仓库 graph_wiki_repo https://github.com/derekhu0002/graph-wiki：子图共建共享/治理规范/开放共建，导航与 hero 均提供入口；参考图库角色由社区子图库承接，主页不再展示 KGlibrary Reference Library 入口）；Insights 通过导航链接到独立列表页 docs/insights.html（含「ArchGraph 带来的额外收益」洞察文章）。已配置自定义域名 archgraph.org（DNS A 记录指向 GitHub Pages），与默认域名 https://derekhu0002.github.io/archgraph/ 等价访问。",
+      "description": "官网已发布 c43dbdf（实现 56a0ab4）：六页右上角切换简体中文和英语，保留章节、持久化语言，架构图十张同步本地化，实机截图保留原样。GitHub Pages 运行 52925255769 成功，公网 Chrome 实测六页往返及图像解码。\n当前主站 69b05e4：撤下 Insights 三页及导航。Studio 英文手册按 Start、建模、布局、查询评审、Agent 交付组织 16 课，20 张隔离样例实机截图，六个工作区导航热点，附按文本筛选目录、深链和原图。旧 Markdown 研究存档独立保留。\n历史交付：\n当前官网 f25a9ee：9 个英文页面，Start、Studio、Ontology、Framework、Insights 五项导航。Studio 结合订单重试讲解选取工作区、建模、委派、独立验收和追溯。Ontology 讲解扩展默认类型、独立语言、验证关系方向与 Team Graph 示例。10 张架构图依照 Studio 普通样式生成。移除社区及跨项目联邦等公开介绍，保留运行功能与独立中文 README。\n历史记录：\nArchGraph Studio 0.31.0 对外定位为架构驱动开发（ADD）。官网、双语 README、中文指南共用订单 O-42 重试幂等键 K-17 的建模、委派、独立验收、履历追溯示例。首页交互分层图与六个详情页共享浅色默认、深色切换和响应式导航。保留 MCP、本体、安装与验证入口。\n以下为历次门户设计记录，页面顺序和命令以当前版为准。\nGitHub Pages 项目主页（index.html），本项目的对外门户。向访客展示：项目定位（ArchGraph：构建一种统一语言，将 harness 设计与目标产品设计放进同一模型，提供统一视图以作业与观察、形成人对 Agent 工作的掌控力；What is this 置于页面最前）、紧随其后的 Install 部署小节（npm install -g archgraph-argo 与 argo-deploy 两条命令，说明前置依赖：Neo4j 图数据库存结构投影 + embedding/向量引擎供语义 Graph RAG，及 ~/.argo/.env 中 ARGO_NEO4J_DATABASE_URL/USERNAME/PASSWORD、ARGO_EMBEDDING_*、QWEN_KEY 等配置键与取值来源）、How to use 小节（先 argo init / initializeWorkspace 初始化工作区，再用户视角的编码代理工作流：定位元素、武装 Skills/Rules、测试先行、提交可追溯），并提供 GitHub 仓库入口；Community 区块衔接对外社区（community_site https://argo.derekworkspacev5.com/archgraph/ 与图资产仓库 graph_wiki_repo https://github.com/derekhu0002/graph-wiki：子图共建共享/治理规范/开放共建，导航与 hero 均提供入口；参考图库角色由社区子图库承接，主页不再展示 KGlibrary Reference Library 入口）；Insights 通过导航链接到独立列表页 docs/insights.html（含「ArchGraph 带来的额外收益」洞察文章）。已配置自定义域名 archgraph.org（DNS A 记录指向 GitHub Pages），与默认域名 https://derekhu0002.github.io/archgraph/ 等价访问。",
       "attributes": [
         {
           "name": "commit",
@@ -398,6 +398,16 @@
           "name": "commit",
           "value": "69b05e4",
           "description": "README.md, README.zh-CN.md, docs/capabilities.html, docs/case-team-graph.html, docs/getting-started.html, docs/industry-insight-graph-driven-agent.html, docs/industry-insight-graph-driven-agent.wechat.md, docs/insight-archgraph-benefits.html, docs/insights.html, docs/ontology.html, docs/site.js, docs/studio-guide.css, docs/studio-guide.js, docs/studio-images/appearance.png, docs/studio-images/assistant.png, docs/studio-images/audit.png, docs/studio-images/browser.png, docs/studio-images/connector.png, docs/studio-images/diagram.png, docs/studio-images/history.png, docs/studio-images/layout.png, docs/studio-images/lineage.png, docs/studio-images/new-diagram.png, docs/studio-images/open.png, docs/studio-images/properties.png, docs/studio-images/routing.png, docs/studio-images/search.png, docs/studio-images/test.png, docs/studio-images/toolbox.png, docs/studio-images/visibility.png, docs/studio-images/window-menu.png, docs/studio-images/windows.png, docs/studio-images/zoom.png, docs/studio.html, index.html, tests/docs-pages.test.js, tests/project-name.test.js, tests/readme.test.js, tests/website.test.js"
+        },
+        {
+          "name": "commit",
+          "value": "56a0ab4",
+          "description": "docs/capabilities.html, docs/case-team-graph.html, docs/diagrams/zh/cap-lean-reads.svg, docs/diagrams/zh/cap-memory-tiers.svg, docs/diagrams/zh/core-model.svg, docs/diagrams/zh/global-architecture.svg, docs/diagrams/zh/ontology.svg, docs/diagrams/zh/studio.svg, docs/diagrams/zh/team-graph-elements-relations.svg, docs/diagrams/zh/team-graph-ontology.svg, docs/diagrams/zh/team-graph-recall-sequence.svg, docs/diagrams/zh/team-graph-view-composition.svg, docs/getting-started.html, docs/home.js, docs/i18n/capabilities.js, docs/i18n/case-team-graph.js, docs/i18n/getting-started.js, docs/i18n/index.js, docs/i18n/ontology.js, docs/i18n/studio.js, docs/language.css, docs/language.js, docs/ontology.html, docs/site.js, docs/studio-guide.js, docs/studio.html, index.html, scripts/diagram-zh.json, scripts/gen-diagrams.js, tests/architecture-diagram.test.js, tests/website.test.js"
+        },
+        {
+          "name": "siteRelease",
+          "value": "c43dbdf",
+          "description": "https://archgraph.org/ GitHub Pages main /"
         }
       ],
       "testcases": [
@@ -442,6 +452,13 @@
           "Input": "tests/docs-pages.test.js",
           "acceptanceCriteria": "tests/docs-pages.test.js",
           "description": "GIVEN first-time Studio users WHEN they open a topic THEN steps, map links and expandable screenshots resolve."
+        },
+        {
+          "name": "AT-website-languages",
+          "type": "Acceptance Test",
+          "Input": "tests/website.test.js",
+          "acceptanceCriteria": "tests/website.test.js",
+          "description": "GIVEN a public guide WHEN switching language THEN the page has a bilingual catalog and its own switch."
         }
       ]
     },
@@ -18756,6 +18773,22 @@
           "value": "delivered"
         }
       ]
+    },
+    {
+      "id": "overseer-site-i18n-c43dbdf",
+      "name": "ArchGraph 官网双语上线 c43dbdf",
+      "type": "Business Object",
+      "description": "官网已发布 c43dbdf（实现 56a0ab4）：六页右上角切换简体中文和英语，保留章节、持久化语言，架构图十张同步本地化，实机截图保留原样。GitHub Pages 运行 52925255769 成功，公网 Chrome 实测六页往返及图像解码。\nindex.html、docs/i18n、docs/language.js、docs/diagrams/zh、scripts/gen-diagrams.js、tests/website.test.js 等。74 项相关测试通过，独立浏览器验收 54 次切换。主分支有未发布的开发记录，基于远端独立构建网站提交后与本地合并，未推送其他开发或工作模型。部署后需等构建结束和图片解码再验收。T2 overseer-site-i18n-c43dbdf\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-site-i18n-c43dbdf",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "delivered"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -23093,7 +23126,8 @@
         "overseer-discussion-architect-first-workmode-001",
         "overseer-add-site-031-001",
         "overseer-english-guides-f25a9ee",
-        "overseer-studio-lessons-69b05e4"
+        "overseer-studio-lessons-69b05e4",
+        "overseer-site-i18n-c43dbdf"
       ],
       "included_relationships": []
     },
