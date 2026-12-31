@@ -977,6 +977,7 @@ function browserMenu(event, owner) {
   menu.append(head);
   addContextItem(menu,'与 AI 讨论','studio-ask',owner);
   addContextItem(menu,'派发开发任务…','studio-build',owner);
+    addContextItem(menu,'Agent 履历','studio-lineage',owner);
   for (const kind of owner.kind === 'package' ? ['package', 'element', 'diagram'] : ['diagram']) {
     const button = document.createElement('button');
     button.dataset.create = kind;
@@ -4252,6 +4253,7 @@ function openContextMenu(clientX, clientY, target) {
     const canonical = Boolean(item && item.provenance === 'canonical-projection');
     addContextItem(menu,'与 AI 讨论','studio-ask',target);
     addContextItem(menu,'派发开发任务…','studio-build',target);
+    addContextItem(menu,'Agent 履历','studio-lineage',target);
     addContextItem(menu, '对象历史', 'show-history', target);
     addContextItem(menu, '查看/编辑属性', 'focus-property', target, { disabled: canonical });
     if (target.kind === 'element') {
@@ -4467,6 +4469,7 @@ function handleAction(action, payload) {
       pane.focus({preventScroll:true});
       return;
     }
+    case 'studio-lineage': return studio?.lineage([payload.guid]);
     case 'studio-ask':
     case 'studio-build': {
       const refs=state.multiSelection.map(s=>s.eaGuid);

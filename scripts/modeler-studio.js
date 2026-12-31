@@ -60,6 +60,9 @@ function createStudio(project,dir,execute=runEngine) {
   db.exec('CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, payload TEXT NOT NULL)');
   const sessions=new Map(),active=new Map();
   let closed=false;
+  function record(s,action,detail='') {
+    (s.history??=[]).push({at:Date.now(),action,detail,session:s.resumeId,revision:s.revision});
+  }
   function save(s) {
     if(closed) return;
     s.updated=Date.now();
@@ -99,6 +102,14 @@ function createStudio(project,dir,execute=runEngine) {
       if(e.type==='text'&&last?.role==='assistant') last.text+=e.text;
       else s.messages.push({role:e.type==='tool'?'tool':'assistant',text:String(e.text||'')});
     };
+    const onSession=(id,model)=>{
+      check();
+      if(!id || (parent && id===parent.resumeId)) throw Error('验收必须使用独立的新会话');
+      s.resumeId=id;
+      if(typeof model==='string') s.actualModel=model;
+      record(s,'引擎会话',id);
+      save(s);
+    };
     const approve=request=>new Promise(resolve=>{
       if(signal.aborted||closed||job.reply) return resolve(false);
       s.status='approval';
@@ -136,10 +147,10 @@ function createStudio(project,dir,execute=runEngine) {
           '；基准提交：'+parent.base+'；请自行核实变更。':'',
         '用户请求：'+message
       ].join('\n');
-      const result=await execute({cwd,provider:s.provider,model:s.model,mode:s.mode,prompt,signal,emit,approve,resumeId:s.resumeId});
+      const result=await execute({cwd,provider:s.provider,model:s.model,mode:s.mode,prompt,signal,emit,approve,onSession,resumeId:s.resumeId});
       check();
       if(parent && (!result.sessionId || result.sessionId===parent.resumeId)) throw Error('验收必须使用独立的新会话');
-      s.resumeId=result.sessionId;
+      s.resumeId=result.sessionId||s.resumeId;
       if(s.messages.at(-1)?.role!=='assistant'||!s.messages.at(-1).text.endsWith(result.text)) {
         s.messages.push({role:'assistant',text:result.text});
       }
@@ -164,6 +175,7 @@ function createStudio(project,dir,execute=runEngine) {
         const passed=answer?.verdict==='pass'&&typeof answer.evidence==='string'&&answer.evidence.trim();
         parent.status=passed?'review':'failed';
         parent.report=String(answer?.evidence||'缺少独立验收证据').slice(0,10000);
+        record(parent,passed?'独立验收通过':'独立验收未通过',s.agent+' · '+s.id+' · '+parent.report);
         save(parent);
       }
       if(s.status==='running') s.status='complete';
@@ -172,6 +184,7 @@ function createStudio(project,dir,execute=runEngine) {
       s.messages.push({role:'system',text:signal.aborted?'用户已取消':String(error.message).slice(0,600)});
     } finally {
       if(parent&&parent.status==='verifying') {parent.status='pending';save(parent);}
+      record(s,s.status,s.mode==='build'?s.evidence?.head:parent?.report);
       delete s.permission;active.delete(s.id);save(s);
     }
   }
@@ -195,8 +208,15 @@ function createStudio(project,dir,execute=runEngine) {
     if(JSON.stringify(scope).length>120000) throw Error('上下文过大，请缩小选区');
     const s=old||{id:randomUUID(),provider,model:String(body.model||'').slice(0,150),mode,refs,
       parent:parent?.id,title:message.slice(0,80),messages:[]};
+    if(!old) {
+      s.created=Date.now();
+      s.agent=String(body.agent||'').trim().slice(0,100)||provider+' · '+s.id.slice(0,8);
+      s.operator=require('node:os').userInfo().username;
+      s.targets=scope.objects.map(o=>({guid:o.ea_guid,name:o.name||o.view_name}));
+    }
     s.messages.push({role:'user',text:message});
     s.status='running';s.revision=current;
+    record(s,old?'追加指令':parent?'独立验收':'发起',message);
     delete s.proposal;delete s.report;
     if(parent) {parent.status='verifying';parent.verification=s.id;save(parent);}
     const job={controller:new AbortController()};
@@ -212,10 +232,15 @@ function createStudio(project,dir,execute=runEngine) {
       const version=accepted.length?revision():null;
       for(const s of accepted) {
         const stamp=await evidence(s.cwd,s.base).catch(()=>null);
-        if(s.revision!==version || stamp?.digest!==s.evidence.digest) {s.status='stale';save(s);}
+        if(s.revision!==version || stamp?.digest!==s.evidence.digest) {s.status='stale';record(s,'证据已失效');save(s);}
       }
       return {providers:providers.filter(p=>executable(p)),sessions:[...sessions.values()].sort((a,b)=>b.updated-a.updated)
-      .map(({id,mode,title,status,provider,refs,updated,parent})=>({id,mode,title,status,provider,refs,updated,parent}))};
+      .map(({id,mode,title,status,provider,refs,updated,parent,agent,resumeId})=>({id,mode,title,status,provider,refs,updated,parent,agent,resumeId}))};
+    }
+    if(body.action==='lineage') {
+      const ids=new Set(body.refs||[]);
+      return [...sessions.values()].filter(s=>!ids.size||[...s.refs,...(s.changed||[])].some(id=>ids.has(id)))
+        .sort((a,b)=>b.updated-a.updated).map(({messages,proposal,permission,evidence,...rest})=>({...rest,head:evidence?.head}));
     }
     if(body.action==='send') return start(body);
     const s=get(body.id);
@@ -224,23 +249,32 @@ function createStudio(project,dir,execute=runEngine) {
     if(body.action==='approve') {
       const job=active.get(s.id);
       if(!job?.reply||body.permissionId!==s.permission?.id) throw Error('请求已过期');
-      job.reply(body.allow===true);
+      const p=s.permission;
+      const option=p.options?.find(o=>o.optionId===body.optionId);
+      if(p.options?.length && !option) throw Error('请选择当前请求提供的授权选项');
+      const answer=option?{optionId:option.optionId}:body.allow===true;
+      if(option&&p.schema&&body.content) answer.content=body.content;
+      record(s,'授权选择',p.title+' · '+(option?.name||(answer?'允许本次':'拒绝')));
+      job.reply(answer);
       return s;
     }
     if(body.action==='apply'&&s.status==='proposed'&&s.proposal) {
       s.status='applying';save(s);
       try {
-        await project.mutate(s.proposal,false,s.revision,{actor:s.provider,task:s.id,reason:s.title});
+        await project.mutate(s.proposal,false,s.revision,{actor:s.agent||s.provider,task:s.id,reason:s.title});
+        const changed=s.proposal.map(m=>m.guid||m.element?.ea_guid||m.diagram?.ea_guid||m.relationship?.ea_guid).filter(Boolean);
+        s.changed=[...new Set([...(s.changed||[]),...changed])];
+        record(s,'批准写入 QEA',changed.join(' · '));
         s.status='applied';delete s.proposal;
       } catch(e) {s.status='proposed';throw e;} finally {save(s);}
       return s;
     }
     if(body.action==='verify'&&s.status==='pending'&&s.mode==='build')
-      return start({mode:'verify',provider:body.provider||s.provider,message:'独立验收：'+s.title},s);
+      return start({mode:'verify',agent:body.agent,provider:body.provider||s.provider,message:'独立验收：'+s.title},s);
     if(body.action==='accept'&&s.status==='review') {
       if(!s.evidence.diff&&!s.evidence.files) throw Error('没有交付文件或代码差异，不能确认开发完成');
       if((await evidence(s.cwd,s.base)).digest!==s.evidence.digest||revision()!==s.revision||s.status!=='review') throw Error('模型或实现已变化，验收失效');
-      s.status='accepted';save(s);return s;
+      s.status='accepted';record(s,'人工确认',s.verification);save(s);return s;
     }
     throw Error('当前状态不允许此操作');
   }

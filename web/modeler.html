@@ -832,7 +832,7 @@
       <h2 class="dock">架构助手<button id="studio-close" title="关闭窗口">×</button></h2>
       <div class="studio-bar">
         <button id="studio-new">＋ 新会话</button>
-        <button id="studio-history">会话</button>
+        <button id="studio-lineage">元素履历</button><button id="studio-history">会话</button>
         <button id="studio-center">任务</button>
         <button id="studio-overlay" aria-pressed="false" title="在画布上显示最近开发状态">状态图</button>
       </div>
@@ -846,16 +846,18 @@
           <option value="review">设计评审</option><option value="build">开发任务</option><option value="verify">验收检查</option>
         </select>
         <select id="studio-provider" aria-label="执行引擎"><option value="codex">Codex</option><option value="opencode">OpenCode</option></select>
-        <input id="studio-model" aria-label="模型" placeholder="默认模型">
+      </div>
+      <div class="studio-bar">
+        <input id="studio-agent" maxlength="100" placeholder="Agent 名称（可选）" aria-label="Agent 本地名称"><input id="studio-model" aria-label="模型" placeholder="默认模型">
       </div>
       <div class="studio-bar"><button id="studio-lock">锁定选区</button><button id="studio-add">＠ 引用</button>
         <span id="studio-status" role="status"></span></div>
       <div id="studio-refs"></div>
       <div id="studio-log" aria-label="会话内容"></div>
-      <div id="studio-approval" hidden><pre></pre><button id="studio-deny">拒绝</button><button id="studio-allow">仅允许本次</button></div>
+      <div id="studio-approval" role="alert" hidden><pre></pre><div id="studio-options"></div><button id="studio-deny">拒绝</button><button id="studio-allow">仅允许本次</button></div>
       <div id="studio-actions">
         <button id="studio-apply" hidden disabled>批准并写入模型</button>
-        <select id="studio-verifier" aria-label="验收引擎" hidden><option value="codex">Codex</option><option value="opencode">OpenCode</option></select><button id="studio-verify" hidden>独立验收</button><button id="studio-parent" hidden>返回开发任务</button>
+        <input id="studio-reviewer" maxlength="100" aria-label="验收 Agent 本地名称" placeholder="验收 Agent（可选）" hidden><select id="studio-verifier" aria-label="验收引擎" hidden><option value="codex">Codex</option><option value="opencode">OpenCode</option></select><button id="studio-verify" hidden>独立验收</button><button id="studio-parent" hidden>返回开发任务</button>
         <button id="studio-accept" hidden>确认验收</button>
         <button id="studio-evidence" hidden>交付证据</button>
       </div>

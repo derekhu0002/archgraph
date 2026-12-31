@@ -24,4 +24,8 @@ test('AT-studio-scope GIVEN two workspaces WHEN running a task THEN protect prop
   assert.equal((await post({action:'cancel',id:session.id})).status,200);
   const end=await (await post({action:'get',id:session.id})).json();
   assert.equal(end.status,'cancelled');
+  const history=await (await post({action:'lineage'})).json();
+  assert.equal(history[0].id,session.id);
+  assert.ok(history[0].agent);
+  assert.deepEqual(await (await post({action:'lineage'},{'x-modeler-project':b.projectId})).json(),[]);
 });

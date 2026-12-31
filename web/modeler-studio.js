@@ -43,14 +43,17 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
     for(const tasks of [false,true]) {
       const parent=get(tasks?'tasks':'sessions');
       parent.hidden=tasks!==taskView;
-      const rows=list.filter(s=>(!tasks||s.mode==='build')&&[s.title,...s.refs].join(' ').toLowerCase().includes(query));
+      const rows=list.filter(s=>(!tasks||s.mode==='build')&&[s.title,s.agent,s.provider,s.resumeId,...s.refs].join(' ').toLowerCase().includes(query));
       parent.replaceChildren(...rows.map(s=>{
-        const b=button(statusNames[s.status]+' · '+s.title+'  / '+s.provider,()=>load(s.id));
+        const b=button(statusNames[s.status]+' · '+s.title+'  / '+(s.agent||s.provider),()=>load(s.id));
         b.setAttribute('aria-pressed',String(s.id===current?.id));
         return b;
       }));
       if(!rows.length) parent.append(node('p','暂无匹配记录'));
     }
+    const pending=list.filter(s=>s.status==='approval');
+    get('toggle').textContent=pending.length?'等待授权 ('+pending.length+')':'✧ AI 助手';
+    get('toggle').classList.toggle('awaiting',!!pending.length);
     get('center').textContent='任务 '+list.filter(s=>s.mode==='build').length;
   }
   function paint() {
@@ -76,6 +79,45 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
     if(overlay) paint();
     if(current && list.some(item=>item.id===current.id && item.status!==current.status)) await load(current.id);
   }
+  function renderOptions(p) {
+    const area=get('options');
+    if(area.dataset.id===(p?.id||'')) return;
+    area.dataset.id=p?.id||'';
+    area.replaceChildren();
+    get('allow').hidden=get('deny').hidden=!!p?.options?.length;
+    if(!p?.options?.length) return;
+    const inputs=[];
+    for(const [key,f] of Object.entries(p.schema?.properties||{})) {
+      const label=node('label',(f.title||key)+(p.schema.required?.includes(key)?' *':''));
+      const choices=f.enum||f.oneOf?.map(v=>v.const);
+      const field=document.createElement(choices?'select':'input');
+      if(choices) choices.forEach((v,i)=>field.add(new Option(f.oneOf?.[i]?.title||String(v),String(v))));
+      else field.type=f.type==='boolean'?'checkbox':['integer','number'].includes(f.type)?'number':'text';
+      field.title=f.description||'';
+      field.name=key;
+      if(f.type==='number') field.step='any';
+      if(f.minimum!=null) field.min=f.minimum;
+      if(f.maximum!=null) field.max=f.maximum;
+      if(field.type!=='checkbox') field.required=!!p.schema.required?.includes(key);
+      label.append(field);area.append(label);inputs.push({key,field});
+    }
+    for(const opt of p.options) {
+      const b=button(opt.name,()=>{
+        const data={permissionId:p.id,optionId:opt.optionId};
+        if(opt.optionId==='accept'&&p.schema) {
+          data.content=Object.create(null);
+          for(const {key,field} of inputs) {
+            if(!field.reportValidity()) return;
+            if(field.type==='checkbox') data.content[key]=field.checked;
+            else if(field.value) data.content[key]=field.type==='number'?field.valueAsNumber:field.value;
+          }
+        }
+        if(opt.kind==='allow_always'&&!confirm('此选项可能持续授权后续请求，确认允许？')) return;
+        action('approve',data);
+      });
+      area.append(b);
+    }
+  }
   function render(s) {
     current=s;
     if(s) {
@@ -83,6 +125,8 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
       provider.value=s.provider;
       get('model').value=s.model;
     }
+    get('agent').disabled=!!s;
+    if(s) get('agent').value=s.agent||'';
     get('model').disabled=!!s;
     get('status').textContent=s?statusNames[s.status]:'新会话';
     get('lock').disabled=get('add').disabled=!!s;
@@ -112,6 +156,7 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
       log.append(preview);
     }
     if(scroll||!s) log.scrollTop=log.scrollHeight;
+    renderOptions(s?.permission);
     get('approval').hidden=!s?.permission;
     get('approval').querySelector('pre').textContent=s?.permission?[s.permission.title,s.permission.detail].join('\n'):'';
     get('apply').disabled=get('apply').hidden=s?.status!=='proposed';
@@ -119,8 +164,9 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
     if(s && verifier.dataset.session!==s.id) {
       verifier.dataset.session=s.id;
       verifier.value=s.provider;
+      get('reviewer').value='';
     }
-    verifier.hidden=get('verify').hidden=s?.status!=='pending';
+    get('reviewer').hidden=verifier.hidden=get('verify').hidden=s?.status!=='pending';
     get('accept').hidden=s?.status!=='review';
     get('parent').hidden=!s?.parent;
     get('evidence').hidden=!s?.cwd;
@@ -143,6 +189,7 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
     locked=ids;
     get('error').textContent='';
     input.value='';
+    get('agent').value='';
     render(null);
   }
   async function open(nextMode,ids) {
@@ -179,15 +226,22 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
     } catch(e) {showError(e);}
     finally {posting=false;get('send').disabled=busy(current)||!!current?.parent||current?.status==='accepted';}
   }
-  get('toggle').onclick=()=>{if(pane.hidden) open();else get('close').click();};
+  get('toggle').onclick=async()=>{
+    const pending=list.find(s=>s.status==='approval' && (pane.hidden||s.id!==current?.id));
+    if(pending) {if(pane.hidden) await open();await load(pending.id);}
+    else if(pane.hidden) open();else get('close').click();
+  };
   get('close').onclick=()=>{pane.hidden=true;syncDocks();};
   get('new').onclick=()=>{fresh();input.focus();};
-  mode.onchange=provider.onchange=()=>{const draft=input.value;fresh();input.value=draft;};
+  mode.onchange=provider.onchange=()=>{
+    const draft=input.value,agent=current?'':get('agent').value;
+    fresh();input.value=draft;get('agent').value=agent;
+  };
   get('lock').onclick=()=>{locked=locked?null:selection();render(null);};
   get('send').onclick=()=>{
     if(!input.value.trim()) return;
     if(!canApply()) return showError(Error('请先保存当前模型编辑'));
-    action('send',{refs:refs(),message:input.value,mode:mode.value,model:get('model').value.trim(),provider:provider.value});
+    action('send',{agent:get('agent').value,refs:refs(),message:input.value,mode:mode.value,model:get('model').value.trim(),provider:provider.value});
   };
   input.onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter'&&!e.isComposing) {e.preventDefault();get('send').click();}};
   get('stop').onclick=()=>action('cancel');
@@ -197,7 +251,7 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
     if(!canApply()) return showError(Error('请先保存模型修改'));
     if(confirm('将该提议中的 '+current.proposal.length+' 项修改写入当前 QEA？已保存的模型操作撤销栈将重置。')) action('apply');
   };
-  get('verify').onclick=()=>action('verify',{provider:get('verifier').value});
+  get('verify').onclick=()=>action('verify',{agent:get('reviewer').value,provider:get('verifier').value});
   get('accept').onclick=()=>action('accept');
   get('parent').onclick=()=>load(current.parent);
   function dialog(title) {
@@ -209,6 +263,37 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
     d.showModal();
     return body;
   }
+  async function lineage(ids) {
+    const d=dialog(ids.length?'元素履历 · 关联会话与交付':'项目履历 · 全部 Agent');
+    const search=node('input',''),rows=node('section','');
+    search.placeholder='按 Agent、引擎、任务或会话 ID 筛选';
+    d.append(search,rows);
+    try {
+      const data=await request({action:'lineage',refs:ids});
+      const draw=()=>{
+        rows.replaceChildren();
+        for(const s of data) {
+          if(!JSON.stringify(s).toLowerCase().includes(search.value.trim().toLowerCase())) continue;
+          const item=node('article','');
+          item.append(button(modes[s.mode]+' · '+s.title+' · '+statusNames[s.status],()=>{get('dialog').close();open().then(()=>load(s.id));}));
+          item.append(node('div',[
+            (s.agent||'旧会话 · 未命名')+' / '+s.provider+' / '+(s.actualModel||s.model||'默认模型'),
+            '引擎 Session  '+(s.resumeId||'未记录'),'本地会话  '+s.id,
+            s.operator&&'本机账户  '+s.operator,
+            s.parent&&'开发任务  '+s.parent,
+            s.verification&&'验收会话  '+s.verification,
+            s.report,s.head&&'交付 HEAD  '+s.head,
+            ...((s.targets||[]).map(t=>[t.name,t.guid].join('  '))),
+            ...(s.history||[{at:s.updated,action:'最后更新'}]).map(e=>new Date(e.at).toLocaleString()+'  '+(statusNames[e.action]||e.action)+'  '+(e.detail||''))
+          ].filter(Boolean).join('\n')));
+          rows.append(item);
+        }
+        if(!rows.childElementCount) rows.append(node('p','暂无匹配的履历'));
+      };
+      search.oninput=draw; draw();
+    } catch(e) {rows.textContent=e.message;}
+  }
+  get('lineage').onclick=()=>lineage(refs());
   get('evidence').onclick=()=>{
     const {cwd,base,evidence,report,verification}=current;
     const d=dialog('交付证据 · 工作树保留供人工合并');
@@ -238,7 +323,7 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
   };
   let polling=false,tick=0;
   setInterval(async()=>{
-    if(polling||posting||document.hidden||(pane.hidden&&!overlay)) return;
+    if(polling||posting||document.hidden||(pane.hidden&&!overlay&&!list.some(busy))) return;
     polling=true;
     const seq=epoch;
     try {
@@ -251,5 +336,5 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
     } catch(e) {showError(e);}
     finally {polling=false;}
   },450);
-  return {open};
+  return {open,lineage};
 }

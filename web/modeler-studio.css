@@ -44,3 +44,16 @@ body.choosing-project #project-dialog {background:var(--panel);color:var(--text)
 #studio-pane .dock-title {display:flex;align-items:center;gap:4px;flex:none;cursor:move;white-space:nowrap;user-select:none;touch-action:none}
 #studio-pane .dock-title button {flex:none}
 #studio-log h4 {margin:.7em 0 .3em}
+
+#studio-pane #studio-agent {width:124px;flex:1 0 112px}
+#studio-options {display:flex;flex-wrap:wrap;gap:6px}
+#studio-options label {display:grid;width:100%;gap:4px}
+#studio-approval {max-height:50%;overflow:auto;flex:none}
+#studio-dialog article {margin-top:12px;border-top:1px solid var(--line);padding:10px 0;line-height:1.65}
+#studio-dialog article button {font-weight:600;white-space:normal}
+#studio-dialog section {font-size:13px}
+#studio-dialog input {width:100%;padding:7px;box-sizing:border-box}
+
+#studio-toggle.awaiting {background:#fff1ce;color:#744508}
+
+#studio-pane #studio-reviewer {width:130px}

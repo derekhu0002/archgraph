@@ -121,6 +121,110 @@ test('AT-studio-chat GIVEN a selected element WHEN asking twice THEN send the mo
   assert.doesNotMatch(await page.textContent('#studio-log'), /Fixture answer #1/);
 });
 
+test('AT-studio-lineage GIVEN two named Agents on one element WHEN revisiting its history THEN list both conversations with the right engines and session identifiers', async t => {
+  const { page, open, send, waitText } = await studio(t, async ({ provider, emit }) => {
+    const text = 'Completed by ' + provider;
+    emit({ type: 'text', text });
+    return { sessionId: 'engine-' + provider, text };
+  });
+  const sessions = [];
+  for (const [provider, agent, message] of [
+    ['codex', 'Gateway Planner', 'Explore order boundaries'],
+    ['opencode', 'Contract Auditor', 'Check API contract'],
+  ]) {
+    await page.click('#studio-new');
+    await page.selectOption('#studio-provider', provider);
+    await page.fill('#studio-agent', agent);
+    const response = page.waitForResponse(r => r.url().endsWith('/api/modeler/studio') && r.request().postDataJSON()?.action === 'send');
+    await send('ask', message);
+    const session = await (await response).json();
+    await waitText('#studio-log', 'Completed by ' + provider);
+    sessions.push({ provider, agent, message, id: session.id });
+  }
+  await open();
+  await page.click('#studio-lineage');
+  const dialog = page.locator('#studio-dialog');
+  await waitText('#studio-dialog', 'Contract Auditor');
+  const history = await dialog.innerText();
+  assert.equal(new Set(sessions.map(s => s.id)).size, 2);
+  for (const { provider, agent, message, id } of sessions) {
+    assert.ok(history.includes(agent), history);
+    assert.ok(history.toLowerCase().includes(provider), history);
+    assert.ok(history.includes('engine-' + provider), history);
+    assert.ok(history.includes(message), history);
+    assert.ok(history.includes(id), history);
+  }
+});
+
+test('AT-studio-mcp-form GIVEN a closed assistant WHEN Codex requests MCP input THEN notify, reopen and return validated typed fields', async t => {
+  let decision, release;
+  const ready = new Promise(resolve => { release = resolve; });
+  const schema = { type: 'object', required: ['project', 'priority'], properties: {
+    project: { type: 'string', title: '项目名' },
+    priority: { type: 'integer', title: '优先级', minimum: 1, maximum: 5 },
+    publish: { type: 'boolean', title: '发布' },
+    scope: { type: 'string', title: '范围', oneOf: [{ const: 'draft', title: '草稿' }, { const: 'final', title: '正式' }] },
+    mode: { type: 'string', title: '模式', enum: ['read', 'write'] },
+  } };
+  const options = [{ optionId: 'decline', name: '拒绝' }, { optionId: 'cancel', name: '取消' }, { optionId: 'accept', name: '本次同意' }];
+  const { page, send, waitText } = await studio(t, async ({ approve, emit }) => {
+    await ready;
+    decision = await approve({ title: 'MCP · demo', detail: 'Choose settings', schema, options });
+    const text = 'Form submitted';
+    emit({ type: 'text', text });
+    return { sessionId: 'engine-form', text };
+  });
+  await send('ask', 'Request MCP settings');
+  await waitText('#studio-status', '执行中');
+  await page.click('#studio-close');
+  release();
+  await waitText('#studio-toggle', '等待授权 (1)');
+  assert.ok(await page.locator('#studio-close').isHidden());
+  assert.equal(decision, undefined);
+  await page.click('#studio-toggle');
+  const panel = page.locator('#studio-approval');
+  await panel.waitFor();
+  for (const { name } of options) assert.ok(await panel.getByRole('button', { name, exact: true }).isVisible());
+  const accept = panel.getByRole('button', { name: '本次同意' });
+  await accept.click();
+  assert.equal(await panel.getByLabel('项目名').evaluate(n => n.checkValidity()), false);
+  await panel.getByLabel('项目名').fill('Demo');
+  await panel.getByLabel('优先级').fill('6');
+  await accept.click();
+  assert.equal(await panel.getByLabel('优先级').evaluate(n => n.checkValidity()), false);
+  assert.equal(decision, undefined);
+  await panel.getByLabel('优先级').fill('4');
+  await panel.getByLabel('发布').check();
+  await panel.getByLabel('范围').selectOption({ label: '正式' });
+  await panel.getByLabel('模式').selectOption({ label: 'write' });
+  await accept.click();
+  await waitText('#studio-log', 'Form submitted');
+  assert.deepEqual(decision, { optionId: 'accept', content: { project: 'Demo', priority: 4, publish: true, scope: 'final', mode: 'write' } });
+});
+
+test('AT-studio-options GIVEN engine-specific permission choices WHEN selecting an option THEN forward that option ID only after an explicit click', async t => {
+  let decision;
+  const options = [
+    { optionId: 'no', name: 'Decline this request', kind: 'reject_once' },
+    { optionId: 'inspect-specific-9', name: 'Inspect the plan once', kind: 'allow_once' },
+  ];
+  const { page, send, waitText } = await studio(t, async ({ approve, emit }) => {
+    decision = await approve({ title: 'Inspect task plan', detail: 'Read a sample file', options });
+    const text = 'Option delivered';
+    emit({ type: 'text', text });
+    return { sessionId: 'engine-option', text };
+  });
+  await send('ask', 'Show permission options');
+  const panel = page.locator('#studio-approval');
+  await panel.waitFor();
+  for (const option of options) assert.ok(await panel.getByText(option.name, { exact: true }).isVisible());
+  assert.equal(decision, undefined);
+  await panel.getByText(options[1].name, { exact: true }).click();
+  await waitText('#studio-log', 'Option delivered');
+  assert.deepEqual(decision, { optionId: options[1].optionId });
+  assert.ok(await panel.isHidden());
+});
+
 test('AT-studio-design GIVEN a proposed element rename WHEN previewing THEN only explicit application changes QEA in a single transaction', async t => {
   const { page, send, waitText, guid, snapshot } = await studio(t, async ({ emit }) => renameProposal(guid, emit));
   const original = snapshot();
@@ -207,6 +311,11 @@ test('AT-studio-task GIVEN a build requiring approval WHEN explicitly allowing i
   await page.click('#studio-overlay');
   const badge = '[data-modeler-guid="' + guid + '"]';
   await page.waitForSelector(badge + '[data-studio-status="accepted"]');
+  await page.click('#studio-lineage');
+  await waitText('#studio-dialog', 'Implement order validation');
+  await waitText('#studio-dialog', 'Independent check passed');
+  assert.match(await page.innerText('#studio-dialog'), /opencode/i);
+  await page.keyboard.press('Escape');
   fs.appendFileSync(path.join(calls[0].cwd, 'order.js'), '// modified after acceptance\n');
   await waitText('#studio-tasks', '需重新验证');
   await page.waitForSelector(badge + '[data-studio-status="stale"]');

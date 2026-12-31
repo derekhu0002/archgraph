@@ -83,12 +83,17 @@ function peer(provider, scenario = {}) {
       }
       if (!scenario.permission) return complete();
       const askedSession = scenario.foreign ? 'other-session' : sessionId;
+      if (scenario.serverRequest) return send({
+        id:7001,method:scenario.serverRequest.method,
+        params:{threadId:askedSession,turnId:'turn',...scenario.serverRequest.params},
+      });
       return send(acp ? {
         id:7001,method:'session/request_permission',
         params:{sessionId:askedSession,toolCall:{toolCallId:'tool',title:'Read sample',kind:'read'},options:[
           {kind:'allow_always',optionId:'permanent',name:'Always'},
           {kind:'allow_once',optionId:'permit-this',name:'Allow'},
           {kind:'reject_once',optionId:'reject-this',name:'Deny'},
+          {kind:'reject_always',optionId:'block:tool-7',name:'Reject always'},
         ]},
       } : {
         id:7001,method:'item/commandExecution/requestApproval',
@@ -115,11 +120,11 @@ function peer(provider, scenario = {}) {
     get request(){return request;},
     get invocation(){return invocation;},
     run:()=>runEngine({
-      provider,cwd:process.cwd(),model:'',prompt,signal:controller.signal,
+      provider,cwd:process.cwd(),model:'',prompt,signal:controller.signal,mode:scenario.mode,
       resumeId:scenario.resume ? sessionId : undefined,
       spawn:(file,args,opts)=>{invocation={file,args,opts}; return child;},
       emit:event=>events.push(event),
-      approve:async req=>{approvals.push(req);return scenario.permission==='allow';},
+      approve:async req=>{approvals.push(req);return scenario.answer??(scenario.permission==='allow');},
     }),
   };
 }
@@ -190,4 +195,112 @@ test('AT-agent-opencode-09 GIVEN an ACP host without loadSession WHEN asked to r
   const p=peer('opencode',{resume:true,noLoad:true});
   await assert.rejects(p.run());
   assert.ok(!p.writes.some(m=>m.method==='session/load'||m.method==='session/new'||m.method==='session/prompt'));
+});
+
+test('AT-agent-opencode-10 GIVEN multiple ACP choices WHEN explicitly choosing a persistent option THEN round trip its opaque ID and label',async()=>{
+  for(const [optionId,kind,name] of [['permanent','allow_always','Always'],['block:tool-7','reject_always','Reject always']]) {
+    const p=peer('opencode',{mode:'build',permission:'choice',answer:{optionId}});
+    await p.run();
+    assert.equal(p.approvals.length,1);
+    assert.ok(p.approvals[0].options?.some(o=>o.optionId===optionId&&o.kind===kind&&o.name===name));
+    assert.deepEqual(p.decision,{outcome:{outcome:'selected',optionId}});
+  }
+});
+
+test('AT-agent-opencode-11 GIVEN a stale option ID WHEN resolving a permission request THEN never implicitly grant access',async()=>{
+  const p=peer('opencode',{mode:'build',permission:'choice',answer:{optionId:'not-in-offer'}});
+  await p.run().catch(()=>{});
+  assert.equal(p.approvals.length,1);
+  assert.ok(!p.decision||p.decision.outcome.outcome==='cancelled'||p.decision.outcome.optionId==='reject-this');
+});
+
+const elicitation={
+  method:'mcpServer/elicitation/request',
+  params:{turnId:null,serverName:'argo',mode:'form',environmentId:null,_meta:null,
+    message:'Allow graph context lookup?',requestedSchema:{type:'object',properties:{}}},
+};
+const permissions={
+  method:'item/permissions/requestApproval',
+  params:{itemId:'tool',environmentId:null,startedAtMs:1,cwd:process.cwd(),reason:'Network for a check',
+    permissions:{network:{enabled:true},fileSystem:null}},
+};
+
+test('AT-agent-codex-09 GIVEN an empty MCP confirmation form WHEN approved or rejected THEN answer with the actual elicitation protocol',async()=>{
+  for(const permission of ['allow','deny']) {
+    const p=peer('codex',{permission,serverRequest:elicitation});
+    await p.run();
+    assert.equal(p.approvals.length,1);
+    const shown=JSON.stringify(p.approvals[0]);
+    assert.ok(shown.includes('argo')&&shown.includes(elicitation.params.message));
+    assert.deepEqual(p.decision,permission==='allow'
+      ?{action:'accept',content:{},_meta:null}
+      :{action:'decline',content:null,_meta:null});
+  }
+});
+
+test('AT-agent-codex-10 GIVEN requested network capability WHEN responding THEN grant only that scope for the current turn or nothing',async()=>{
+  for(const permission of ['allow','deny']) {
+    const p=peer('codex',{mode:'build',permission,serverRequest:permissions});
+    await p.run();
+    assert.equal(p.approvals.length,1);
+    assert.ok(JSON.stringify(p.approvals[0]).includes(permissions.params.reason));
+    assert.equal(p.decision.scope,'turn');
+    assert.deepEqual(p.decision.permissions,permission==='allow'?{network:{enabled:true}}:{});
+  }
+});
+
+test('AT-agent-codex-11 GIVEN a structured MCP form WHEN providing a response THEN preserve typed content',async()=>{
+  const content={includeNeighbors:false,maxDepth:2};
+  const serverRequest={...elicitation,params:{...elicitation.params,requestedSchema:{
+    type:'object',properties:{includeNeighbors:{type:'boolean'},maxDepth:{type:'integer'}},required:['maxDepth'],
+  }}};
+  const p=peer('codex',{permission:'choice',serverRequest,answer:{optionId:'accept',content}});
+  await p.run();
+  assert.equal(p.approvals.length,1);
+  assert.deepEqual(p.decision,{action:'accept',content,_meta:null});
+});
+
+test('AT-agent-codex-12 GIVEN an MCP request with required fields WHEN user confirmation lacks them THEN reject without submitting empty values',async()=>{
+  const serverRequest={...elicitation,params:{...elicitation.params,requestedSchema:{
+    type:'object',properties:{view:{type:'string'}},required:['view'],
+  }}};
+  const p=peer('codex',{permission:'allow',serverRequest});
+  await p.run();
+  assert.deepEqual(p.decision,{action:'decline',content:null,_meta:null});
+});
+
+test('AT-agent-codex-13 GIVEN explicit session approval WHEN answering THEN retain session scope and only the requested capabilities',async()=>{
+  const serverRequest={...permissions,params:{...permissions.params,
+    permissions:{...permissions.params.permissions,unknownCapability:true}}};
+  const p=peer('codex',{mode:'build',permission:'choice',serverRequest,answer:{optionId:'session'}});
+  await p.run();
+  assert.ok(p.approvals[0].options.some(o=>o.optionId==='session'));
+  assert.deepEqual(p.decision.permissions,{network:{enabled:true}});
+  assert.equal(p.decision.scope,'session');
+});
+
+test('AT-agent-codex-14 GIVEN a restricted command decision list WHEN a stale session approval is returned THEN refuse the unsupported decision',async()=>{
+  const serverRequest={method:'item/commandExecution/requestApproval',params:{
+    itemId:'command',command:'git status',cwd:process.cwd(),availableDecisions:['accept','decline'],
+  }};
+  const p=peer('codex',{permission:'choice',serverRequest,answer:{optionId:'acceptForSession'}});
+  await p.run();
+  assert.deepEqual(p.approvals[0].options.map(o=>o.optionId).sort(),['accept','decline']);
+  assert.equal(p.decision.decision,'decline');
+});
+
+test('AT-agent-codex-15 GIVEN explicit session and deny choices WHEN resolving a command approval THEN forward only the selected decision',async()=>{
+  for(const optionId of ['acceptForSession','decline','cancel']) {
+    const p=peer('codex',{mode:'build',permission:'choice',answer:{optionId}});
+    await p.run();
+    assert.ok(p.approvals[0].options.some(o=>o.optionId===optionId));
+    assert.equal(p.decision.decision,optionId);
+  }
+});
+
+test('AT-agent-codex-16 GIVEN an unrecognized permission choice WHEN responding THEN grant no permissions or persistent scope',async()=>{
+  const p=peer('codex',{mode:'build',permission:'choice',serverRequest:permissions,answer:{optionId:'unknown'}});
+  await p.run();
+  assert.deepEqual(p.decision.permissions,{});
+  assert.equal(p.decision.scope,'turn');
 });

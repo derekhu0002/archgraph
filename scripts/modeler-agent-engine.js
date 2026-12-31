@@ -16,7 +16,7 @@ function executable(provider) {
   }
 }
 
-async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId,spawn=launch,mode='ask',probe=false}) {
+async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId,spawn=launch,mode='ask',probe=false,onSession}) {
   if(!['codex','opencode'].includes(provider)) throw Error('不支持此引擎');
   if(signal?.aborted) throw Error('已取消');
   const acp=provider==='opencode', build=mode==='build';
@@ -28,7 +28,7 @@ async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId
     // Keep execution permissions explicit. Never enable --auto.
     env.OPENCODE_CONFIG_CONTENT=JSON.stringify({permission:build?
       {'*':'ask',read:'allow',glob:'allow',grep:'allow',edit:'allow',external_directory:'deny'}:
-      {'*':'deny',read:'allow',glob:'allow',grep:'allow',list:'allow',external_directory:'deny'}});
+      {'*':'ask',edit:'deny',read:'allow',glob:'allow',grep:'allow',list:'allow',external_directory:'deny'}});
   }
   const proc=spawn(file||provider,acp?['acp']:['app-server'],{cwd,env,windowsHide:true,shell:false,stdio:['pipe','pipe','pipe']});
   let seq=0,live=false,closed=false,sessionId=resumeId,text='',error;
@@ -68,6 +68,12 @@ async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId
     text+=value;
     emit({type:'text',text:value});
   }
+  let queue=Promise.resolve();
+  function ask(request) {
+    const next=queue.then(()=>closed||error||!live?false:approve(request));
+    queue=next.catch(()=>false);
+    return next;
+  }
   async function receive(msg) {
     if(error||closed||signal?.aborted) return;
     const {method,id,params:p={}}=msg;
@@ -84,13 +90,37 @@ async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId
       return;
     }
     if(id!=null) {
+      const options=(...pairs)=>pairs.map(([optionId,name])=>({optionId,name}));
+      const choose=async (request,yes,no)=>{
+        const result=await ask(request);
+        const key=result===true?yes:result===false?no:result?.optionId;
+        return request.options.some(o=>o.optionId===key)?key:no;
+      };
       if(method==='session/request_permission') {
-        const allowed=await approve({title:p.toolCall?.title||'工具请求',detail:JSON.stringify(p.toolCall?.rawInput||p.toolCall?.kind||'')});
-        const choice=p.options?.find(o=>o.kind===(allowed?'allow_once':'reject_once'));
-        send({id,result:{outcome:choice?{outcome:'selected',optionId:choice.optionId}:{outcome:'cancelled'}}});
+        const options=p.options||[];
+        const byKind=kind=>options.find(o=>o.kind===kind)?.optionId;
+        const optionId=await choose({title:p.toolCall?.title||'工具请求',detail:JSON.stringify(p.toolCall?.rawInput||p.toolCall?.kind||''),options},
+          byKind('allow_once'),byKind('reject_once'));
+        send({id,result:{outcome:optionId?{outcome:'selected',optionId}:{outcome:'cancelled'}}});
+      } else if(method==='mcpServer/elicitation/request') {
+        const request={title:'MCP · '+p.serverName,detail:[p.message,p.url,JSON.stringify(p._meta||{})].filter(Boolean).join('\n'),
+          schema:p.requestedSchema,options:options(['decline','拒绝'],['cancel','取消'],['accept','本次同意'])};
+        const reply=await ask(request);
+        let action=reply===true?'accept':reply?.optionId||'decline';
+        if(!request.options.some(o=>o.optionId===action)) action='decline';
+        const content=reply?.content||{};
+        if(p.requestedSchema?.required?.some(k=>!Object.hasOwn(content,k))) action='decline';
+        send({id,result:{action,content:action==='accept'&&p.mode!=='url'?content:null,_meta:null}});
+      } else if(method==='item/permissions/requestApproval') {
+        const key=await choose({title:'Codex · 额外权限',detail:[p.reason,p.cwd,JSON.stringify(p.permissions)].join('\n'),
+          options:options(['deny','拒绝'],['turn','允许本轮'],['session','允许本会话'])},'turn','deny');
+        const permissions=Object.fromEntries(['network','fileSystem'].filter(k=>p.permissions?.[k]!=null).map(k=>[k,p.permissions[k]]));
+        send({id,result:{permissions:key==='deny'?{}:permissions,scope:key==='session'?'session':'turn'}});
       } else if(['item/commandExecution/requestApproval','item/fileChange/requestApproval'].includes(method)) {
-        const allowed=await approve({title:p.command||'文件更改',detail:[p.cwd,p.reason,p.grantRoot].filter(Boolean).join('\n')});
-        send({id,result:{decision:allowed?'accept':'decline'}});
+        const choices=options(['decline','拒绝'],['cancel','取消'],['accept','允许本次'],['acceptForSession','允许本会话'])
+          .filter(o=>!p.availableDecisions||p.availableDecisions.includes(o.optionId));
+        const decision=await choose({title:p.command||'文件更改',detail:[p.cwd,p.reason,p.grantRoot,JSON.stringify(p.networkApprovalContext)].filter(Boolean).join('\n'),options:choices},'accept','decline');
+        send({id,result:{decision}});
       } else send({id,error:{code:-32601,message:'Unsupported agent request'}});
       return;
     }
@@ -122,6 +152,7 @@ async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId
       const session=await rpc(resumeId?'session/load':'session/new',{cwd,mcpServers:[],...(resumeId?{sessionId:resumeId}:{})});
       sessionId=resumeId||session.sessionId;
       if(model) await rpc('session/set_model',{sessionId,modelId:model});
+      onSession?.(sessionId,session.model||session.models?.currentModelId);
       live=true;
       const result=await rpc('session/prompt',{sessionId,prompt:[{type:'text',text:prompt}]});
       if(result.stopReason!=='end_turn') throw Error('会话未完成 '+result.stopReason);
@@ -131,9 +162,10 @@ async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId
       if(probe) return {ready:true};
       const session=await rpc(resumeId?'thread/resume':'thread/start',{
         ...(resumeId?{threadId:resumeId}:{}),cwd,...(model?{model}:{}),
-        approvalPolicy:build?'on-request':'never',sandbox:build?'workspace-write':'read-only'
+        approvalPolicy:'on-request',sandbox:build?'workspace-write':'read-only'
       });
       sessionId=session.thread.id;
+      onSession?.(sessionId,session.model||session.models?.currentModelId);
       live=true;
       await rpc('turn/start',{threadId:sessionId,input:[{type:'text',text:prompt,text_elements:[]}]});
       await done;
