@@ -185,6 +185,11 @@ DeepSeek Harness 的桥接固定了会话工作区，无法在本机跨项目读
 - [Schema bundles / 本体解耦](docs/schema-bundle-decoupling.md) · [自建 embedding 部署](docs/self-hosted-embedding-deployment.md) · [MCP 验收](docs/mcp-acceptance.md)
 - [源代码](https://github.com/derekhu0002/archgraph)
 
+## 联系方式
+
+- X · [@DereckHu86738](https://x.com/DereckHu86738)
+- Gmail · [dereck.hu@gmail.com](mailto:dereck.hu@gmail.com)
+
 ## 许可证
 
 [Apache License 2.0](LICENSE)

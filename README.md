@@ -187,6 +187,11 @@ DeepSeek Harness **cannot** do local cross-project reads because its bridge pins
 - [Schema bundles / ontology decoupling](docs/schema-bundle-decoupling.md) · [Self-hosted embeddings](docs/self-hosted-embedding-deployment.md) · [MCP acceptance](docs/mcp-acceptance.md)
 - [Source code](https://github.com/derekhu0002/archgraph)
 
+## Contact
+
+- X · [@DereckHu86738](https://x.com/DereckHu86738)
+- Gmail · [dereck.hu@gmail.com](mailto:dereck.hu@gmail.com)
+
 ## License
 
 [Apache License 2.0](LICENSE)
