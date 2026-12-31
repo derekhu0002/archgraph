@@ -191,7 +191,7 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
   function render(s) {
     const changed=current?.id!==s?.id;
     current=s;
-    get('revoke').textContent=s?.grants?.includes('argo:reads')?'已允许全部 ARGO 只读工具 · 撤销':'撤销会话授权';
+    get('revoke').textContent=s?.grants?.includes('session:tools')?'已允许本会话常规工具 · 撤销':s?.grants?.includes('argo:reads')?'已允许全部 ARGO 只读工具 · 撤销':'撤销会话授权';
     get('revoke').hidden=!s?.grants?.length;
     get('revoke').title='清除 Studio 对以下工具的会话记忆，不影响引擎已保存的授权：'+(s?.grants||[]).join('、');
     get('binding').querySelector('div').textContent=sourceText(s)||state.info?.qeaPath||'任务启动后显示实际目录与版本';
@@ -202,7 +202,9 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
     }
     get('agent').disabled=!!s;
     if(s) get('agent').value=s.agent||'';
-    get('model').disabled=!!s;
+    get('pick-model').disabled=busy(s)||!!s?.parent||s?.status==='accepted';
+    updateModelButton();
+    get('retry-draft').hidden=s?.mode!=='ask'||!['cancelled','error','interrupted'].includes(s?.status);
     get('status').textContent=s?statusNames[s.status]:'';
     get('lock').disabled=get('add').disabled=!!s;
     get('lock').textContent=s||locked?'已锁定':'锁定选区';
@@ -235,6 +237,10 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
     }
     log.scrollTop=scroll||!s?log.scrollHeight:top;
     get('bottom').hidden=nearEnd();
+    get('allow-tools').hidden=get('tools-note').hidden=!s?.permission?.canGrantTools;
+    get('tools-note').textContent=s?.provider==='opencode'
+      ?'仅当前 OpenCode 会话的读取、搜索、获取及普通工具。执行命令和修改文件单独确认。'
+      :'适用于本会话所有支持会话授权的 MCP 服务，包括非 ARGO 工具。敏感操作、表单和额外权限单独确认。';
     get('allow-all').hidden=get('scope-note').hidden=!s?.permission?.canGrantAll;
     renderOptions(s?.permission);
     get('approval').hidden=!s?.permission;
@@ -270,6 +276,7 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
   function fresh(ids=null) {
     epoch++;
     locked=ids;
+    get('model').value='';
     get('error').textContent='';
     input.value='';fitInput();
     get('agent').value='';
@@ -319,7 +326,7 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
   get('new').onclick=()=>{fresh();input.focus();};
   mode.onchange=provider.onchange=()=>{
     const draft=input.value,agent=current?'':get('agent').value;
-    fresh();input.value=draft;fitInput();get('agent').value=agent;
+    fresh(locked);input.value=draft;fitInput();get('agent').value=agent;
   };
   get('lock').onclick=()=>{locked=locked?null:selection();render(null);};
   get('send').onclick=()=>{
@@ -328,6 +335,14 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
     action('send',{defaultStyle:document.getElementById('default-connector-style')?.value,agent:get('agent').value,refs:refs(),message:input.value,mode:mode.value,model:get('model').value.trim(),provider:provider.value});
   };
   input.onkeydown=e=>{if(!e.shiftKey&&!e.altKey&&e.key==='Enter'&&!e.isComposing&&e.keyCode!==229&&!get('send').disabled) {e.preventDefault();get('send').click();}};
+  get('allow-tools').onclick=()=>action('approve',{sessionTools:true,permissionId:current.permission.id});
+  get('retry-draft').onclick=()=>{
+    const question=current.messages.findLast(m=>m.role==='user')?.text;
+    if(!question || (input.value.trim()&&!confirm('替换当前未发送的草稿？'))) return;
+    const ids=current.refs;
+    fresh(ids);
+    input.value=question;fitInput();input.focus();
+  };
   get('allow-all').onclick=()=>action('approve',{optionId:'accept',allTools:true,permissionId:current.permission.id});
   get('revoke').onclick=()=>action('revoke');
   get('halt').onclick=get('stop').onclick=()=>action('cancel');
@@ -349,6 +364,53 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
     d.showModal();
     return body;
   }
+  function updateModelButton() {
+    const btn=get('pick-model'),id=get('model').value;
+    const last=current?.actualModel;
+    btn.textContent=(id||(last?'自动 · '+last.split('/').at(-1):'跟随引擎'))+' ▾';
+    btn.title=id||('自动使用引擎配置'+(current?.actualModel?' · 上次使用 '+current.actualModel:''));
+  }
+  get('pick-model').onclick=async()=>{
+    const engine=provider.value,session=current?.id;
+    const d=dialog((engine==='codex'?'Codex':'OpenCode')+' · 选择模型');
+    const bar=node('div','','model-filter'),search=node('input',''),filter=node('select','');
+    const rows=node('section','','model-list'),note=node('small','正在读取本机引擎…');
+    search.id='studio-model-search';search.placeholder='搜索模型或服务商';
+    filter.id='studio-model-provider';filter.setAttribute('aria-label','服务商');
+    filter.add(new Option('全部服务商',''));
+    filter.hidden=true;
+    const select=id=>{
+      if(engine!==provider.value||session!==current?.id) return;
+      get('model').value=id;updateModelButton();get('dialog').close();input.focus();
+    };
+    const choice=(id,title)=>{
+      const b=button(title,()=>select(id));
+      b.setAttribute('aria-pressed',String(get('model').value===id));
+      return b;
+    };
+    bar.append(search,filter);
+    d.append(bar,choice('','跟随引擎 · 自动使用当前配置'+(current?.actualModel?'（上次：'+current.actualModel+'）':'')),note,rows);
+    search.focus();
+    let ids=[];
+    const refresh=()=>{
+      const term=search.value.trim().toLowerCase();
+      const shown=ids.filter(id=>id.toLowerCase().includes(term)&&(!filter.value||id.startsWith(filter.value+'/')));
+      note.textContent=shown.length+' / '+ids.length+' 个模型 · 可用额度与费用由服务商决定';
+      rows.replaceChildren(...shown.map(id=>choice(id,id)));
+    };
+    try {
+      const data=await request({action:'models',provider:engine});
+      if(!rows.isConnected) return;
+      ids=data.models||[];
+      if(!ids.length) {note.textContent='引擎未返回模型列表，可使用跟随引擎。';return;}
+      if(engine==='opencode') {
+        for(const name of new Set(ids.map(id=>id.split('/')[0]))) filter.add(new Option(name,name));
+        filter.hidden=false;
+      }
+      search.oninput=filter.onchange=refresh;
+      refresh();
+    } catch(e) {note.textContent='读取模型失败 · '+e.message;}
+  };
   async function lineage(ids) {
     const d=dialog(ids.length?'元素履历 · 关联会话与交付':'项目履历 · 全部 Agent');
     const search=node('input',''),rows=node('section','');

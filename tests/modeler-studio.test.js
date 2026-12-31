@@ -101,3 +101,34 @@ test('AT-studio-grant-all GIVEN all read tools approved WHEN another tool, sessi
   assert.equal((await send(id)).status,'approval');
   await cancel();
 });
+
+test('AT-studio-other-tools GIVEN a broad MCP grant WHEN another service asks THEN allow ordinary calls but preserve review for forms and commands',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-mcp-all-'));
+  const qeaPath=path.join(dir,'a.qea');
+  fs.copyFileSync(path.join(__dirname,'../argo/defaults/EA-model-template.qea'),qeaPath);
+  const replies=[];
+  const studio=require('../scripts/modeler-studio').createStudio({
+    identity:{projectId:'test',workspaceRoot:dir},qeaPath,readModel:()=>({elements:[],diagrams:[],packages:[],relationships:[]})
+  },dir,async({onSession,approve})=>{
+    onSession('thread');
+    const options=['accept','decline','session'].map(optionId=>({optionId,name:optionId}));
+    for(const request of [{title:'docs',toolFamily:'mcp'},{title:'issues',toolFamily:'mcp'},
+      {title:'form',toolFamily:'mcp',schema:{properties:{field:{type:'string'}}}},{title:'command'}])
+      replies.push(await approve({options,...request}));
+    return {sessionId:'thread',text:'Done'};
+  });
+  t.after(()=>{studio.close();fs.rmSync(dir,{recursive:true,force:true});});
+  const s=await studio.request({action:'send',provider:'codex',mode:'ask',message:'inspect'});
+  const answer=fields=>studio.request({action:'approve',id:s.id,permissionId:s.permission.id,...fields});
+  await answer({sessionTools:true});
+  await new Promise(setImmediate);
+  assert.deepEqual(replies,[{optionId:'accept'},{optionId:'accept'}]);
+  for(const title of ['form','command']){
+    assert.equal(s.permission.title,title);
+    assert.equal(s.permission.canGrantTools,false);
+    await assert.rejects(answer({sessionTools:true}));
+    await answer({optionId:'decline'});
+    await new Promise(setImmediate);
+  }
+  assert.equal(s.status,'complete');
+});

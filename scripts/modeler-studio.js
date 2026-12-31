@@ -14,6 +14,14 @@ function canGrantReads(s,p) {
     !Object.keys(p.schema?.properties||{}).length && !p.schema?.required?.length &&
     ['accept','session'].every(id=>p.options?.some(o=>o.optionId===id));
 }
+function oneTimeTool(s,p) {
+  if(!s.resumeId || p.schema?.required?.length || Object.keys(p.schema?.properties||{}).length) return;
+  if(s.provider==='opencode' && p.toolFamily==='acp' &&
+      ['read','search','fetch','think','other'].includes(p.toolKind))
+    return p.options?.find(o=>o.kind==='allow_once')?.optionId;
+  if(s.provider==='codex' && p.toolFamily==='mcp' &&
+      ['accept','session'].every(id=>p.options?.some(o=>o.optionId===id))) return 'accept';
+}
 const modes=['ask','design','review','build','verify'];
 const providers=['codex','opencode'];
 const instructions={
@@ -150,6 +158,11 @@ function createStudio(project,dir,execute=runEngine) {
     const approve=request=>new Promise(resolve=>{
       if(signal.aborted||closed||job.reply) return resolve(false);
       const canGrantAll=canGrantReads(s,request);
+      const once=oneTimeTool(s,request);
+      if(once && s.grants?.includes('session:tools')) {
+        record(s,'沿用会话工具授权',request.title);
+        return resolve({optionId:once});
+      }
       if(canGrantAll && s.grants?.includes('argo:reads')) {
         record(s,'沿用全部只读工具授权',request.sessionTool);
         // One-shot engine approval keeps this grant fully revocable from Studio.
@@ -160,7 +173,7 @@ function createStudio(project,dir,execute=runEngine) {
         return resolve({optionId:'session'});
       }
       s.status='approval';
-      s.permission={...request,canGrantAll,id:randomUUID()};
+      s.permission={...request,canGrantAll,canGrantTools:!!once,id:randomUUID()};
       job.reply=answer=>{
         delete s.permission;delete job.reply;
         s.status='running';
@@ -287,7 +300,7 @@ function createStudio(project,dir,execute=runEngine) {
     }
     if(parent&&!matches(parent,initial)) throw Error('模型已更新，请重新核对开发任务');
     if(JSON.stringify(scope).length>120000) throw Error('上下文过大，请缩小选区');
-    const s=old||{id:randomUUID(),provider,model:String(body.model||'').slice(0,150),mode,refs,
+    const s=old||{id:randomUUID(),provider,model:String(body.model||'').trim().slice(0,512),mode,refs,
       parent:parent?.id,title:message.slice(0,80),messages:[]};
     s.defaultStyle=body.defaultStyle || parent?.defaultStyle || 'custom';
     if(!old) {
@@ -302,6 +315,11 @@ function createStudio(project,dir,execute=runEngine) {
       if(s.resumeId) record(s,'旧会话已归档',s.resumeId);
       delete s.resumeId;delete s.grants;
       s.messages.push({role:'system',text:'架构来源或版本已变化，使用新引擎会话。请依据最新模型重新核对。'});
+    }
+    if(old && typeof body.model==='string' && body.model!==s.model) {
+      s.model=body.model.trim().slice(0,512);
+      delete s.actualModel;
+      record(s,'切换模型',s.model||'跟随引擎');
     }
     s.messages.push({role:'user',text:message});
     s.guard=guard;
@@ -319,7 +337,16 @@ function createStudio(project,dir,execute=runEngine) {
     void perform(s,job,message,scope);
     return s;
   }
+  const discovering=new Map();
   async function request(body) {
+    if(body.action==='models') {
+      const provider=body.provider;
+      if(!providers.includes(provider)) throw Error('请选择引擎');
+      if(!discovering.has(provider)) discovering.set(provider,
+        Promise.resolve().then(()=>execute({provider,cwd:workspaceRoot,listModels:true}))
+          .finally(()=>discovering.delete(provider)));
+      return discovering.get(provider);
+    }
     if(body.action==='list') {
       const accepted=[...sessions.values()].filter(s=>['pending','review','accepted'].includes(s.status)||(s.mode==='review'&&s.status==='complete'));
       const version=accepted.length?baseline():null;
@@ -351,10 +378,16 @@ function createStudio(project,dir,execute=runEngine) {
       const job=active.get(s.id);
       if(!job?.reply||body.permissionId!==s.permission?.id) throw Error('请求已过期');
       const p=s.permission;
-      const option=p.options?.find(o=>o.optionId===body.optionId);
+      const once=body.sessionTools===true && oneTimeTool(s,p);
+      if(body.sessionTools===true && (!once || body.allTools)) throw Error('当前请求不支持跨工具授权');
+      const option=p.options?.find(o=>o.optionId===(once||body.optionId));
       if(p.options?.length && !option) throw Error('请选择当前请求提供的授权选项');
       const answer=option?{optionId:option.optionId}:body.allow===true;
       if(option&&p.schema&&body.content) answer.content=body.content;
+      if(once) {
+        s.grants=[...new Set([...(s.grants||[]),'session:tools'])];
+        record(s,'允许当前会话的常规工具',s.resumeId);
+      }
       if(body.allTools===true) {
         if(option?.optionId!=='accept' || !canGrantReads(s,p)) throw Error('该请求不支持会话批量授权');
         s.grants=[...new Set([...(s.grants||[]),'argo:reads'])];

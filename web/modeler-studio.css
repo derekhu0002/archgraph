@@ -134,3 +134,17 @@ body.choosing-project #project-dialog {background:var(--panel);color:var(--text)
 #studio-approval small {display:block;color:var(--muted);margin:6px 0 9px;line-height:1.5}
 #studio-pane #studio-allow-all {width:100%;background:var(--text);color:var(--panel);padding:7px 5px;border-radius:9px}
 #studio-pane #studio-revoke {color:var(--muted);font-size:11px;border:0;padding:2px 5px;min-height:20px}
+
+#studio-pane #studio-allow-tools {width:100%;background:var(--text);color:var(--panel);padding:7px 5px;border-radius:9px}
+#studio-pane #studio-allow-tools:not([hidden]) ~ #studio-allow-all {background:var(--panel);color:inherit}
+#studio-pane #studio-pick-model {flex:1;max-width:48%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border:0;background:transparent;text-align:left}
+#studio-pane #studio-pick-model:hover {background:#8896a619}
+#studio-pane .studio-tools select {max-width:29%}
+#studio-dialog .model-filter {display:flex;gap:8px;margin:0 0 10px}
+#studio-dialog .model-filter input {flex:1;min-width:0;padding:8px}
+#studio-dialog .model-filter select {max-width:40%}
+#studio-dialog .model-list {max-height:40vh;overflow:auto;margin:5px 0 10px}
+#studio-dialog .model-list button {border:0;border-radius:7px;padding:7px 10px;overflow-wrap:anywhere}
+#studio-dialog button[aria-pressed=true] {background:#8896a61c;font-weight:600}
+#studio-dialog button[aria-pressed=true]::before {content:'✓  '}
+#studio-dialog .model-filter ~ small {display:block;margin:8px 0;color:var(--muted)}

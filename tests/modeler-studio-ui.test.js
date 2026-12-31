@@ -247,6 +247,78 @@ test('AT-studio-more GIVEN a compact assistant WHEN collapsing extra controls TH
   assert.deepEqual(decision, { optionId: 'session' });
 });
 
+test('AT-studio-model-picker GIVEN several OpenCode providers WHEN filtering and switching models THEN send both chosen IDs in one conversation', async t => {
+  const listings = [], calls = [];
+  const { page, send, waitText } = await studio(t, async ({ listModels, provider, model, onSession, emit }) => {
+    if (listModels) {
+      listings.push(provider);
+      return { models: ['demo/model-a', 'demo/model-b', 'other/model-c'] };
+    }
+    calls.push({ provider, model });
+    const sessionId = 'opencode-choice-' + calls.length;
+    onSession(sessionId, model);
+    const text = 'Model reply ' + calls.length;
+    emit({ type: 'text', text });
+    return { sessionId, text };
+  });
+  await page.selectOption('#studio-provider', 'opencode');
+  await page.click('#studio-pick-model');
+  const choice = name => page.locator('#studio-dialog button').filter({ hasText: name });
+  await choice('other/model-c').waitFor();
+  assert.ok(listings.includes('opencode'));
+  await page.selectOption('#studio-model-provider', 'demo');
+  await choice('other/model-c').waitFor({ state: 'hidden' });
+  await choice('demo/model-a').waitFor();
+  await page.fill('#studio-model-search', 'model-b');
+  await choice('demo/model-a').waitFor({ state: 'hidden' });
+  await choice('demo/model-b').click();
+  await send('ask', 'Start with B');
+  await waitText('#studio-log', 'Model reply 1');
+  await page.click('#studio-pick-model');
+  await page.fill('#studio-model-search', 'model-a');
+  await choice('demo/model-a').click();
+  await send('ask', 'Continue with A');
+  await waitText('#studio-log', 'Model reply 2');
+  assert.match(await page.innerText('#studio-log'), /Model reply 1/);
+  assert.deepEqual(calls, [
+    { provider: 'opencode', model: 'demo/model-b' },
+    { provider: 'opencode', model: 'demo/model-a' },
+  ]);
+});
+
+test('AT-studio-allow-tools GIVEN OpenCode ACP read and search WHEN enabling session approvals THEN resume with the current one-time option ID and expose revocation', async t => {
+  const decisions = [], providers = [];
+  const { page, send, waitText } = await studio(t, async ({ provider, onSession, approve, emit }) => {
+    providers.push(provider);
+    const sessionId = 'opencode-acp';
+    onSession(sessionId, 'test-model');
+    for (const [toolKind, optionId] of [['read', 'once1'], ['search', 'once2']]) {
+      decisions.push(await approve({
+        title: 'Inspect', toolFamily: 'acp', toolKind,
+        options: [
+          { optionId, kind: 'allow_once', name: '允许一次' },
+          { optionId: 'deny', kind: 'reject_once', name: '拒绝' },
+        ],
+      }));
+    }
+    const text = 'OpenCode search complete';
+    emit({ type: 'text', text });
+    return { sessionId, text };
+  });
+  await page.selectOption('#studio-provider', 'opencode');
+  await send('ask', 'Read and search the project');
+  await waitText('#studio-approval', 'Inspect');
+  assert.deepEqual(providers, ['opencode']);
+  assert.deepEqual(decisions, []);
+  await page.click('#studio-allow-tools');
+  await waitText('#studio-log', 'OpenCode search complete');
+  await waitText('#studio-status', '已完成');
+  assert.deepEqual(decisions, [{ optionId: 'once1' }, { optionId: 'once2' }]);
+  assert.ok(await page.isHidden('#studio-approval'));
+  await setMore(page);
+  await page.waitForSelector('#studio-revoke:enabled');
+});
+
 test('AT-studio-allow-all GIVEN two Codex read tools WHEN allowing the session THEN continue across tools until explicitly revoked', async t => {
   const decisions = [], calls = [];
   const options = [

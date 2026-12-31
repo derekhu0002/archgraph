@@ -849,7 +849,7 @@
           <button id="studio-lock">锁定选区</button>
         </div>
       <div class="studio-bar">
-        <input id="studio-agent" maxlength="100" placeholder="Agent 名称（可选）" aria-label="Agent 本地名称"><input id="studio-model" aria-label="模型" placeholder="默认模型">
+        <input id="studio-agent" maxlength="100" placeholder="Agent 名称（可选）" aria-label="Agent 本地名称"><input type="hidden" id="studio-model">
       </div>
         <details id="studio-binding"><summary>代码目录与架构来源</summary><div></div></details>
         <small id="studio-hint"></small>
@@ -861,10 +861,13 @@
       <div id="studio-log" aria-label="会话内容"></div>
       <button id="studio-bottom" hidden aria-label="跳到最新消息">↓ 最新消息</button>
       <div id="studio-approval" role="alert" hidden><strong>需要你的授权</strong><pre></pre>
+        <button id="studio-allow-tools" hidden>本会话允许所有常规工具</button>
+        <small id="studio-tools-note" hidden></small>
         <button id="studio-allow-all" hidden>本会话允许全部 ARGO 只读工具</button>
         <small id="studio-scope-note" hidden>限当前项目与会话，可随时撤销。写入、命令和敏感操作仍需确认。</small><div id="studio-options"></div><button id="studio-deny">拒绝</button><button id="studio-allow">仅允许本次</button></div>
       <div id="studio-actions">
         <button id="studio-revoke" hidden>撤销会话授权</button>
+        <button id="studio-retry-draft" hidden>重新编辑问题</button>
         <button id="studio-halt" hidden>停止任务</button>
         <button id="studio-apply" hidden disabled>批准并写入模型</button>
         <input id="studio-reviewer" maxlength="100" aria-label="验收 Agent 本地名称" placeholder="验收 Agent（可选）" hidden><select id="studio-verifier" aria-label="验收引擎" hidden><option value="codex">Codex</option><option value="opencode">OpenCode</option></select><button id="studio-verify" hidden>独立验收</button><button id="studio-parent" hidden>返回开发任务</button>
@@ -882,6 +885,7 @@
           <option value="review">设计评审</option><option value="build">开发任务</option><option value="verify">验收检查</option>
         </select>
         <select id="studio-provider" aria-label="执行引擎"><option value="codex">Codex</option><option value="opencode">OpenCode</option></select>
+        <button id="studio-pick-model" aria-label="选择模型">跟随引擎</button>
         <button id="studio-stop" title="停止生成" aria-label="停止生成" hidden>■</button><button id="studio-send" title="发送 (Enter)" aria-label="发送">↑</button></div>
       </div>
     </section>

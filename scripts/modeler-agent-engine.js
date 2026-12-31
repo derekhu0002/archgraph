@@ -16,7 +16,7 @@ function executable(provider) {
   }
 }
 
-async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId,spawn=launch,mode='ask',probe=false,onSession,architecture,guard}) {
+async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId,spawn=launch,mode='ask',probe=false,onSession,architecture,guard,listModels=false,idleMs=180000}) {
   if(!['codex','opencode'].includes(provider)) throw Error('不支持此引擎');
   if(signal?.aborted) throw Error('已取消');
   const acp=provider==='opencode', build=mode==='build';
@@ -24,7 +24,14 @@ async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId
   if(!file && spawn===launch) throw Error('未检测到 '+provider+'，请检查本机安装及 PATH');
   const env={...process.env};
   for(const key of ['ARGO_EA_QEA','ARGO_REPO_ROOT','PAPERCLIP_SESSION_ID','ARGO_QEA_SESSION_ID']) delete env[key];
-  const argv=acp?['acp']:['app-server'];
+  if(listModels && acp) {
+    const exec=require('node:util').promisify(require('node:child_process').execFile);
+    const {stdout}=await exec(file,['models'],{cwd,env:{...env,NO_COLOR:'1'},windowsHide:true,timeout:20000,maxBuffer:4194304})
+      .catch(()=>{throw Error('无法获取 OpenCode 模型，请检查本机引擎和服务商配置');});
+    const models=stdout.split(/\r?\n/).map(s=>s.trim()).filter(id=>/^[^\s/]+\/\S+$/.test(id));
+    return {models:[...new Set(models)]};
+  }
+  const argv=acp?['acp','--print-logs','--log-level','ERROR']:['app-server'];
   const command=architecture&&[process.execPath,path.join(__dirname,'modeler-studio-mcp.js'),
     architecture.workspaceRoot,architecture.qeaPath,architecture.database,architecture.revision];
   if(command && mode==='ask') command.push('--live-consultation');
@@ -57,7 +64,13 @@ async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId
   }
   const cancel=()=>fail(Error('已取消'));
   signal?.addEventListener('abort',cancel,{once:true});
-  const timeout=setTimeout(()=>fail(Error('Agent 响应超时')),probe?20000:3600000);
+  const timeout=setTimeout(()=>fail(Error('Agent 响应超时')),(probe||listModels)?20000:3600000);
+  let idle,waiting=0;
+  function progress() {
+    clearTimeout(idle);
+    if(acp && !waiting && !closed && !error)
+      idle=setTimeout(()=>fail(Error('OpenCode 连续 '+Math.ceil(idleMs/1000)+' 秒无响应。请检查模型额度和连接，或更换模型后重试。')),idleMs);
+  }
   proc.on('error',fail);
   proc.on('close',(code,signal)=>{
     const reason=provider+' 进程退出 ('+(signal||code)+') '+stderrReason;
@@ -65,8 +78,26 @@ async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId
   });
   proc.stdin.on('error',fail);
   if(proc.pid) emit?.({type:'diagnostic',text:provider+' PID '+proc.pid+' 启动'});
-  let stderrReason='';
+  let stderrReason='',tail='';
+  function engineError(line) {
+    if(!live || !acp || !/stream error/i.test(line) || /small=true|agent=title\b/.test(line)) return;
+    const sid=line.match(/session\.id=([^\s]+)/)?.[1];
+    if(sid && sid!==sessionId) return;
+    const providerId=line.match(/providerID=([\w.-]+)/)?.[1];
+    const modelId=line.match(/modelID=([\w.-]+)/)?.[1];
+    const label=[providerId,modelId].filter(Boolean).join('/')||'当前模型';
+    if(/free usage limit reached|insufficient_quota|quota exceeded|insufficient (?:balance|credits)/i.test(line))
+      fail(Error('OpenCode · '+label+' 可用额度已用尽。请等待额度恢复，或更换模型或引擎。'));
+    else if(/invalid api key|authentication failed|unauthorized|invalid_api_key/i.test(line))
+      fail(Error('OpenCode · '+label+' 身份验证失败，请检查服务商登录与配置。'));
+  }
   proc.stderr.on('data',chunk=>{
+    if(acp) {
+      // Parse only this child process. Never persist raw provider diagnostics.
+      const lines=(tail+String(chunk)).split(/\r?\n/);
+      tail=lines.pop().slice(-8192);
+      for(const line of lines) engineError(line);
+    }
     const hint=String(chunk).match(/Transport closed|ECONNRESET|EPIPE|ETIMEDOUT|out of memory|unauthorized|rate limit/i);
     if(hint) stderrReason=hint[0];
   });
@@ -90,7 +121,9 @@ async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId
   }
   let queue=Promise.resolve();
   function ask(request) {
-    const next=queue.then(()=>closed||error||!live?false:approve(request));
+    waiting++;
+    progress();
+    const next=queue.then(()=>closed||error||!live?false:approve(request)).finally(()=>{waiting--;progress();});
     queue=next.catch(()=>false);
     return next;
   }
@@ -119,7 +152,7 @@ async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId
       if(method==='session/request_permission') {
         const options=p.options||[];
         const byKind=kind=>options.find(o=>o.kind===kind)?.optionId;
-        const optionId=await choose({title:p.toolCall?.title||'工具请求',detail:JSON.stringify(p.toolCall?.rawInput||p.toolCall?.kind||''),options},
+        const optionId=await choose({toolFamily:'acp',toolKind:p.toolCall?.kind,title:p.toolCall?.title||'工具请求',detail:JSON.stringify(p.toolCall?.rawInput||p.toolCall?.kind||''),options},
           byKind('allow_once'),byKind('reject_once'));
         send({id,result:{outcome:optionId?{outcome:'selected',optionId}:{outcome:'cancelled'}}});
       } else if(method==='mcpServer/elicitation/request') {
@@ -132,6 +165,8 @@ async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId
           schema:p.requestedSchema,options:options(['decline','拒绝'],['cancel','取消'],['accept','本次同意'])};
         if(grants.includes('session')) {
           request.options.push({optionId:'session',name:'本次会话同意'});
+          if(!p.environmentId && typeof tool==='string' && p.serverName && !p.url && !p.requestedSchema?.required?.length)
+            request.toolFamily='mcp';
           if(architecture && p.serverName==='argo' && !p.environmentId) request.sessionTool=tool;
         }
         if(grants.includes('always')) request.options.push({optionId:'always',name:'一直同意'});
@@ -160,6 +195,7 @@ async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId
     if(!live || (p.sessionId||p.threadId) && (p.sessionId||p.threadId)!==sessionId) return;
     if(method==='session/update') {
       const u=p.update;
+      if(['agent_message_chunk','agent_thought_chunk','tool_call','tool_call_update','plan'].includes(u.sessionUpdate)) progress();
       if(u.sessionUpdate==='agent_message_chunk' && u.content?.type==='text') chunk(u.content.text);
       if(u.sessionUpdate==='tool_call_update' && u.status==='failed' &&
          /Transport closed|MCP 连接中断|模型基线已变化/i.test(JSON.stringify(u)))
@@ -191,26 +227,44 @@ async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId
   });
   try {
     if(acp) {
+      progress();
       const hello=await rpc('initialize',{protocolVersion:1,clientCapabilities:{},clientInfo:{name:'archgraph',version:'1.0'}});
       if(probe) return {ready:true};
       if(resumeId&&!hello.agentCapabilities?.loadSession) throw Error('引擎不支持恢复会话');
+      progress();
       const session=await rpc(resumeId?'session/load':'session/new',{cwd,mcpServers:[],...(resumeId?{sessionId:resumeId}:{})});
       sessionId=resumeId||session.sessionId;
       if(model) await rpc('session/set_model',{sessionId,modelId:model});
-      onSession?.(sessionId,session.model||session.models?.currentModelId);
+      onSession?.(sessionId,model||session.models?.currentModelId||session.configOptions?.find(o=>o.category==='model')?.currentValue||session.model);
       live=true;
+      progress();
       const result=await rpc('session/prompt',{sessionId,prompt:[{type:'text',text:prompt}]});
       if(result.stopReason!=='end_turn') throw Error('会话未完成 '+result.stopReason);
     } else {
       await rpc('initialize',{clientInfo:{name:'archgraph',title:'ArchGraph',version:'1.0'}});
       send({method:'initialized'});
       if(probe) return {ready:true};
+      if(listModels) {
+        const models=new Set(),seen=new Set();
+        let cursor;
+        do {
+          const page=await rpc('model/list',{limit:100,cursor});
+          for(const item of page.data||[]) {
+            const id=item.model||item.id;
+            if(typeof id==='string' && id && !item.hidden) models.add(id);
+          }
+          cursor=page.nextCursor;
+          if(!cursor || seen.has(cursor)) break;
+          seen.add(cursor);
+        } while(true);
+        return {models:[...models]};
+      }
       const session=await rpc(resumeId?'thread/resume':'thread/start',{
         ...(resumeId?{threadId:resumeId}:{}),cwd,...(model?{model}:{}),
         approvalPolicy:'on-request',sandbox:build?'workspace-write':'read-only'
       });
       sessionId=session.thread.id;
-      onSession?.(sessionId,session.model||session.models?.currentModelId);
+      onSession?.(sessionId,session.model||model||session.models?.currentModelId);
       live=true;
       await rpc('turn/start',{threadId:sessionId,input:[{type:'text',text:prompt,text_elements:[]}]});
       await done;
@@ -222,6 +276,7 @@ async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId
     if(proc.pid) emit?.({type:'diagnostic',text:provider+' PID '+proc.pid+(error?' 执行异常 '+(stderrReason||error.name):' 本轮结束')});
     closed=true;
     clearTimeout(timeout);
+    clearTimeout(idle);
     signal?.removeEventListener('abort',cancel);
     lines.close();
     proc.stdin.end();

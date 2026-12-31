@@ -69,6 +69,8 @@ function peer(provider, scenario = {}) {
       protocolVersion:1,agentCapabilities:{loadSession:!scenario.noLoad},authMethods:[],
     } : {userAgent:'test',platformFamily:'windows',platformOs:'windows'});
     if (msg.method==='initialized') return;
+    if (msg.method==='model/list') return ok({data:[{id:'first',model:'model-x'},{id:'second',model:'model-y'}]});
+    if (msg.method==='session/set_model') return ok({});
     if (msg.method==='session/new') return ok({sessionId});
     if (msg.method==='session/load') {
       delta('历史消息');
@@ -77,6 +79,10 @@ function peer(provider, scenario = {}) {
     if (msg.method==='thread/start'||msg.method==='thread/resume') return ok({thread:{id:sessionId,turns:[]}});
     if (msg.method==='session/prompt'||msg.method==='turn/start') {
       request = msg;
+      if (scenario.stderr) {
+        for(const chunk of scenario.stderr) child.stderr.write(chunk);
+        if(scenario.hang) return;
+      }
       if (scenario.crash) return exit(11);
       if (scenario.rpcError) return send({id:msg.id,error:{code:-32603,message:'backend failed'}});
       if (!acp) ok({turn:{id:'turn',status:'inProgress',items:[]}});
@@ -124,8 +130,8 @@ function peer(provider, scenario = {}) {
     get request(){return request;},
     get invocation(){return invocation;},
     run:()=>runEngine({
-      provider,cwd:scenario.cwd||process.cwd(),model:'',prompt,signal:controller.signal,mode:scenario.mode,
-      architecture:scenario.architecture,guard:scenario.guard,
+      provider,cwd:scenario.cwd||process.cwd(),model:scenario.model||'',listModels:scenario.listModels,prompt,signal:controller.signal,mode:scenario.mode,
+      architecture:scenario.architecture,guard:scenario.guard,idleMs:scenario.idleMs,
       resumeId:scenario.resume ? sessionId : undefined,
       spawn:(file,args,opts)=>{invocation={file,args,opts}; return child;},
       emit:event=>events.push(event),
@@ -391,3 +397,45 @@ for(const provider of ['codex','opencode']) {
     }
   });
 }
+
+test('AT-agent-opencode-quota GIVEN a split stderr quota error WHEN ACP never finishes THEN stop quickly and hide sensitive output',{timeout:4000},async()=>{
+  const p=peer('opencode',{stderr:['level=ERROR message="stream error" providerID=opencode modelID=big-pickle session.id=ses_1 small=false agent=build error.error="Free usage lim','it reached. secret-token"\n'],hang:true,idleMs:800});
+  await assert.rejects(p.run(),e=>/额度/.test(e.message)&&/big-pickle/.test(e.message)&&!e.message.includes('secret-token'));
+  assert.ok(p.child.killed);
+  assert.ok(p.invocation.args.includes('--print-logs'));
+});
+test('AT-agent-opencode-idle GIVEN a silent ACP WHEN no progress arrives THEN release the session without replay',{timeout:4000},async()=>{
+  const p=peer('opencode',{stderr:[],hang:true,idleMs:100});
+  await assert.rejects(p.run(),/无响应/);
+  assert.equal(p.writes.filter(m=>m.method==='session/prompt').length,1);
+  assert.ok(p.child.killed);
+});
+test('AT-agent-opencode-title GIVEN a failed title generation WHEN main response succeeds THEN preserve the answer',async()=>{
+  await peer('opencode',{stderr:['level=ERROR message="stream error" session.id=ses_1 small=true agent=title error.error="Free usage limit reached"\n']}).run();
+});
+test('AT-agent-mcp-family GIVEN a non-ARGO session-capable MCP request WHEN eligible THEN expose the normal tool scope only',async()=>{
+  const serverRequest=toolApproval(['session']);
+  serverRequest.params.serverName='docs';
+  for(const sensitive of [false,true]){
+    serverRequest.params._meta.codex_sensitive_action=sensitive;
+    const p=peer('codex',{permission:'choice',serverRequest,answer:{optionId:'accept'}});
+    await p.run();
+    assert.equal(p.approvals[0].toolFamily,sensitive?undefined:'mcp');
+    assert.equal(p.approvals[0].sessionTool,undefined);
+  }
+});
+
+test('AT-agent-model-picker GIVEN Codex discovery WHEN listing THEN return model identifiers without starting a turn',async()=>{
+  const p=peer('codex',{listModels:true});
+  assert.deepEqual((await p.run()).models,['model-x','model-y']);
+  assert.ok(!p.request);
+});
+test('AT-agent-model-apply GIVEN a chosen model WHEN submitting THEN use the selection before generating',async()=>{
+  for(const provider of ['opencode','codex']) {
+    const p=peer(provider,{model:'example/model-x',resume:true});
+    await p.run();
+    const choice=p.writes.find(m=>m.method===(provider==='opencode'?'session/set_model':'thread/resume'));
+    assert.equal(choice.params.modelId||choice.params.model,'example/model-x');
+    assert.ok(p.writes.indexOf(choice)<p.writes.indexOf(p.request));
+  }
+});
