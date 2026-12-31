@@ -165,9 +165,12 @@ function updateZoomStatus() {
   updateCanvasChrome();
 }
 
+let overviewFrame = null;
+
 // Render the overview in view coordinates, including routed edge bends.
 function drawOverview() {
   const map = el('overview');
+  overviewFrame = null;
   // Match the backing store to the dock so wide and tall previews keep their aspect ratio.
   if (!map.clientWidth || !map.clientHeight) return;
   const width = Math.round(map.clientWidth * devicePixelRatio);
@@ -176,13 +179,17 @@ function drawOverview() {
   if (map.height !== height) map.height = height;
   const ctx = map.getContext('2d');
   ctx.clearRect(0, 0, map.width, map.height);
-  map.onclick = null;
+
   const graph = state.graph;
   if (!graph || !state.currentDiagram) return;
   const view = graph.getView();
   const bounds = graph.getGraphBounds();
   if (!bounds.width || !bounds.height) return;
-  const ratio = Math.min((map.width - 32) / bounds.width, (map.height - 32) / bounds.height);
+  const {clientWidth:w, clientHeight:h, scrollLeft:x, scrollTop:y} = graph.container;
+  // Leave space to grab the viewport even when the entire diagram fits.
+  const ratio = Math.min((map.width - 16) / Math.max(bounds.width, w * 1.4),
+    (map.height - 16) / Math.max(bounds.height, h * 1.4));
+  if (!(ratio > 0 && w && h)) return;
   const dx = (map.width - bounds.width * ratio) / 2 - bounds.x * ratio;
   const dy = (map.height - bounds.height * ratio) / 2 - bounds.y * ratio;
   ctx.save();
@@ -207,18 +214,61 @@ function drawOverview() {
     ctx.strokeRect(box.x, box.y, box.width, box.height);
   }
   ctx.globalAlpha = 1;
-  const {clientWidth: w, clientHeight: h} = graph.container;
   ctx.fillStyle = 'rgba(68,130,184,.14)';
   ctx.strokeStyle = '#2879be';
-  ctx.fillRect(0, 0, w, h);
-  ctx.strokeRect(0, 0, w, h);
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeRect(x, y, w, h);
   ctx.restore();
-  map.onclick = event => {
-    const x = (event.offsetX * map.width / map.clientWidth - dx) / ratio;
-    const y = (event.offsetY * map.height / map.clientHeight - dy) / ratio;
-    view.setTranslate(view.translate.x + (w / 2 - x) / view.scale, view.translate.y + (h / 2 - y) / view.scale);
+  overviewFrame = {graph, view, ratio, left:dx+x*ratio, top:dy+y*ratio, width:w*ratio, height:h*ratio};
+}
+
+function bindOverview(map) {
+  let pan;
+  function move(event) {
+    if (!pan || event.pointerId !== pan.id) return;
+    const {graph,view,scale,tx,ty,startX,startY,kx,ky} = pan;
+    if (graph !== state.graph || view.scale !== scale) return stop(event);
+    const dx = event.clientX-startX, dy = event.clientY-startY;
+    if (dx || dy) pan.moved = true;
+    // Always use the original grab point, independent of redraws and mouse event rate.
+    view.setTranslate(tx-dx*kx, ty-dy*ky);
     updateCanvasChrome();
-  };
+  }
+  function stop(event) {
+    if (!pan || (event.pointerId != null && event.pointerId !== pan.id)) return;
+    const {id} = pan;
+    pan = null;
+    if (map.hasPointerCapture(id)) map.releasePointerCapture(id);
+  }
+  map.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || pan || !overviewFrame) return;
+    event.preventDefault();
+    const {graph,view,ratio,left,top,width,height} = overviewFrame;
+    const rect = map.getBoundingClientRect();
+    const sx = map.width/rect.width, sy = map.height/rect.height;
+    const x = (event.clientX-rect.left)*sx, y = (event.clientY-rect.top)*sy;
+    const inside = x>=left && x<=left+width && y>=top && y<=top+height;
+    const scale = view.scale;
+    const cx = view.translate.x + (left+width/2-x)/(ratio*scale);
+    const cy = view.translate.y + (top+height/2-y)/(ratio*scale);
+    pan = {graph,view,scale,id:event.pointerId,startX:event.clientX,startY:event.clientY,
+      tx:inside ? view.translate.x : cx, ty:inside ? view.translate.y : cy,
+      cx,cy,kx:sx/(ratio*scale),ky:sy/(ratio*scale)};
+    map.setPointerCapture(event.pointerId);
+    if (!inside) move(event);
+  });
+  map.addEventListener('pointermove', move);
+  map.addEventListener('pointerup', event => {
+    if (pan?.id !== event.pointerId) return;
+    if (!pan.moved && pan.graph === state.graph && pan.scale === pan.view.scale) {
+      pan.view.setTranslate(pan.cx,pan.cy);
+      updateCanvasChrome();
+    }
+    stop(event);
+  });
+  map.addEventListener('pointercancel',stop);
+  map.addEventListener('lostpointercapture',stop);
+  window.addEventListener('blur',stop);
 }
 
 function updateCanvasChrome() {
@@ -4842,6 +4892,7 @@ function bindEvents() {
     state.graph?.zoomTo(Number(event.target.value) / 100);
     updateZoomStatus();
   };
+  bindOverview(el('overview'));
   new ResizeObserver(drawOverview).observe(el('overview'));
   new ResizeObserver(updateCanvasChrome).observe(el('graph-container'));
   el('diagram-quick-switch').addEventListener('change', (event) => {

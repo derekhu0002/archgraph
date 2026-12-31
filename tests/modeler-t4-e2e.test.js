@@ -259,6 +259,44 @@ test('AT-modeler-t4-01：EA 风格外壳/菜单工具栏状态栏/搜索导航�
     // GIVEN a populated diagram WHEN using Pan & Zoom THEN the viewport moves and Fit restores it.
     await page.click('#map-in');
     const panTarget = page.locator(`#graph-container [data-modeler-guid="${client.ea_guid}"]`);
+    // GIVEN a centered overview WHEN dragging off-center THEN both views track before release.
+    const mini = page.locator('#overview');
+    const mapBox = await mini.boundingBox();
+    await mini.click({position:{x:mapBox.width/2,y:mapBox.height/2}});
+    const viewportEdge = () => mini.evaluate(c => {
+      const {data}=c.getContext('2d').getImageData(0,0,c.width,c.height);
+      let left=c.width, top=c.height;
+      for(let i=0;i<data.length;i+=4) {
+        if(data[i+3]>150 && data[i+2]-data[i]>65) {
+          left=Math.min(left,i/4%c.width);
+          top=Math.min(top,Math.floor(i/4/c.width));
+        }
+      }
+      return [left*c.clientWidth/c.width,top*c.clientHeight/c.height];
+    });
+    const [left,top]=await viewportEdge();
+    const startBox=await panTarget.boundingBox();
+    const mx=mapBox.x+mapBox.width/2-4, my=mapBox.y+mapBox.height/2-3;
+    await page.mouse.move(mx,my);
+    await page.mouse.down();
+    for(const [dx,dy] of [[5,3],[11,6]]) {
+      await page.mouse.move(mx+dx,my+dy,{steps:3});
+      const [vx,vy]=await viewportEdge();
+      assert.ok(Math.abs(vx-left-dx)<2 && Math.abs(vy-top-dy)<2,JSON.stringify({vx,vy,left,top,dx,dy}));
+      const live=await panTarget.boundingBox();
+      assert.ok(live.x<startBox.x && live.y<startBox.y);
+    }
+    const lastBox=await panTarget.boundingBox();
+    await page.mouse.up();
+    assert.deepEqual(await panTarget.boundingBox(),lastBox,'release must not recenter');
+    // A press outside the rectangle centers immediately. Capture continues beyond the dock.
+    await page.mouse.move(mapBox.x+2,mapBox.y+2);
+    await page.mouse.down();
+    const recentered=await panTarget.boundingBox();
+    assert.ok(recentered.x>lastBox.x);
+    await page.mouse.move(mapBox.x-8,mapBox.y-5);
+    assert.ok((await panTarget.boundingBox()).x>recentered.x);
+    await page.mouse.up();
     const beforePan = await panTarget.boundingBox();
     await page.locator('#overview').click({ position: { x: 20, y: 30 } });
     assert.notEqual((await panTarget.boundingBox()).x, beforePan.x);

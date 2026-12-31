@@ -300,7 +300,8 @@
     .map-tools { display:flex; align-items:center; gap:3px; }
     .map-tools button { font-size:16px; border:none; color:#275b82; }
     #map-scale { min-width:0; accent-color:#608ab1; }
-    #overview { width:100%; aspect-ratio:540/288; display:block; background:white; cursor:crosshair; }
+    #overview { width:100%; aspect-ratio:540/288; display:block; background:white; cursor:grab; touch-action:none; }
+    #overview:active { cursor:grabbing; }
     #views li, #tree li, #recent-views li { padding:2px 3px; border-radius:0; gap:2px; }
     #views li.indent:before { flex:none; }
     #views li.indent { justify-content:flex-start; }
@@ -1129,7 +1130,7 @@
           <button id="map-fit" title="适应画布">⛶</button>
           <input type="range" min="10" max="250" value="100" id="map-scale" aria-label="缩放比例">
         </div>
-        <canvas id="overview" width="540" height="288" title="点击定位画布"></canvas>
+        <canvas id="overview" width="540" height="288" title="点击定位画布，按住左键拖动可见区域"></canvas>
       </section>
       <div id="feedback"></div>
       </div>
