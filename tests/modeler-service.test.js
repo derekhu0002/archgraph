@@ -31,7 +31,7 @@ test('modeler-service: HTTP API serves the .qea-backed modeler and persists EA g
 
     const page = await fetch(`${base}/`);
     assert.equal(page.status, 200);
-    assert.match(await page.text(), /ArchGraph Modeler/);
+    assert.match(await page.text(), /ArchGraph Studio/);
     const script = await fetch(`${base}/modeler.js`);
     assert.equal(script.status, 200);
     assert.match(await script.text(), /\/api\/modeler\/mutations/);

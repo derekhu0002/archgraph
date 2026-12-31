@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ArchGraph Modeler · .qea</title>
+  <title>ArchGraph Studio · .qea</title>
   <link rel="stylesheet" href="/vendor/maxgraph/maxgraph.css">
   <style>
     :root {
@@ -690,7 +690,7 @@
 </head>
 <body>
   <header id="topbar">
-    <div id="brand">ArchGraph Modeler <small>.qea · EA-compatible</small></div>
+    <div id="brand">ArchGraph Studio <small>.qea · EA-compatible</small></div>
     <nav id="menubar" role="menubar" aria-label="主菜单">
       <div class="menu" data-menu="file">
         <button type="button" class="menu-trigger" data-menu-trigger="file" aria-haspopup="menu" aria-expanded="false">文件</button>
@@ -808,7 +808,8 @@
         <button type="button" class="menu-trigger" data-menu-trigger="help" aria-haspopup="menu" aria-expanded="false">帮助</button>
         <ul class="menu-dropdown" id="menu-help" role="menu" aria-label="帮助">
           <li><button type="button" role="menuitem" data-action="shortcuts">快捷键说明</button></li>
-          <li><button type="button" role="menuitem" data-action="about">关于 Modeler</button></li>
+          <li><button type="button" role="menuitem" data-action="repository">开源项目 · GitHub ↗</button></li>
+          <li><button type="button" role="menuitem" data-action="about">关于 ArchGraph Studio</button></li>
         </ul>
       </div>
     </nav>
@@ -989,7 +990,7 @@
         <input type="search" id="audit-query" aria-label="筛选变更" placeholder="对象、GUID、任务、修改者…">
         <select id="audit-source" aria-label="修改来源">
           <option value="">全部来源</option>
-          <option value="modeler">Modeler</option><option value="ea">原生 EA</option>
+          <option value="modeler">ArchGraph Studio</option><option value="ea">原生 EA</option>
           <option value="agent">Agent</option><option value="sync">架构同步</option>
           <option value="external">外部修改</option><option value="restore">恢复</option>
         </select>

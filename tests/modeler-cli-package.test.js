@@ -166,7 +166,7 @@ test('modeler-package: `archgraph-argo modeler` starts a local service backed by
     assert.equal(info.schema.language, 'ArchiMate 3.2');
     const page = await fetch(url);
     assert.equal(page.status, 200);
-    assert.match(await page.text(), /ArchGraph Modeler/);
+    assert.match(await page.text(), /ArchGraph Studio/);
   } finally {
     await stopChild(child);
     fs.rmSync(dir, { recursive: true, force: true });

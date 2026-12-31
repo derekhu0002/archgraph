@@ -4204,13 +4204,15 @@ function openShortcutsDialog() {
   ].join(''));
 }
 
+const PROJECT_REPOSITORY = 'https://github.com/derekhu0002/archgraph';
 function openAboutDialog() {
   const info = state.info || {};
-  openDialog('关于 ArchGraph Modeler', [
+  openDialog('关于 ArchGraph Studio', [
     `<p>数据源：<code>${info.qeaPath || info.qeaFile || '-'}</code></p>`,
     `<p>工作区：<code>${info.workspaceRoot || '-'}</code></p>`,
     `<p>工作区 schema：${info.schema ? info.schema.language : '-'}</p>`,
-    '<p>Modeler 直接读写工作区 .qea 草稿（EA 兼容 SQLite 模型）；canonical 模型内容只读，图中元素可移动和调整大小。所有修改通过备份 + 锁 + 事务原子写入 .qea。</p>',
+    `<p>开源项目 <a href="${PROJECT_REPOSITORY}" target="_blank" rel="noopener noreferrer">${PROJECT_REPOSITORY}</a></p>`,
+    '<p>ArchGraph Studio 直接读写工作区 .qea 草稿（EA 兼容 SQLite 模型）；canonical 模型内容只读，图中元素可移动和调整大小。所有修改通过备份 + 锁 + 事务原子写入 .qea。</p>',
   ].join(''));
 }
 
@@ -4489,6 +4491,9 @@ function handleAction(action, payload) {
       break;
     case 'shortcuts':
       openShortcutsDialog();
+      break;
+    case 'repository':
+      window.open(PROJECT_REPOSITORY, '_blank', 'noopener,noreferrer');
       break;
     case 'about':
       openAboutDialog();
@@ -5926,7 +5931,7 @@ async function initModeler() {
     }
     if (!current.projectId || (projectId && current.projectId !== projectId)) throw new Error('项目标识不匹配');
     projectId = current.projectId;
-    document.title = current.qeaPath + ' — ArchGraph Modeler';
+    document.title = current.qeaPath + ' — ArchGraph Studio';
     try {
       const history = recentProjects().filter(p => p.projectId !== projectId);
       localStorage.setItem(projectHistory, JSON.stringify([current,...history].slice(0,10)));

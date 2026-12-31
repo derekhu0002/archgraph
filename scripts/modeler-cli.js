@@ -11,7 +11,7 @@ const { createModelerService, DEFAULT_HOST, DEFAULT_PORT } = require('./modeler-
 
 const USAGE = `Usage: archgraph-argo modeler [options]
 
-Start the local ArchGraph modeler web service using a workspace .qea model as
+Start the local ArchGraph Studio web service using a workspace .qea model as
 the single data source (EA-compatible SQLite working model).
 
 Options:
@@ -139,7 +139,7 @@ async function runModeler(argv = [], options = {}) {
   }
   const { service, address, url, target, schema } = started;
   process.stdout.write(
-    `ArchGraph modeler 已启动: ${url}\n`
+    `ArchGraph Studio 已启动: ${url}\n`
     + (schema ? `数据源 (.qea): ${target.qeaPath} (source=${target.source})\n`
     + `工作区 schema: ${schema.language}\n` : `请选择项目\n`),
   );

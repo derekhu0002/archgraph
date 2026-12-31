@@ -185,6 +185,21 @@ test('AT-modeler-t4-01：EA 风格外壳/菜单工具栏状态栏/搜索导航�
     await page.click('#dialog-close');
     assert.equal(await page.locator('#dialog-backdrop').isHidden(), true);
 
+    // GIVEN Studio is open WHEN Help is opened THEN expose the source repository and Studio branding.
+    assert.match(await page.title(), /ArchGraph Studio/);
+    assert.match(await page.innerText('#brand'), /ArchGraph Studio/);
+    const repository = 'https://github.com/derekhu0002/archgraph';
+    await menuClick(page,'#menu-help [data-action="about"]');
+    assert.equal(await page.innerText('#dialog-title'),'关于 ArchGraph Studio');
+    const sourceLink = page.locator('#dialog-body a');
+    assert.equal(await sourceLink.getAttribute('href'), repository);
+    assert.equal(await sourceLink.innerText(), repository);
+    await page.click('#dialog-close');
+    await page.evaluate(()=>{ window.originalOpen=window.open; window.open=(url,target,features)=>{window.sourceLink=[url,target,features];}; });
+    await menuClick(page,'#menu-help [data-action="repository"]');
+    assert.deepEqual(await page.evaluate(()=>window.sourceLink),[repository,'_blank','noopener,noreferrer']);
+    await page.evaluate(()=>{window.open=window.originalOpen; delete window.originalOpen; delete window.sourceLink;});
+
     // panel collapse/restore + splitter resize
     const canvasBefore = await page.locator('#canvas-wrap').boundingBox();
     const leftBefore = await page.locator('#left').boundingBox();

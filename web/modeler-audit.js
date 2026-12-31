@@ -1,4 +1,4 @@
-const sources = { modeler:'Modeler', ea:'原生 EA', agent:'Agent', sync:'架构同步', external:'外部修改', restore:'恢复' };
+const sources = { modeler:'ArchGraph Studio', ea:'原生 EA', agent:'Agent', sync:'架构同步', external:'外部修改', restore:'恢复' };
 const kinds = { element:'元素', relationship:'关系', package:'包', diagram:'图', attribute:'属性', test:'测试', member:'图中元素', link:'图中关系', tag:'标签' };
 const categories = { semantic:'语义', structure:'结构', layout:'布局', style:'样式' };
 const operations = { add:'新增', update:'修改', remove:'删除' };
