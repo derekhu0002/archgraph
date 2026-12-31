@@ -860,7 +860,7 @@
       </div>
       <div id="studio-log" aria-label="会话内容"></div>
       <button id="studio-bottom" hidden aria-label="跳到最新消息">↓ 最新消息</button>
-      <div id="studio-approval" role="alert" hidden><strong>需要你的授权</strong><pre></pre>
+      <div id="studio-approval" role="alert" hidden><strong>需要你的授权</strong><button hidden id="studio-inspect-operation">查看完整参数</button><pre></pre>
         <button id="studio-allow-tools" hidden>本会话允许所有常规工具</button>
         <small id="studio-tools-note" hidden></small>
         <button id="studio-allow-all" hidden>本会话允许全部 ARGO 只读工具</button>
@@ -868,6 +868,7 @@
       <div id="studio-actions">
         <button id="studio-revoke" hidden>撤销会话授权</button>
         <button id="studio-retry-draft" hidden>重新编辑问题</button>
+        <button id="studio-refresh-model" hidden>模型已更新 · 刷新</button>
         <button id="studio-halt" hidden>停止任务</button>
         <button id="studio-apply" hidden disabled>批准并写入模型</button>
         <input id="studio-reviewer" maxlength="100" aria-label="验收 Agent 本地名称" placeholder="验收 Agent（可选）" hidden><select id="studio-verifier" aria-label="验收引擎" hidden><option value="codex">Codex</option><option value="opencode">OpenCode</option></select><button id="studio-verify" hidden>独立验收</button><button id="studio-parent" hidden>返回开发任务</button>

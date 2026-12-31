@@ -629,3 +629,31 @@ test('AT-studio-task GIVEN a build requiring approval WHEN explicitly allowing i
   await page.waitForSelector(badge + '[data-studio-status="stale"]');
   await waitText('#studio-status', '需重新验证');
 });
+
+test('AT-studio-native-write GIVEN a full MCP operation WHEN granting a single change THEN display its destination, refresh the model and retain the audit notice',async t=>{
+  const {page,send,guid,file,waitText}=await studio(t,async args=>{
+    args.onSession('native-approval');
+    const {listen,confirm,report}=require('../scripts/modeler-write-approval');
+    const bridge=await listen(args);
+    try {
+      const name='qea_apply_mutations';
+      const ok=await confirm(bridge.endpoint,{name,arguments:{mutations:[{type:'updateElement',guid,patch:{name:'ApprovedGateway'}}]}});
+      if(ok) {
+        const db=new DatabaseSync(file);
+        try {db.prepare('UPDATE t_object SET Name=? WHERE ea_guid=?').run('ApprovedGateway',guid);}
+        finally {db.close();}
+        await report(bridge.endpoint,{name,ok:true});
+      }
+      return {sessionId:'native-approval',text:ok?'Approved':'Declined'};
+    } finally {await bridge.close();}
+  });
+  await send('design','Rename this element');
+  const panel=page.locator('#studio-approval');
+  await waitText('#studio-approval','ApprovedGateway');
+  assert.ok((await panel.textContent()).includes(file));
+  assert.ok(await page.isHidden('#studio-allow-tools'));
+  await panel.getByRole('button',{name:'批准本次操作'}).click();
+  await waitText('#studio-log','MCP 操作完成');
+  await waitText('#tree','ApprovedGateway');
+  assert.ok(await page.isHidden('#studio-apply'));
+});

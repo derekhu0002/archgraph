@@ -155,6 +155,7 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
     }
     for(const opt of p.options) {
       const b=button(opt.name,()=>{
+        if(p.studioWrite && opt.optionId==='approve-once' && !canApply()) return showError(Error('请先保存或取消当前模型编辑，再批准操作'));
         const data={permissionId:p.id,optionId:opt.optionId};
         if(opt.optionId==='accept'&&p.schema) {
           data.content=Object.create(null);
@@ -177,7 +178,7 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
     if(!a) return '';
     const policy=s.mode==='ask'?'同源最新版本':s.guard?'所选对象、涉及的成员与直接依赖':'全模型';
     return ['代码目录  '+s.executionRoot,'主项目  '+a.workspaceRoot,'模型  '+a.qeaPath,
-      '图谱库  '+a.database,'QEA 基线  '+a.revision,'校验范围  '+policy,'ARGO MCP  只读'].join('\n');
+      '图谱库  '+a.database,'QEA 基线  '+a.revision,'校验范围  '+policy,'ARGO MCP  原生工具 · 写入逐次确认'].join('\n');
   }
   const nearEnd=()=>log.scrollHeight-log.scrollTop-log.clientHeight<45;
   log.onscroll=()=>{get('bottom').hidden=nearEnd();};
@@ -188,8 +189,25 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
   }
   input.oninput=fitInput;
   let rendered=[];
+  let syncing=false;
+  async function syncModel() {
+    const btn=get('refresh-model');
+    if(syncing || btn.hidden) return;
+    if(!canApply()) return showError(Error('模型已更新，请先保存或取消未保存的编辑再刷新。'));
+    syncing=true;
+    try {await reload();btn.hidden=true;} catch(e) {showError(e);} finally {syncing=false;}
+  }
+  get('refresh-model').onclick=syncModel;
+  get('inspect-operation').onclick=()=>{
+    const p=current?.permission;
+    if(p?.studioWrite) dialog(p.title).append(node('pre',p.detail));
+  };
   function render(s) {
     const changed=current?.id!==s?.id;
+    if(!changed && (s?.modelUpdates||0)>(current?.modelUpdates||0)) {
+      get('refresh-model').hidden=false;
+      if(canApply()) void syncModel();
+    }
     current=s;
     get('revoke').textContent=s?.grants?.includes('session:tools')?'已允许本会话常规工具 · 撤销':s?.grants?.includes('argo:reads')?'已允许全部 ARGO 只读工具 · 撤销':'撤销会话授权';
     get('revoke').hidden=!s?.grants?.length;
@@ -244,6 +262,8 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
     get('allow-all').hidden=get('scope-note').hidden=!s?.permission?.canGrantAll;
     renderOptions(s?.permission);
     get('approval').hidden=!s?.permission;
+    get('inspect-operation').hidden=!s?.permission?.studioWrite;
+    get('approval').classList.toggle('studio-operation',!!s?.permission?.studioWrite);
     get('halt').hidden=!s?.permission;
     get('approval').querySelector('pre').textContent=s?.permission?[s.permission.title,s.permission.detail].join('\n'):'';
     get('apply').disabled=get('apply').hidden=s?.status!=='proposed';
@@ -261,8 +281,8 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
     get('stop').hidden=!['approval','running'].includes(s?.status);
     if(s?.permission) get('more').open=false;
     get('send').disabled=posting||busy(s)||!!s?.parent||s?.status==='accepted';
-    get('hint').textContent='指令与选区、成员及相邻关系将发送给所选模型。'+(mode.value==='build'?'从 Git HEAD 建立独立工作树，未提交的改动不带入。':
-      mode.value==='design'?'确认提议后才写入 QEA。':'');
+    get('hint').textContent='发送问题和选区名称、GUID。宿主沿用原生设置，ARGO 写入逐次确认。'+
+      (mode.value==='build'?'开发使用 Git HEAD 的独立工作树。':mode.value==='design'?'请明确要修改 QEA 草稿还是正式 KG。':'');
     drawList();
   }
   async function load(id) {

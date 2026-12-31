@@ -36,12 +36,51 @@ function observeWorker() {
   const cp = require('node:child_process');
   const fs = require('node:fs');
   const fork = cp.fork;
+  if (process.env.STUDIO_TEST_APPROVAL) {
+    const Module = require('node:module');
+    const load = Module._load;
+    const record = event => fs.appendFileSync(process.env.STUDIO_TEST_TRACE, JSON.stringify(event) + '\n');
+    Module._load = function (id, ...rest) {
+      if (id !== './modeler-write-approval') return load.call(this, id, ...rest);
+      return {
+        async confirm(endpoint, request) {
+          record({ confirm: request, endpoint });
+          if (process.env.STUDIO_TEST_FAULT === 'approval-edit') {
+            const db = new (require('node:sqlite').DatabaseSync)(process.env.STUDIO_TEST_FILE);
+            try { db.exec("UPDATE t_object SET Name='CHANGED' WHERE Name='PRIMARY_SENTINEL'"); }
+            finally { db.close(); }
+          }
+          return process.env.STUDIO_TEST_FAULT !== 'deny';
+        },
+        async report(endpoint, status) {
+          record({ report: status, endpoint });
+          throw Error('report intentionally unavailable');
+        },
+      };
+    };
+  }
   let killed = 0;
   cp.fork = function (...args) {
     const child = fork.apply(this, args);
     if (!args[1]?.includes('--worker')) return child;
     const send = child.send;
     child.send = function (request, ...rest) {
+      if (request.params?.name === 'qea_apply_mutations') {
+        fs.appendFileSync(process.env.STUDIO_TEST_TRACE, '{"write":true}\n');
+        if (['preview-change','text-failure'].includes(process.env.STUDIO_TEST_FAULT)) {
+          child.prependOnceListener('message', reply => {
+            const db = new (require('node:sqlite').DatabaseSync)(process.env.STUDIO_TEST_FILE);
+            try { db.exec("UPDATE t_object SET Name='CONCURRENT' WHERE Name='PRIMARY_SENTINEL'"); }
+            finally { db.close(); }
+            if (process.env.STUDIO_TEST_FAULT === 'text-failure')
+              reply.result={ content:[{type:'text',text:'{"status":"failed"}'}] };
+          });
+        }
+        if (process.env.STUDIO_TEST_FAULT === 'write-disconnect') {
+          child.kill();
+          return true;
+        }
+      }
       const isFind = request?.method === 'tools/call' && request.params?.name === 'qea_find';
       const crash = isFind && (process.env.STUDIO_TEST_FAULT === 'always' ||
         (process.env.STUDIO_TEST_FAULT === 'once' && !killed));
@@ -68,7 +107,7 @@ function observeWorker() {
   };
 }
 
-async function fixture(t, fault, live = false) {
+async function fixture(t, fault, live = false, approval = false) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-mcp-'));
   const root = path.join(temp, 'main workspace');
   const tree = path.join(temp, 'fake worktree');
@@ -91,6 +130,18 @@ async function fixture(t, fault, live = false) {
   const argv = [server, root, primary, 'fixturedb', before];
   if (live==='scoped') argv.push('--scope', JSON.stringify(require('../scripts/modeler-studio-revision').baseline(primary).guard([guid])));
   else if (live) argv.push('--live-consultation');
+  if (approval) {
+    fs.mkdirSync(path.join(root,'.argo'));
+    fs.writeFileSync(path.join(root,'.argo','.env'),'ARGO_EA_QEA='+foreign+'\nARGO_NEO4J_DATABASE=foreign\n');
+    env.STUDIO_TEST_APPROVAL = '1';
+    if(typeof approval==='function') {
+      const bridge=await require('../scripts/modeler-write-approval').listen({
+        architecture:{workspaceRoot:root,qeaPath:primary,database:'fixturedb'},approve:approval,
+      });
+      t.after(()=>bridge.close());
+      argv.push('--studio-approval',bridge.endpoint);
+    } else argv.push('--studio-approval', 'a'.repeat(48));
+  }
   const traceFile = path.join(temp, 'worker.jsonl');
   if (fault) {
     const preload = path.join(temp, 'observe-worker.cjs');
@@ -145,6 +196,78 @@ async function fixture(t, fault, live = false) {
   const call = (name, args) => ask('tools/call', { name, arguments: args });
   const trace = () => fs.readFileSync(traceFile, 'utf8').split('\n').filter(Boolean).map(s => JSON.parse(s));
   return { ask, call, primary, other, foreign, tree, before, trace };
+}
+
+const writeName = 'qea_apply_mutations';
+const editArgs = { mutations: [{ type:'updateElement', guid, patch:{ alias:'APPROVED_SENTINEL' } }] };
+test('AT-studio-mcp-11 GIVEN Studio approval WHEN discovering and denying tools THEN publish native schemas and reject unbound requests before confirmation', async t => {
+  const { ask, call, trace, primary, tree } = await fixture(t, 'deny', false, true);
+  const before = checksum(primary);
+  const { tools } = await ask('tools/list');
+  assert.ok(tools.find(tool => tool.name === writeName).inputSchema.properties.mutations);
+  for (const args of [{ workspaceRoot:tree }, { sessionWorkspaceRoot:tree }, { database:'other' },
+    { architecturePath:'../other' }, { qeaPath:'foreign.qea' }, { projectId:'other' }]) {
+    assert.equal((await call(writeName,{...editArgs,...args})).isError,true);
+  }
+  assert.equal((await call('unknown_write',{})).isError,true);
+  assert.deepEqual(trace(),[]);
+  for (const name of [writeName,'applySystemArchitectureMutation','validateSystemArchitecture']) {
+    assert.ok(tools.some(tool => tool.name === name));
+    assert.equal((await call(name,{})).isError,true);
+  }
+  assert.deepEqual(trace().map(event => event.confirm.name),[writeName,'applySystemArchitectureMutation','validateSystemArchitecture']);
+  assert.equal(checksum(primary),before);
+});
+
+test('AT-studio-mcp-12 GIVEN approved mutation WHEN report fails THEN write once to primary QEA and allow follow-up reads', async t => {
+  const { call, primary, other, foreign, trace, before } = await fixture(t, 'approve', 'scoped', true);
+  const bytes = [other,foreign].map(checksum);
+  const result = await call(writeName,editArgs);
+  assert.ok(!result.isError,JSON.stringify(result));
+  assert.notEqual(revision(primary),before);
+  assert.match(JSON.stringify(await call('qea_read_model',{kind:'element',guid})),/APPROVED_SENTINEL/);
+  assert.deepEqual([other,foreign].map(checksum),bytes);
+  const events = trace();
+  assert.equal(events.length,3);
+  assert.equal(events[0].endpoint,'a'.repeat(48));
+  assert.equal(events[0].confirm.name,writeName);
+  assert.deepEqual(events[0].confirm.arguments.mutations,editArgs.mutations);
+  assert.equal(events[1].write,true);
+  assert.deepEqual(events[2].report,{name:writeName,ok:true});
+  const db = new DatabaseSync(primary);
+  try { db.prepare('UPDATE t_object SET Name=? WHERE ea_guid=?').run('CONFLICT',guid); }
+  finally { db.close(); }
+  assert.equal((await call(writeName,editArgs)).isError,true);
+  assert.deepEqual(trace(),events);
+});
+
+test('AT-studio-mcp GIVEN redirected architecture directory WHEN a Studio caller tries to read or write THEN refuse before dispatch', async t => {
+  const {call,primary,tree,trace}=await fixture(t,'approve',false,true);
+  fs.symlinkSync(tree,path.join(path.dirname(primary),'design'),process.platform==='win32'?'junction':'dir');
+  assert.equal((await call('qea_read_model',{kind:'element',guid})).isError,true);
+  assert.equal((await call(writeName,editArgs)).isError,true);
+  assert.deepEqual(trace(),[]);
+});
+
+for (const fault of ['preview-change','text-failure']) {
+  test('AT-studio-mcp GIVEN '+fault+' WHEN the QEA changes concurrently THEN do not absorb unrelated changes', async t => {
+    const {call,trace}=await fixture(t,fault,false,true);
+    const preview=fault==='preview-change';
+    await call(writeName,{...editArgs,dryRun:preview});
+    assert.deepEqual(trace().at(-1).report,{name:writeName,ok:preview});
+    assert.equal((await call('qea_read_model',{kind:'element',guid})).isError,true);
+  });
+}
+
+for (const fault of ['approval-edit','write-disconnect']) {
+  test('AT-studio-mcp GIVEN '+fault+' WHEN approving a write THEN fail without replay', async t => {
+    const { call,trace } = await fixture(t,fault,true,true);
+    const result = await call(writeName,editArgs);
+    assert.equal(result.isError,true);
+    assert.equal(trace().filter(e=>e.confirm).length,1);
+    assert.equal(trace().filter(e=>e.write).length,fault==='approval-edit'?0:1);
+    assert.ok(!trace().some(e=>e.report?.ok));
+  });
 }
 
 test('AT-studio-mcp-01 GIVEN a bound model WHEN requesting tools and mutations THEN expose only reads and reject writes without changing any QEA', async t => {
@@ -306,4 +429,21 @@ test('AT-studio-mcp-07 GIVEN several complete requests followed by stdin EOF WHE
   assert.ok(replies[0].result.capabilities.tools);
   assert.deepEqual(replies[1].result.tools.map(tool => tool.name).sort(), expectedReads);
   assert.match(JSON.stringify(replies[2].result.content), /PRIMARY_SENTINEL/);
+});
+
+test('AT-studio-mcp-live GIVEN the real approval channel and native worker WHEN declining then approving THEN only the bound draft changes and it can be read back',async t=>{
+  const requests=[];
+  const {call,primary,other,foreign,before}=await fixture(t,null,'scoped',async p=>{
+    requests.push(p);
+    return {optionId:requests.length===1?'deny':'approve-once'};
+  });
+  const originals=[other,foreign].map(checksum);
+  assert.equal((await call(writeName,editArgs)).isError,true);
+  assert.equal(revision(primary),before);
+  const reply=await call(writeName,editArgs);
+  assert.ok(!reply.isError,JSON.stringify(reply));
+  assert.equal(requests.length,2);
+  assert.ok(requests[1].detail.includes(primary));
+  assert.match(JSON.stringify(await call('qea_read_model',{kind:'element',guid})),/APPROVED_SENTINEL/);
+  assert.deepEqual([other,foreign].map(checksum),originals);
 });

@@ -112,6 +112,8 @@ const DELIVERABLE_GUARDS = [
   ['FEATURE: Studio Markdown, copy controls and session-wide authorization', 'tests/modeler-studio-ui.test.js'],
   ['FEATURE: Live engine model discovery, provider filter and per-turn model selection', 'tests/modeler-studio-ui.test.js'],
   ['FEATURE: Cross-service MCP session grants with explicit exceptions', 'tests/modeler-studio.test.js'],
+  ['FEATURE: Native Studio host context and turn-scoped approval channel', 'tests/modeler-studio-approval.test.js'],
+  ['FEATURE: Full native MCP discovery and individually reviewed mutations', 'tests/modeler-studio-mcp.test.js'],
   ['FEATURE: OpenCode quota and idle recovery, multi-server tool consent', 'tests/modeler-agent-engine.test.js'],
   ['FEATURE: Studio session tool grants and revocation', 'tests/modeler-studio.test.js'],
   ['FEATURE: Agent identity and element history', 'tests/modeler-studio-ui.test.js'],

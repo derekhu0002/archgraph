@@ -3,11 +3,22 @@
 const path=require('node:path');
 const fs=require('node:fs');
 const readline=require('node:readline');
+const {isWriteTool}=require('../argo/scripts/workspace-write-guard');
 const reads=new Set(['getSystemArchitecture','getIntentElementContext','getArchitectureViewContext',
   'queryNeo4jGraph','memory_search','qea_read_model','qea_find','qea_read_changes','qea_semantic_search']);
 
-async function serve(root,qea,database,revision,policy,encodedScope) {
-  const scope=policy==='--scope'?JSON.parse(encodedScope):null;
+const boundKeys=new Set(['workspaceRoot','sessionWorkspaceRoot','projectId','architecturePath',
+  'qeaPath','qea','graphPath','graphKey','database','databaseName','neo4jDatabase','repoRoot']);
+
+async function serve(root,qea,database,revision,...options) {
+  let endpoint;
+  if(options.at(-2)==='--studio-approval') {
+    endpoint=options.pop();
+    options.pop();
+    if(!/^[a-f0-9]{48}$/.test(endpoint)) throw Error('Invalid Studio approval endpoint');
+  }
+  const [policy,encodedScope]=options;
+  let scope=policy==='--scope'?JSON.parse(encodedScope):null;
   const live=policy==='--live-consultation';
   let observed=revision;
   if(!path.isAbsolute(root)||!path.isAbsolute(qea)||!database||!revision) throw Error('Missing Studio binding');
@@ -15,7 +26,8 @@ async function serve(root,qea,database,revision,policy,encodedScope) {
   const home=real(root),file=real(qea);
   process.chdir(home);
   console.log=console.error;
-  delete process.env.ARGO_WORKSPACE_ROOT_TRUSTED;
+  process.env.ARGO_WORKSPACE_ROOT_TRUSTED='0';
+  process.env.ARGO_WORKSPACE_WRITE_GUARD='1';
   // Studio shares the user's deployed settings, never the source checkout's .env.
   process.env.ARGO_ENV_FILE=path.join(require('node:os').homedir(),'.argo','.env');
   Object.assign(process.env,{ARGO_REPO_ROOT:root,ARGO_EA_QEA:qea,ARGO_NEO4J_DATABASE:database});
@@ -90,31 +102,96 @@ async function serve(root,qea,database,revision,policy,encodedScope) {
       }
     }
   }
-  function check() {
+  function boundBaseline() {
     if(real(root)!==home||real(qea)!==file) throw Error('Studio 架构来源已变化，请重新派发。');
-    const base=audit.baseline(qea);
+    return audit.baseline(qea);
+  }
+  function check(includeGraph=false) {
+    const base=boundBaseline();
     if(!live && !audit.matches(base,revision,scope))
       throw Error('Studio 模型基线已变化，请返回主项目刷新并重新派发。');
-    return base.revision;
+    const graph=endpoint?graphStamp():null;
+    return includeGraph ? base.revision+':'+graph : base.revision;
+  }
+  function graphStamp() {
+    let target=home,stat;
+    for(const name of ['design','KG','SystemArchitecture.json']) {
+      target=path.join(target,name);
+      stat=fs.lstatSync(target,{bigint:true,throwIfNoEntry:false});
+      if(!stat) return null;
+      if(stat.isSymbolicLink() || path.relative(target,real(target))!=='')
+        throw Error('Studio 架构图路径已被重定向。');
+    }
+    if(!stat.isFile()||stat.nlink!==1n) throw Error('Studio 架构图路径无效。');
+    return [stat.dev,stat.ino,stat.ctimeNs,stat.size].join(':');
+  }
+  let catalog;
+  async function discover(id) {
+    const {result}=await read({jsonrpc:'2.0',id,method:'tools/list',params:{}});
+    if(!Array.isArray(result?.result?.tools)) throw Error('无法读取 ARGO 工具列表');
+    catalog=new Map(result.result.tools.filter(t=>endpoint||reads.has(t.name)).map(t=>[t.name,t]));
+    result.result.tools=[...catalog.values()].map(t=>{
+      const inputSchema={...t.inputSchema,properties:{...t.inputSchema.properties}};
+      for(const key of boundKeys) delete inputSchema.properties[key];
+      if(inputSchema.required) inputSchema.required=inputSchema.required.filter(k=>!boundKeys.has(k));
+      return {...t,inputSchema};
+    });
+    return result;
+  }
+  async function approvedCall(req,args) {
+    const name=req.params.name;
+    const before=check(true);
+    const approval=require('./modeler-write-approval');
+    if(await approval.confirm(endpoint,{name,arguments:args})!==true)
+      throw Error('Studio 未批准本次操作。');
+    if(closing || check(true)!==before)
+      throw Error('审批期间模型或架构来源已变化，操作未执行，请重新确认。');
+    let reply;
+    // A lost reply may mean the mutation already committed. Never replay.
+    try { reply=await dispatch(req); }
+    catch {
+      child?.kill();
+      child=null;
+      throw Error('ARGO MCP 连接中断，写入结果未知，未重试。请检查模型。');
+    }
+    const result=reply?.result;
+    let payload;
+    try { payload=JSON.parse(result?.content?.[0]?.text); } catch {} // Plain text is also legal MCP.
+    const fields=[result,result?.structuredContent,payload];
+    const ok=!!result && !reply.error && !result.isError &&
+      !fields.some(item=>item?.status==='failed'||item?.error);
+    const mutating=isWriteTool(name,args) && name!=='runArchitectureTests' &&
+      !fields.some(item=>item?.dryRun===true||item?.written===false);
+    try {
+      if(ok && mutating) {
+        const current=boundBaseline();
+        revision=observed=current.revision;
+        if(scope) scope=current.guard(scope.refs);
+      }
+      return reply;
+    } finally {
+      try { await approval.report(endpoint,{name,ok}); }
+      catch { log('report-failed',{tool:name}); }
+    }
   }
   async function handle(req) {
     if(req.id==null) return;
-    if(req.method==='tools/list') {
-      const {result}=await read(req);
-      result.result.tools=result.result.tools.filter(t=>reads.has(t.name)).map(t=>{
-        const properties={...t.inputSchema.properties};
-        for(const key of ['workspaceRoot','projectId','architecturePath']) delete properties[key];
-        return {...t,inputSchema:{...t.inputSchema,properties}};
-      });
-      return result;
-    }
+    if(req.method==='tools/list') return discover(req.id);
     if(req.method==='initialize'||req.method==='ping') return (await read(req)).result;
-    if(req.method!=='tools/call'||!reads.has(req.params?.name)) throw Error('Studio 只读架构连接禁止此操作');
-    const args=req.params.arguments||{};
-    if((args.workspaceRoot!==undefined&&(!path.isAbsolute(args.workspaceRoot)||real(args.workspaceRoot)!==home))||
-       args.projectId!=null||args.architecturePath!=null||args.qeaPath!=null||args.database!=null)
+    if(req.method!=='tools/call'||(!endpoint&&!reads.has(req.params?.name))) throw Error('Studio 只读架构连接禁止此操作');
+    if(!catalog) await discover(req.id);
+    const tool=catalog.get(req.params?.name);
+    if(!tool) throw Error('未知的 ARGO 工具');
+    const args=req.params.arguments??{};
+    if(typeof args!=='object'||Array.isArray(args)||
+       Object.keys(args).some(key=>boundKeys.has(key)&&key!=='workspaceRoot')||
+       (args.workspaceRoot!==undefined&&(!path.isAbsolute(args.workspaceRoot)||real(args.workspaceRoot)!==home)))
       throw Error('禁止覆盖 Studio 已绑定的架构数据源');
-    req.params.arguments={...args,workspaceRoot:root};
+    const bound={...args};
+    delete bound.workspaceRoot;
+    if(tool.inputSchema?.properties?.workspaceRoot) bound.workspaceRoot=root;
+    req.params.arguments=bound;
+    if(!reads.has(tool.name)) return approvedCall(req,args);
     // Discard a read that straddled a semantic update. Never replay application errors.
     for(let attempt=0;attempt<3;attempt++) {
       const {result,before}=await read(req);

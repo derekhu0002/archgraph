@@ -148,3 +148,8 @@ body.choosing-project #project-dialog {background:var(--panel);color:var(--text)
 #studio-dialog button[aria-pressed=true] {background:#8896a61c;font-weight:600}
 #studio-dialog button[aria-pressed=true]::before {content:'✓  '}
 #studio-dialog .model-filter ~ small {display:block;margin:8px 0;color:var(--muted)}
+
+#studio-pane #studio-inspect-operation {float:right;min-height:20px;padding:1px 5px;font-size:11px}
+#studio-approval.studio-operation pre {clear:both;max-height:180px;user-select:text;white-space:pre-wrap;unicode-bidi:plaintext}
+#studio-dialog pre {white-space:pre-wrap;overflow-wrap:anywhere;unicode-bidi:plaintext}
+#studio-approval.studio-operation #studio-options button:last-child {color:var(--panel);background:var(--text)}

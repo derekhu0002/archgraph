@@ -91,6 +91,7 @@ function peer(provider, scenario = {}) {
         delta('late');
         return;
       }
+      if (scenario.onTurn) return scenario.onTurn().then(complete);
       if (!scenario.permission) return complete();
       const askedSession = scenario.foreign ? 'other-session' : sessionId;
       if (scenario.serverRequest) return send({
@@ -132,6 +133,7 @@ function peer(provider, scenario = {}) {
     run:()=>runEngine({
       provider,cwd:scenario.cwd||process.cwd(),model:scenario.model||'',listModels:scenario.listModels,prompt,signal:controller.signal,mode:scenario.mode,
       architecture:scenario.architecture,guard:scenario.guard,idleMs:scenario.idleMs,
+      listen:scenario.listen,
       resumeId:scenario.resume ? sessionId : undefined,
       spawn:(file,args,opts)=>{invocation={file,args,opts}; return child;},
       emit:event=>events.push(event),
@@ -363,7 +365,7 @@ function argoCommand(provider,invocation) {
   const {args,opts}=invocation;
   if(provider==='opencode') {
     const config=JSON.parse(opts.env.OPENCODE_CONFIG_CONTENT);
-    assert.ok(config.permission,'MCP configuration must not replace the permission policy');
+    assert.deepEqual(config.permission,JSON.parse(process.env.OPENCODE_CONFIG_CONTENT||'{}').permission);
     return config.mcp.argo.command;
   }
   const configValue=key=>{
@@ -376,7 +378,63 @@ function argoCommand(provider,invocation) {
   return [configValue('command'),...configValue('args')];
 }
 
+const boundModel={workspaceRoot:process.cwd(),qeaPath:path.resolve('selected.qea'),database:'bound',revision:'a'.repeat(64)};
+
+test('AT-agent-native-config GIVEN an inherited OpenCode configuration WHEN binding ARGO THEN preserve permissions, other MCP servers, plugins and model settings',async t=>{
+  const previous=process.env.OPENCODE_CONFIG_CONTENT;
+  t.after(()=>{
+    if(previous===undefined) delete process.env.OPENCODE_CONFIG_CONTENT;
+    else process.env.OPENCODE_CONFIG_CONTENT=previous;
+  });
+  const inherited={permission:{edit:'ask',bash:{'*':'deny'}},tools:{webfetch:false},plugin:['sample'],
+    model:'example/host',mcp:{other:{type:'local',command:['utility']},argo:{command:['other-project'],environment:{ARGO_EA_QEA:'wrong'}}}};
+  const source=JSON.stringify(inherited);
+  process.env.OPENCODE_CONFIG_CONTENT=source;
+  const p=peer('opencode',{architecture:boundModel});
+  await p.run();
+  const config=JSON.parse(p.invocation.opts.env.OPENCODE_CONFIG_CONTENT);
+  assert.deepEqual(config,{...inherited,mcp:{...inherited.mcp,argo:{type:'local',command:argoCommand('opencode',p.invocation),enabled:true}}});
+  assert.equal(process.env.OPENCODE_CONFIG_CONTENT,source);
+  const unbound=peer('opencode');
+  await unbound.run();
+  assert.equal(unbound.invocation.opts.env.OPENCODE_CONFIG_CONTENT,source);
+  process.env.OPENCODE_CONFIG_CONTENT='{"secret":"private-token",';
+  const invalid=peer('opencode',{architecture:boundModel});
+  await assert.rejects(invalid.run(),err=>/OPENCODE_CONFIG_CONTENT/.test(err.message)&&!err.message.includes('private-token'));
+  assert.equal(invalid.invocation,undefined);
+});
+
 for(const provider of ['codex','opencode']) {
+  test('AT-agent-write-'+provider+' GIVEN a bound project WHEN a write is requested THEN ask only inside the live turn and close the listener',async()=>{
+    let bridge,before,during,closed=0;
+    const endpoint='local-test-endpoint';
+    const request={title:'Write proposal'};
+    const p=peer(provider,{architecture:boundModel,permission:'allow',listen:async opts=>{
+      bridge=opts;
+      before=await bridge.approve(request);
+      return {endpoint,close:async()=>{closed++;}};
+    },onTurn:async()=>{during=await bridge.approve(request);bridge.emit({type:'tool',text:'write complete'});}});
+    await p.run();
+    assert.deepEqual(argoCommand(provider,p.invocation).slice(-3),['--live-consultation','--studio-approval',endpoint]);
+    assert.equal(bridge.architecture,boundModel);
+    assert.ok(bridge.signal instanceof AbortSignal);
+    assert.equal(before,false);
+    assert.equal(during,true);
+    assert.equal(await bridge.approve(request),false);
+    assert.deepEqual(p.approvals,[request]);
+    assert.ok(p.events.some(e=>e.text==='write complete'));
+    assert.equal(closed,1);
+  });
+
+  test('AT-agent-cleanup-'+provider+' GIVEN an interrupted turn WHEN aborting or crashing THEN dispose of the approval channel',async()=>{
+    for(const flag of ['abort','crash']){
+      let closed=0;
+      const p=peer(provider,{architecture:boundModel,[flag]:true,listen:async()=>({endpoint:'local',close:()=>{closed++;}})});
+      await assert.rejects(p.run());
+      assert.equal(closed,1);
+    }
+  });
+
   test('AT-agent-binding-'+provider+' GIVEN concurrent projects WHEN starting or resuming in worktrees THEN MCP uses the original model and immutable revision',async()=>{
     const cases=['build','verify','ask','design','review','build','verify','design','review'].map((mode,i)=>{
       const workspaceRoot=path.resolve('workspace '+i+' 模型 & services');
@@ -390,6 +448,10 @@ for(const provider of ['codex','opencode']) {
     for(const {mode,cwd,architecture,guard,p} of cases) {
       assert.equal(p.invocation.opts.cwd,cwd);
       assert.ok(!p.invocation.opts.shell);
+      if(provider==='codex'){
+        const {params}=p.writes.find(w=>['thread/start','thread/resume'].includes(w.method));
+        assert.ok(!('sandbox' in params)&&!('approvalPolicy' in params));
+      }
       assert.deepEqual(argoCommand(provider,p.invocation),[
         process.execPath,path.resolve(__dirname,'../scripts/modeler-studio-mcp.js'),
         architecture.workspaceRoot,architecture.qeaPath,architecture.database,architecture.revision,...(mode==='ask'?['--live-consultation']:guard?['--scope',JSON.stringify(guard)]:[]),

@@ -16,10 +16,36 @@ function executable(provider) {
   }
 }
 
-async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId,spawn=launch,mode='ask',probe=false,onSession,architecture,guard,listModels=false,idleMs=180000}) {
+async function runEngine(options) {
+  const {provider,architecture,signal,emit,spawn=launch,probe,listModels}=options;
   if(!['codex','opencode'].includes(provider)) throw Error('不支持此引擎');
   if(signal?.aborted) throw Error('已取消');
-  const acp=provider==='opencode', build=mode==='build';
+  if(!architecture || probe || listModels || (spawn!==launch && !options.listen)) return runSession(options);
+  const listen=options.listen||require('./modeler-write-approval').listen;
+  const channel={};
+  const bridge=await listen({architecture,signal,emit,approve:async request=>channel.ask?.(request)??false});
+  try {
+    if(signal?.aborted) throw Error('已取消');
+    if(typeof bridge.endpoint!=='string'||!bridge.endpoint) throw Error('无法连接项目写入审批服务');
+    channel.endpoint=bridge.endpoint;
+    return await runSession(options,channel);
+  } finally {
+    delete channel.ask;
+    await bridge.close();
+  }
+}
+
+function openCodeConfig(source,command) {
+  let config;
+  try {config=JSON.parse(source?.trim()||'{}');}
+  catch {throw Error('无法解析 OPENCODE_CONFIG_CONTENT，请检查 OpenCode 配置');}
+  const record=value=>value && typeof value==='object' && !Array.isArray(value);
+  if(!record(config)||('mcp' in config&&!record(config.mcp))) throw Error('OPENCODE_CONFIG_CONTENT 配置格式无效');
+  return JSON.stringify({...config,mcp:{...config.mcp,argo:{type:'local',command,enabled:true}}});
+}
+
+async function runSession({provider,cwd,model,prompt,signal,emit,approve,resumeId,spawn=launch,mode='ask',probe=false,onSession,architecture,guard,listModels=false,idleMs=180000},channel) {
+  const acp=provider==='opencode';
   const file=executable(provider);
   if(!file && spawn===launch) throw Error('未检测到 '+provider+'，请检查本机安装及 PATH');
   const env={...process.env};
@@ -37,17 +63,12 @@ async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId
   if(command && mode==='ask') command.push('--live-consultation');
   else if(command && guard) command.push('--scope',JSON.stringify(guard));
   if(command) {
+    if(channel) command.push('--studio-approval',channel.endpoint);
     delete env.ARGO_NEO4J_DATABASE;
     delete env.ARGO_WORKSPACE_ROOT_TRUSTED;
-    if(!acp) argv.push('-c','mcp_servers.argo.command='+JSON.stringify(command[0]),
+    if(acp) env.OPENCODE_CONFIG_CONTENT=openCodeConfig(env.OPENCODE_CONFIG_CONTENT,command);
+    else argv.push('-c','mcp_servers.argo.command='+JSON.stringify(command[0]),
       '-c','mcp_servers.argo.args='+JSON.stringify(command.slice(1)),'-c','mcp_servers.argo.enabled=true');
-  }
-  if(acp) {
-    // Keep execution permissions explicit. Never enable --auto.
-    env.OPENCODE_CONFIG_CONTENT=JSON.stringify({
-      ...(command?{mcp:{argo:{type:'local',command,enabled:true}}}:{}),permission:build?
-      {'*':'ask',read:'allow',glob:'allow',grep:'allow',edit:'allow',external_directory:'deny'}:
-      {'*':'ask',edit:'deny',read:'allow',glob:'allow',grep:'allow',list:'allow',external_directory:'deny'}});
   }
   const proc=spawn(file||provider,argv,{cwd,env,windowsHide:true,shell:false,stdio:['pipe','pipe','pipe']});
   let seq=0,live=false,closed=false,sessionId=resumeId,text='',error;
@@ -120,10 +141,13 @@ async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId
     emit({type:'text',text:value});
   }
   let queue=Promise.resolve();
+  if(channel) channel.ask=ask;
   function ask(request) {
+    if(!live||closed||error||signal?.aborted) return Promise.resolve(false);
     waiting++;
     progress();
-    const next=queue.then(()=>closed||error||!live?false:approve(request)).finally(()=>{waiting--;progress();});
+    const next=queue.then(()=>closed||error||!live?false:approve(request))
+      .then(answer=>closed||error||!live?false:answer).finally(()=>{waiting--;progress();});
     queue=next.catch(()=>false);
     return next;
   }
@@ -260,8 +284,7 @@ async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId
         return {models:[...models]};
       }
       const session=await rpc(resumeId?'thread/resume':'thread/start',{
-        ...(resumeId?{threadId:resumeId}:{}),cwd,...(model?{model}:{}),
-        approvalPolicy:'on-request',sandbox:build?'workspace-write':'read-only'
+        ...(resumeId?{threadId:resumeId}:{}),cwd,...(model?{model}:{})
       });
       sessionId=session.thread.id;
       onSession?.(sessionId,session.model||model||session.models?.currentModelId);
@@ -273,6 +296,7 @@ async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId
     if(!text.trim()) throw Error('引擎没有返回内容'+(stderrReason?' · '+stderrReason:''));
     return {sessionId,text};
   } finally {
+    live=false;
     if(proc.pid) emit?.({type:'diagnostic',text:provider+' PID '+proc.pid+(error?' 执行异常 '+(stderrReason||error.name):' 本轮结束')});
     closed=true;
     clearTimeout(timeout);
