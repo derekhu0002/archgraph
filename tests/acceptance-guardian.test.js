@@ -108,6 +108,7 @@ const DELIVERABLE_GUARDS = [
   ['FEATURE: QEA transaction audit journal, EA import, external changes and guarded restoration', 'tests/qea-audit.test.js'],
   ['FEATURE: Modeler visual audit comparison', 'tests/modeler-audit-visual.test.js'],
   ['FEATURE: QEA agent audit retrieval and change set review', 'tests/qea-audit-mcp.test.js'],
+  ['FEATURE: Studio session tool grants and revocation', 'tests/modeler-studio.test.js'],
   ['FEATURE: Agent identity and element history', 'tests/modeler-studio-ui.test.js'],
   ['FEATURE: MCP elicitation and engine permission decisions', 'tests/modeler-agent-engine.test.js'],
   ['FEATURE: Studio worktree read-only architecture binding', 'tests/modeler-studio-mcp.test.js'],

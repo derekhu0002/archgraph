@@ -830,33 +830,33 @@
     </section>
     <section id="studio-pane" hidden aria-label="架构助手">
       <h2 class="dock">架构助手<button id="studio-close" title="关闭窗口">×</button></h2>
-      <div class="studio-bar">
-        <button id="studio-new">＋ 新会话</button>
-        <button id="studio-lineage">元素履历</button><button id="studio-history">会话</button>
-        <button id="studio-center">任务</button>
-        <button id="studio-overlay" aria-pressed="false" title="在画布上显示最近开发状态">状态图</button>
+      <div class="studio-bar studio-nav">
+        <button id="studio-new" title="开始新会话">＋ 新会话</button>
+        <button id="studio-history">会话</button>
+        <span id="studio-status" role="status"></span>
       </div>
+      <details id="studio-more">
+        <summary>更多</summary>
+        <div class="studio-bar">
+          <button id="studio-center">任务</button><button id="studio-lineage">元素履历</button>
+          <button id="studio-overlay" aria-pressed="false" title="画布开发状态">状态图</button>
+          <button id="studio-lock">锁定选区</button>
+        </div>
+      <div class="studio-bar">
+        <input id="studio-agent" maxlength="100" placeholder="Agent 名称（可选）" aria-label="Agent 本地名称"><input id="studio-model" aria-label="模型" placeholder="默认模型">
+      </div>
+        <details id="studio-binding"><summary>代码目录与架构来源</summary><div></div></details>
+        <button id="studio-revoke" hidden>清除 Studio 会话授权</button>
+        <small id="studio-hint"></small>
+      </details>
       <div id="studio-library" hidden>
         <input id="studio-filter" placeholder="搜索标题或粘贴元素 GUID" aria-label="搜索会话">
         <div id="studio-sessions"></div><div id="studio-tasks"></div>
       </div>
-      <div class="studio-bar">
-        <select id="studio-mode" aria-label="工作模式">
-          <option value="ask">咨询</option><option value="design">架构设计</option>
-          <option value="review">设计评审</option><option value="build">开发任务</option><option value="verify">验收检查</option>
-        </select>
-        <select id="studio-provider" aria-label="执行引擎"><option value="codex">Codex</option><option value="opencode">OpenCode</option></select>
-      </div>
-      <div class="studio-bar">
-        <input id="studio-agent" maxlength="100" placeholder="Agent 名称（可选）" aria-label="Agent 本地名称"><input id="studio-model" aria-label="模型" placeholder="默认模型">
-      </div>
-      <div class="studio-bar"><button id="studio-lock">锁定选区</button><button id="studio-add">＠ 引用</button>
-        <span id="studio-status" role="status"></span></div>
-      <div id="studio-refs"></div>
-      <details id="studio-binding" hidden><summary>代码目录与架构来源</summary><div></div></details>
       <div id="studio-log" aria-label="会话内容"></div>
       <div id="studio-approval" role="alert" hidden><pre></pre><div id="studio-options"></div><button id="studio-deny">拒绝</button><button id="studio-allow">仅允许本次</button></div>
       <div id="studio-actions">
+        <button id="studio-halt" hidden>停止任务</button>
         <button id="studio-apply" hidden disabled>批准并写入模型</button>
         <input id="studio-reviewer" maxlength="100" aria-label="验收 Agent 本地名称" placeholder="验收 Agent（可选）" hidden><select id="studio-verifier" aria-label="验收引擎" hidden><option value="codex">Codex</option><option value="opencode">OpenCode</option></select><button id="studio-verify" hidden>独立验收</button><button id="studio-parent" hidden>返回开发任务</button>
         <button id="studio-accept" hidden>确认验收</button>
@@ -864,8 +864,16 @@
       </div>
       <div id="studio-error" role="alert"></div>
       <div id="studio-compose">
+        <div id="studio-refs"></div>
         <textarea id="studio-input" placeholder="围绕当前架构提问…  Ctrl+Enter 发送"></textarea>
-        <div class="studio-bar"><small id="studio-hint"></small><button id="studio-stop" hidden>停止</button><button id="studio-send">发送 ↑</button></div>
+        <div class="studio-bar studio-tools">
+        <button id="studio-add" title="引用模型对象" aria-label="引用模型对象">＠</button>
+        <select id="studio-mode" aria-label="工作模式">
+          <option value="ask">咨询</option><option value="design">架构设计</option>
+          <option value="review">设计评审</option><option value="build">开发任务</option><option value="verify">验收检查</option>
+        </select>
+        <select id="studio-provider" aria-label="执行引擎"><option value="codex">Codex</option><option value="opencode">OpenCode</option></select>
+        <button id="studio-stop" hidden>停止</button><button id="studio-send">发送 ↑</button></div>
       </div>
     </section>
     <section id="history-pane" aria-label="对象历史">

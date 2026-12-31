@@ -61,3 +61,33 @@ body.choosing-project #project-dialog {background:var(--panel);color:var(--text)
 #studio-binding {flex:none;font-size:12px;line-height:1.6}
 #studio-binding summary {cursor:pointer;font-weight:600}
 #studio-binding div {white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;max-height:145px;overflow:auto;border-left:2px solid var(--line);padding-left:8px}
+
+#studio-pane {gap:5px}
+#studio-pane .studio-nav {padding-right:58px;min-height:29px}
+#studio-pane .studio-nav button,#studio-pane .studio-tools :is(select,#studio-add) {border-color:transparent;background:transparent;padding:3px 5px}
+#studio-pane .studio-nav button:hover,#studio-pane .studio-tools :is(select,#studio-add):hover,#studio-more>summary:hover {background:#8294a51c}
+#studio-pane #studio-status {font-size:11px;color:var(--muted);font-weight:500}
+#studio-more {flex:none;margin-top:-34px;pointer-events:none}
+#studio-more>* {pointer-events:auto}
+#studio-more>summary {width:max-content;margin:0 0 0 auto;padding:5px 7px;cursor:pointer;list-style:none;border-radius:6px;line-height:19px}
+#studio-more>summary:after {content:' ▾'}
+#studio-more[open]>summary:after {content:' ▴'}
+#studio-more[open] {padding-bottom:6px}
+#studio-more .studio-bar {margin:6px 0}
+#studio-more small {display:block;line-height:1.5;margin-top:4px}
+#studio-pane #studio-actions:not(:has(> :not([hidden]))) {display:none}
+#studio-pane #studio-refs {flex-wrap:nowrap;max-height:32px}
+#studio-pane #studio-refs button {flex:none;max-width:80%}
+#studio-pane #studio-input {min-height:42px;box-sizing:border-box}
+#studio-pane .studio-tools {gap:1px}
+#studio-pane .studio-tools select {max-width:31%}
+#studio-pane #studio-send {margin-left:auto}
+#studio-pane #studio-add:disabled {display:none}
+#studio-log {border-bottom:0}
+#studio-approval pre {margin:0 0 8px;line-height:1.5}
+#studio-pane:has(#studio-approval:not([hidden])) #studio-compose {display:none}
+#studio-options button {flex:auto}
+
+#studio-pane #studio-close {order:2;min-height:22px;border:0;background:transparent}
+#studio-pane #studio-close:hover {background:#ce4040;color:white}
+#studio-approval pre {font:inherit}

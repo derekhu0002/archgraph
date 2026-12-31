@@ -115,6 +115,7 @@ function createStudio(project,dir,execute=runEngine) {
     const onSession=(id,model)=>{
       check();
       if(!id || (parent && id===parent.resumeId)) throw Error('验收必须使用独立的新会话');
+      if(s.resumeId!==id) delete s.grants;
       s.resumeId=id;
       if(typeof model==='string') s.actualModel=model;
       record(s,'引擎会话',id);
@@ -122,6 +123,10 @@ function createStudio(project,dir,execute=runEngine) {
     };
     const approve=request=>new Promise(resolve=>{
       if(signal.aborted||closed||job.reply) return resolve(false);
+      if(request.sessionTool && s.resumeId && s.grants?.includes(request.sessionTool)) {
+        record(s,'沿用会话授权',request.sessionTool);
+        return resolve({optionId:'session'});
+      }
       s.status='approval';
       s.permission={...request,id:randomUUID()};
       job.reply=answer=>{
@@ -234,7 +239,7 @@ function createStudio(project,dir,execute=runEngine) {
     if(current!==revision()) throw Error('读取时模型有变化，请重试');
     if(old&&(!old.architecture||!matches(old,current))) {
       if(s.resumeId) record(s,'旧会话已归档',s.resumeId);
-      delete s.resumeId;
+      delete s.resumeId;delete s.grants;
       s.messages.push({role:'system',text:'架构来源或版本已变化，使用新引擎会话。请依据最新模型重新核对。'});
     }
     s.messages.push({role:'user',text:message});
@@ -274,6 +279,12 @@ function createStudio(project,dir,execute=runEngine) {
     const s=get(body.id);
     if(body.action==='get') return s;
     if(body.action==='cancel') {stop(s);return s;}
+    if(body.action==='revoke') {
+      delete s.grants;
+      record(s,'清除会话授权');
+      save(s);
+      return s;
+    }
     if(body.action==='approve') {
       const job=active.get(s.id);
       if(!job?.reply||body.permissionId!==s.permission?.id) throw Error('请求已过期');
@@ -282,6 +293,8 @@ function createStudio(project,dir,execute=runEngine) {
       if(p.options?.length && !option) throw Error('请选择当前请求提供的授权选项');
       const answer=option?{optionId:option.optionId}:body.allow===true;
       if(option&&p.schema&&body.content) answer.content=body.content;
+      if(option?.optionId==='session' && p.sessionTool && s.resumeId)
+        s.grants=[...new Set([...(s.grants||[]),p.sessionTool])];
       record(s,'授权选择',p.title+' · '+(option?.name||(answer?'允许本次':'拒绝')));
       job.reply(answer);
       return s;

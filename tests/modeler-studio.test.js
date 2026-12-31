@@ -29,3 +29,35 @@ test('AT-studio-scope GIVEN two workspaces WHEN running a task THEN protect prop
   assert.ok(history[0].agent);
   assert.deepEqual(await (await post({action:'lineage'},{'x-modeler-project':b.projectId})).json(),[]);
 });
+
+test('AT-studio-grant GIVEN a permitted ARGO read WHEN resuming THEN reuse only that tool in that session until revoked',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-grant-'));
+  const qeaPath=path.join(dir,'a.qea');
+  fs.copyFileSync(path.join(__dirname,'../argo/defaults/EA-model-template.qea'),qeaPath);
+  let tool='qea_find';
+  const studio=require('../scripts/modeler-studio').createStudio({
+    identity:{projectId:'test',workspaceRoot:dir},qeaPath,
+    readModel:()=>({elements:[],diagrams:[],packages:[],relationships:[]})
+  },dir,async({onSession,approve})=>{
+    onSession('thread');
+    await approve({title:tool,sessionTool:tool,options:[{optionId:'session',name:'本次会话同意'}]});
+    return {sessionId:'thread',text:'ok'};
+  });
+  t.after(()=>{studio.close();fs.rmSync(dir,{recursive:true,force:true});});
+  const send=id=>studio.request({action:'send',id,provider:'codex',mode:'ask',message:'read'});
+  const s=await send();
+  const {id}=s;
+  await studio.request({action:'approve',id,permissionId:s.permission.id,optionId:'session'});
+  await new Promise(setImmediate);
+  await send(id);
+  await new Promise(setImmediate);
+  assert.equal(s.status,'complete');
+  assert.equal((await send()).status,'approval');
+  tool='queryNeo4jGraph';
+  assert.equal((await send(id)).status,'approval');
+  await studio.request({action:'cancel',id});
+  await new Promise(setImmediate);
+  await studio.request({action:'revoke',id});
+  tool='qea_find';
+  assert.equal((await send(id)).status,'approval');
+});

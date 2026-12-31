@@ -113,14 +113,27 @@ async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId
           byKind('allow_once'),byKind('reject_once'));
         send({id,result:{outcome:optionId?{outcome:'selected',optionId}:{outcome:'cancelled'}}});
       } else if(method==='mcpServer/elicitation/request') {
-        const request={title:'MCP · '+p.serverName,detail:[p.message,p.url,JSON.stringify(p._meta||{})].filter(Boolean).join('\n'),
+        const meta=p._meta||{};
+        const tool=meta.codex_approval_kind==='mcp_tool_call'&&meta.tool_name;
+        const grants=tool && !meta.codex_sensitive_action && !meta.codex_strict_auto_review &&
+          !meta.codex_requires_user_input && p.mode!=='url' && !Object.keys(p.requestedSchema?.properties||{}).length &&
+          Array.isArray(meta.persist)?meta.persist:[];
+        const request={title:'MCP · '+p.serverName+(tool?' / '+tool:''),detail:[p.message,p.url,JSON.stringify(meta.tool_params_display??meta.tool_params, null, 2)].filter(Boolean).join('\n'),
           schema:p.requestedSchema,options:options(['decline','拒绝'],['cancel','取消'],['accept','本次同意'])};
+        if(grants.includes('session')) {
+          request.options.push({optionId:'session',name:'本次会话同意'});
+          if(architecture && p.serverName==='argo' && !p.environmentId) request.sessionTool=tool;
+        }
+        if(grants.includes('always')) request.options.push({optionId:'always',name:'一直同意'});
         const reply=await ask(request);
         let action=reply===true?'accept':reply?.optionId||'decline';
         if(!request.options.some(o=>o.optionId===action)) action='decline';
+        const persist=['session','always'].includes(action)?action:null;
+        if(persist) action='accept';
         const content=reply?.content||{};
         if(p.requestedSchema?.required?.some(k=>!Object.hasOwn(content,k))) action='decline';
-        send({id,result:{action,content:action==='accept'&&p.mode!=='url'?content:null,_meta:null}});
+        send({id,result:{action,content:action==='accept'&&p.mode!=='url'?content:null,
+          _meta:action==='accept'&&persist?{persist}:null}});
       } else if(method==='item/permissions/requestApproval') {
         const key=await choose({title:'Codex · 额外权限',detail:[p.reason,p.cwd,JSON.stringify(p.permissions)].join('\n'),
           options:options(['deny','拒绝'],['turn','允许本轮'],['session','允许本会话'])},'turn','deny');

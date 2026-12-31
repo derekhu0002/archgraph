@@ -87,6 +87,12 @@ async function studio(t, runEngine, { git = false } = {}) {
   return { page, open, send, waitText, guid, snapshot, root, file, base };
 }
 
+async function setMore(page, expanded = true) {
+  const more = page.locator('#studio-more');
+  if (await more.evaluate(n => n.open) !== expanded) await more.locator(':scope > summary').click();
+  assert.equal(await more.evaluate(n => n.open), expanded);
+}
+
 function renameProposal(guid, emit) {
   const text = ['```json', JSON.stringify({ mutations: [
     { type: 'updateElement', guid, patch: { name: 'ReviewedGateway' } },
@@ -136,6 +142,7 @@ test('AT-studio-lineage GIVEN two named Agents on one element WHEN revisiting it
   ]) {
     await page.click('#studio-new');
     await page.selectOption('#studio-provider', provider);
+    await setMore(page);
     await page.fill('#studio-agent', agent);
     const response = page.waitForResponse(r => r.url().endsWith('/api/modeler/studio') && r.request().postDataJSON()?.action === 'send');
     await send('ask', message);
@@ -144,6 +151,7 @@ test('AT-studio-lineage GIVEN two named Agents on one element WHEN revisiting it
     sessions.push({ provider, agent, message, id: session.id });
   }
   await open();
+  await setMore(page);
   await page.click('#studio-lineage');
   const dialog = page.locator('#studio-dialog');
   await waitText('#studio-dialog', 'Contract Auditor');
@@ -202,6 +210,41 @@ test('AT-studio-mcp-form GIVEN a closed assistant WHEN Codex requests MCP input 
   await accept.click();
   await waitText('#studio-log', 'Form submitted');
   assert.deepEqual(decision, { optionId: 'accept', content: { project: 'Demo', priority: 4, publish: true, scope: 'final', mode: 'write' } });
+});
+
+test('AT-studio-more GIVEN a compact assistant WHEN collapsing extra controls THEN reclaim chat space and allow session-scoped MCP permission', async t => {
+  let decision;
+  const options = [
+    { optionId: 'decline', name: '拒绝' },
+    { optionId: 'accept', name: '本次同意' },
+    { optionId: 'session', name: '本次会话同意' },
+    { optionId: 'always', name: '一直同意', kind: 'allow_always' },
+  ];
+  const { page, send, waitText } = await studio(t, async ({ approve, emit }) => {
+    decision = await approve({ title: 'MCP · demo', detail: 'Read project', options });
+    const text = 'Permission received';
+    emit({ type: 'text', text });
+    return { sessionId: 'engine-more', text };
+  });
+  const details = page.locator('#studio-more');
+  assert.equal(await details.evaluate(n => n.open), false);
+  for (const id of ['mode', 'provider', 'new']) assert.ok(await page.isVisible('#studio-' + id), id);
+  await setMore(page);
+  for (const id of ['agent', 'overlay', 'lineage', 'binding']) {
+    await details.locator('#studio-' + id).waitFor({ state: 'visible' });
+  }
+  const logHeight = () => page.locator('#studio-log').evaluate(n => n.clientHeight);
+  const expanded = await logHeight();
+  await setMore(page, false);
+  assert.ok(await logHeight() > expanded, 'Closing extra controls must increase chat height');
+  await send('ask', 'Request project read access');
+  const panel = page.locator('#studio-approval');
+  await panel.waitFor();
+  for (const { name } of options) assert.ok(await panel.getByRole('button', { name, exact: true }).isVisible(), name);
+  assert.equal(decision, undefined);
+  await panel.getByRole('button', { name: '本次会话同意', exact: true }).click();
+  await waitText('#studio-log', 'Permission received');
+  assert.deepEqual(decision, { optionId: 'session' });
 });
 
 test('AT-studio-options GIVEN engine-specific permission choices WHEN selecting an option THEN forward that option ID only after an explicit click', async t => {
@@ -283,6 +326,7 @@ test('AT-studio-task GIVEN a build requiring approval WHEN explicitly allowing i
   };
   const checkBinding = async ({ cwd, architecture }) => {
     assert.deepEqual(architecture, expectedArchitecture);
+    await setMore(page);
     const binding = page.locator('#studio-binding');
     await binding.waitFor();
     if (!await binding.evaluate(n => n.open)) await binding.locator('summary').click();
@@ -327,9 +371,11 @@ test('AT-studio-task GIVEN a build requiring approval WHEN explicitly allowing i
   await page.keyboard.press('Escape');
   await page.click('#studio-accept');
   await waitText('#studio-status', '已验收');
+  await setMore(page);
   await page.click('#studio-overlay');
   const badge = '[data-modeler-guid="' + guid + '"]';
   await page.waitForSelector(badge + '[data-studio-status="accepted"]');
+  await setMore(page);
   await page.click('#studio-lineage');
   await waitText('#studio-dialog', 'Implement order validation');
   await waitText('#studio-dialog', 'Independent check passed');

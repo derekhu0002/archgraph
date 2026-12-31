@@ -221,6 +221,41 @@ const elicitation={
   params:{turnId:null,serverName:'argo',mode:'form',environmentId:null,_meta:null,
     message:'Allow graph context lookup?',requestedSchema:{type:'object',properties:{}}},
 };
+function toolApproval(persist,kind='mcp_tool_call'){
+  return {...elicitation,params:{...elicitation.params,_meta:{
+    codex_approval_kind:kind,persist,tool_name:'queryNeo4jGraph',
+  }}};
+}
+
+test('AT-agent-codex-17 GIVEN a tool offering session and always WHEN choosing a scope THEN return only that persistence scope in elicitation metadata',async()=>{
+  const serverRequest=toolApproval(['session','always']);
+  for(const optionId of ['session','always','accept','decline']) {
+    const p=peer('codex',{permission:'choice',serverRequest,answer:{optionId}});
+    await p.run();
+    const options=p.approvals[0].options.map(o=>o.optionId);
+    assert.ok(options.includes('session')&&options.includes('always'));
+    assert.ok(JSON.stringify(p.approvals[0]).includes('queryNeo4jGraph'));
+    assert.deepEqual(p.decision,optionId==='decline'
+      ?{action:'decline',content:null,_meta:null}
+      :{action:'accept',content:{},_meta:optionId==='accept'?null:{persist:optionId}});
+  }
+});
+
+test('AT-agent-codex-18 GIVEN unsupported tool approval scopes WHEN an invalid answer is submitted THEN neither offer nor grant it',async()=>{
+  for(const [serverRequest,optionId] of [
+    [toolApproval(['session']),'always'],
+    [toolApproval(['always']),'session'],
+    [toolApproval(['session','forever']),'forever'],
+    [toolApproval(['session'],'other'),'session'],
+    [elicitation,'always'],
+  ]) {
+    const p=peer('codex',{permission:'choice',serverRequest,answer:{optionId}});
+    await p.run();
+    assert.ok(!p.approvals[0].options.some(o=>o.optionId===optionId));
+    assert.deepEqual(p.decision,{action:'decline',content:null,_meta:null});
+  }
+});
+
 const permissions={
   method:'item/permissions/requestApproval',
   params:{itemId:'tool',environmentId:null,startedAtMs:1,cwd:process.cwd(),reason:'Network for a check',

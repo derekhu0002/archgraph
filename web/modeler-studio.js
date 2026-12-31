@@ -36,7 +36,7 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
       b.title='定位 · '+id;
       parent.append(b);
     }
-    if(!ids.length) parent.append(node('small','无选区 · 未引用模型对象'));
+
   }
   function drawList() {
     const query=get('filter').value.trim().toLowerCase();
@@ -112,9 +112,11 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
             else if(field.value) data.content[key]=field.type==='number'?field.valueAsNumber:field.value;
           }
         }
-        if(opt.kind==='allow_always'&&!confirm('此选项可能持续授权后续请求，确认允许？')) return;
+        if((opt.optionId==='always'||opt.kind==='allow_always')&&!confirm(p.title+'\n持续授权可能跨会话生效，由引擎保存。确认一直允许？')) return;
         action('approve',data);
       });
+      if(opt.optionId==='session') b.title='仅此会话的同一工具';
+      if(opt.optionId==='always') b.title='由引擎保存，可能跨会话生效';
       area.append(b);
     }
   }
@@ -126,8 +128,9 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
   }
   function render(s) {
     current=s;
-    get('binding').hidden=!s?.architecture;
-    get('binding').querySelector('div').textContent=sourceText(s);
+    get('revoke').hidden=!s?.grants?.length;
+    get('revoke').title='清除 Studio 对以下工具的会话记忆，不影响引擎已保存的授权：'+(s?.grants||[]).join('、');
+    get('binding').querySelector('div').textContent=sourceText(s)||state.info?.qeaPath||'任务启动后显示实际目录与版本';
     if(s) {
       mode.value=s.mode;
       provider.value=s.provider;
@@ -136,7 +139,7 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
     get('agent').disabled=!!s;
     if(s) get('agent').value=s.agent||'';
     get('model').disabled=!!s;
-    get('status').textContent=s?statusNames[s.status]:'新会话';
+    get('status').textContent=s?statusNames[s.status]:'';
     get('lock').disabled=get('add').disabled=!!s;
     get('lock').textContent=s||locked?'已锁定':'锁定选区';
     showRefs();
@@ -144,7 +147,7 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
     log.replaceChildren();
     if(!s) {
       log.append(node('article','选中画布元素或浏览器对象，围绕它提问、设计或派发任务。发送后会话绑定该选区。'));
-      if(available.length) log.append(node('small','本机检测到 '+available.join(' · ')));
+      if(available.length && !available.includes(provider.value)) log.append(node('small','未检测到所选引擎，可用引擎为 '+available.join(' · ')));
     }
     for(const m of s?.messages||[]) {
       const article=node('article',m.text,m.role);
@@ -166,6 +169,7 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
     if(scroll||!s) log.scrollTop=log.scrollHeight;
     renderOptions(s?.permission);
     get('approval').hidden=!s?.permission;
+    get('halt').hidden=!s?.permission;
     get('approval').querySelector('pre').textContent=s?.permission?[s.permission.title,s.permission.detail].join('\n'):'';
     get('apply').disabled=get('apply').hidden=s?.status!=='proposed';
     const verifier=get('verifier');
@@ -179,6 +183,7 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
     get('parent').hidden=!s?.parent;
     get('evidence').hidden=!s?.cwd;
     get('stop').hidden=!['approval','running'].includes(s?.status);
+    if(s?.permission) get('more').open=false;
     get('send').disabled=posting||busy(s)||!!s?.parent||s?.status==='accepted';
     get('hint').textContent='指令与选区、成员及相邻关系将发送给所选模型。'+(mode.value==='build'?'从 Git HEAD 建立独立工作树，未提交的改动不带入。':
       mode.value==='design'?'确认提议后才写入 QEA。':'');
@@ -219,6 +224,7 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
   async function action(name,fields={}) {
     if(posting) return;
     const seq=++epoch;
+    if(name==='send') {get('more').open=false;get('library').hidden=true;}
     posting=true;
     get('send').disabled=true;
     get('error').textContent='';
@@ -252,7 +258,8 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
     action('send',{agent:get('agent').value,refs:refs(),message:input.value,mode:mode.value,model:get('model').value.trim(),provider:provider.value});
   };
   input.onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter'&&!e.isComposing) {e.preventDefault();get('send').click();}};
-  get('stop').onclick=()=>action('cancel');
+  get('revoke').onclick=()=>action('revoke');
+  get('halt').onclick=get('stop').onclick=()=>action('cancel');
   get('allow').onclick=()=>action('approve',{allow:true,permissionId:current.permission.id});
   get('deny').onclick=()=>action('approve',{allow:false,permissionId:current.permission.id});
   get('apply').onclick=()=>{
@@ -322,6 +329,7 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
   for(const id of ['history','center']) get(id).onclick=()=>{
     const library=get('library');
     library.hidden=!library.hidden&&taskView===(id==='center');
+    get('more').open=false;
     taskView=id==='center';drawList();
   };
   get('filter').oninput=drawList;
