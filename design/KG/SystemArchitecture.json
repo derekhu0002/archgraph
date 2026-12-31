@@ -418,6 +418,11 @@
           "name": "commit",
           "value": "1f629fa",
           "description": "README.md README.zh-CN.md · X + Gmail links · published debb0e2"
+        },
+        {
+          "name": "commit",
+          "value": "a71bb79",
+          "description": "index.html docs/{studio,ontology,capabilities,case-team-graph,getting-started}.html docs/i18n/*.js docs/language.css tests/website.test.js · bilingual footer · c0c26c3"
         }
       ],
       "testcases": [
@@ -18804,7 +18809,7 @@
       "id": "overseer-readme-links-b861593",
       "name": "GitHub 双语 README 直达课程发布 b861593",
       "type": "Business Object",
-      "description": "双语联系栏更新 1f629fa，GitHub debb0e2。README.md、README.zh-CN.md 在许可证之前加入 X 与 Gmail 可点击链接，限定这两个文件发布，18 项测试和远端 SHA 校验通过，无其他变更。目标 overseer-readme-links-b861593。\nGitHub 双语 README 刷新：README.md、README.zh-CN.md、tests/readme.test.js，fd6bec3 发布 b861593。GitHub 展示相对 HTML 链接时会进入源码，改用 archgraph.org 的 lang 参数和章节锚点，补双向语言导航、工作区截图、16 课任务表、中文架构图。75 项测试和官网 74 处链接通过，GitHub API 两份 SHA 与本地一致。 T2 overseer-readme-links-b861593\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-readme-links-b861593",
+      "description": "门户双语联系方式 a71bb79，Pages 提交 c0c26c3，6 页页脚添加 X 与邮箱，76 项测试及本地 36 组浏览器检查通过。Cloudflare 仅 DNS，统计服务待选择，未注入追踪。目标 overseer-readme-links-b861593。\n双语联系栏更新 1f629fa，GitHub debb0e2。README.md、README.zh-CN.md 在许可证之前加入 X 与 Gmail 可点击链接，限定这两个文件发布，18 项测试和远端 SHA 校验通过，无其他变更。目标 overseer-readme-links-b861593。\nGitHub 双语 README 刷新：README.md、README.zh-CN.md、tests/readme.test.js，fd6bec3 发布 b861593。GitHub 展示相对 HTML 链接时会进入源码，改用 archgraph.org 的 lang 参数和章节锚点，补双向语言导航、工作区截图、16 课任务表、中文架构图。75 项测试和官网 74 处链接通过，GitHub API 两份 SHA 与本地一致。 T2 overseer-readme-links-b861593\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-readme-links-b861593",
       "attributes": [
         {
           "name": "memoryTier",
