@@ -2916,9 +2916,9 @@ function renderCanvas() {
   applyGraphInteractionOptions();
   try {
     lib.InternalEvent.addMouseWheelListener((evt, up) => {
-      if (up) graph.zoomIn();
-      else graph.zoomOut();
-      updateZoomStatus();
+      if (graph !== state.graph) return;
+      if (up) zoomInCanvas();
+      else zoomOutCanvas();
       lib.InternalEvent.consume(evt);
     }, container);
   } catch { /* zoom is optional */ }
@@ -4065,20 +4065,31 @@ function refreshAutoRoutes() {
   runCommand({ label: '重新布线', forward: [{ type: 'routeDiagram', diagramGuid: locator, reroute: true }], inverse });
 }
 
-function zoomInCanvas() {
-  if (!state.graph) return;
-  try { state.graph.zoomIn(); updateZoomStatus(); } catch { /* ignore */ }
+function zoomCanvas(direction, absoluteScale) {
+  const graph = state.graph;
+  if (!graph) return;
+  const view = graph.getView();
+  const cells = graph.getSelectionCells();
+  const anchor = cells.length === 1 && parseCellId(cells[0].getId())?.kind === 'element'
+    ? view.getState(cells[0]) : null;
+  if (anchor) {
+    const factor = direction > 0 ? graph.zoomFactor : 1 / graph.zoomFactor;
+    const scale = Math.round((absoluteScale ?? view.scale * factor) * 100) / 100;
+    if (!(scale > 0)) return;
+    // Keep the selected center at the same pixel, including after a manual pan.
+    const delta = 1 / scale - 1 / view.scale;
+    view.scaleAndTranslate(scale,
+      view.translate.x + (anchor.x + anchor.width / 2) * delta,
+      view.translate.y + (anchor.y + anchor.height / 2) * delta);
+  } else if (absoluteScale != null) graph.zoomTo(absoluteScale);
+  else if (direction > 0) graph.zoomIn();
+  else graph.zoomOut();
+  updateZoomStatus();
 }
 
-function zoomOutCanvas() {
-  if (!state.graph) return;
-  try { state.graph.zoomOut(); updateZoomStatus(); } catch { /* ignore */ }
-}
-
-function zoomResetCanvas() {
-  if (!state.graph) return;
-  try { state.graph.zoomTo(1); updateZoomStatus(); } catch { /* ignore */ }
-}
+function zoomInCanvas() { zoomCanvas(1); }
+function zoomOutCanvas() { zoomCanvas(-1); }
+function zoomResetCanvas() { zoomCanvas(0, 1); }
 
 function exportModelJson() {
   api('/api/modeler/model').then((data) => {
@@ -4889,8 +4900,7 @@ function bindEvents() {
   el('map-out').onclick = zoomOutCanvas;
   el('map-fit').onclick = fitCanvas;
   el('map-scale').oninput = event => {
-    state.graph?.zoomTo(Number(event.target.value) / 100);
-    updateZoomStatus();
+    zoomCanvas(0, Number(event.target.value) / 100);
   };
   bindOverview(el('overview'));
   new ResizeObserver(drawOverview).observe(el('overview'));

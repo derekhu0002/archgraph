@@ -302,6 +302,29 @@ test('AT-modeler-t4-01：EA 风格外壳/菜单工具栏状态栏/搜索导航�
     assert.notEqual((await panTarget.boundingBox()).x, beforePan.x);
     await page.click('#map-fit');
 
+    // GIVEN a selected element WHEN zooming away from the pointer THEN its screen center stays fixed.
+    await panTarget.click();
+    const anchor=await panTarget.boundingBox();
+    const checkAnchor=async action=>{
+      const previous=await page.innerText('#zoom-display');
+      await action();
+      await page.waitForFunction(old=>document.querySelector('#zoom-display').textContent!==old,previous);
+      const box=await panTarget.boundingBox();
+      for(const [axis,size] of [['x','width'],['y','height']])
+        assert.ok(Math.abs(box[axis]-anchor[axis]+(box[size]-anchor[size])/2)<2, 'zoom anchor '+axis);
+    };
+    const canvasBox=await page.locator('#graph-container').boundingBox();
+    await page.mouse.move(canvasBox.x+35,canvasBox.y+35);
+    await checkAnchor(()=>page.mouse.wheel(0,-100));
+    await checkAnchor(()=>page.click('#map-out'));
+    await checkAnchor(()=>menuClick(page,'#btn-zoom-in'));
+    await checkAnchor(()=>page.locator('#map-scale').evaluate(input=>{
+      input.value=input.value==='135'?'110':'135';
+      input.dispatchEvent(new Event('input'));
+    }));
+    await checkAnchor(()=>menuClick(page,'#btn-zoom-reset'));
+    await page.click('#map-fit');
+
     // menu zoom / grid / snap / guides / export
     const zoomBefore = await page.locator('#zoom-display').innerText();
     await menuClick(page, '#btn-zoom-in');
