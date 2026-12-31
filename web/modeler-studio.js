@@ -16,6 +16,58 @@ function button(text,click) {
   b.onclick=click;
   return b;
 }
+let markdown;
+function copyButton(value,label,cls) {
+  const b=button(label,async()=>{
+    try {await navigator.clipboard.writeText(value);b.textContent='已复制';}
+    catch {b.textContent='复制失败';}
+    setTimeout(()=>{b.textContent=label;},1600);
+  });
+  b.className=cls;
+  return b;
+}
+function renderMarkdown(text) {
+  const body=node('div',text,'studio-md');
+  if(!window.markdownit) return body;
+  if(!markdown) {
+    markdown=window.markdownit({html:false,breaks:true,linkify:false});
+    // Neither remote images nor embedded HTML should load from agent replies.
+    markdown.disable('image');
+    markdown.validateLink=url=>/^https?:\/\//i.test(url);
+    markdown.renderer.rules.link_open=(tokens,i,opts,env,renderer)=>{
+      tokens[i].attrSet('rel','noopener noreferrer');
+      tokens[i].attrSet('target','_blank');
+      return renderer.renderToken(tokens,i,opts);
+    };
+  }
+  try {body.innerHTML=markdown.render(text);} catch {return body;}
+  for(const pre of body.querySelectorAll('pre')) {
+    const code=pre.querySelector('code');
+    if(!code) continue;
+    const wrap=node('div','','studio-code'),bar=node('div','','code-bar');
+    bar.append(node('span',code.className.replace(/^language-/,'')||'代码'),copyButton(code.textContent,'复制代码','copy-code'));
+    pre.replaceWith(wrap);wrap.append(bar,pre);
+  }
+  for(const table of body.querySelectorAll('table')) {
+    const wrap=node('div','','studio-table');
+    table.replaceWith(wrap);wrap.append(table);
+  }
+  return body;
+}
+function messageNode(m,provider,mode) {
+  const article=node('article','',m.role);
+  if(m.role==='assistant') {
+    const byline=node('div','','studio-byline');
+    byline.append(node('small',(provider==='codex'?'Codex':'OpenCode')+' · '+modes[mode]),copyButton(m.text,'复制','copy-answer'));
+    article.append(byline,renderMarkdown(m.text));
+  } else if(m.role==='tool') {
+    const details=node('details','');
+    const [first,...rest]=m.text.split('\n');
+    details.append(node('summary',first.slice(0,85)),node('pre',rest.length?m.text:first));
+    article.append(details);
+  } else article.textContent=m.text;
+  return article;
+}
 export function installStudio({api,state,selection,syncDocks,navigate,reload,canApply}) {
   const pane=get('pane'),log=get('log'),input=get('input'),mode=get('mode'),provider=get('provider');
   const request=body=>api('/api/modeler/studio',{method:'POST',headers:{'Content-Type':'application/json','X-Modeler-Open':'1'},body:JSON.stringify(body)});
@@ -127,8 +179,19 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
     return ['代码目录  '+s.executionRoot,'主项目  '+a.workspaceRoot,'模型  '+a.qeaPath,
       '图谱库  '+a.database,'QEA 基线  '+a.revision,'校验范围  '+policy,'ARGO MCP  只读'].join('\n');
   }
+  const nearEnd=()=>log.scrollHeight-log.scrollTop-log.clientHeight<45;
+  log.onscroll=()=>{get('bottom').hidden=nearEnd();};
+  get('bottom').onclick=()=>{log.scrollTop=log.scrollHeight;};
+  function fitInput() {
+    input.style.height='auto';
+    input.style.height=Math.max(42,input.scrollHeight+2)+'px';
+  }
+  input.oninput=fitInput;
+  let rendered=[];
   function render(s) {
+    const changed=current?.id!==s?.id;
     current=s;
+    get('revoke').textContent=s?.grants?.includes('argo:reads')?'已允许全部 ARGO 只读工具 · 撤销':'撤销会话授权';
     get('revoke').hidden=!s?.grants?.length;
     get('revoke').title='清除 Studio 对以下工具的会话记忆，不影响引擎已保存的授权：'+(s?.grants||[]).join('、');
     get('binding').querySelector('div').textContent=sourceText(s)||state.info?.qeaPath||'任务启动后显示实际目录与版本';
@@ -144,17 +207,20 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
     get('lock').disabled=get('add').disabled=!!s;
     get('lock').textContent=s||locked?'已锁定':'锁定选区';
     showRefs();
-    const scroll=log.scrollHeight-log.scrollTop-log.clientHeight<45;
-    log.replaceChildren();
+    const scroll=changed||nearEnd(),top=log.scrollTop;
+    const messages=s?.messages||[];
+    let keep=0;
+    while(!changed && keep<messages.length && rendered[keep]?.text===messages[keep].text &&
+      rendered[keep]?.role===messages[keep].role) keep++;
+    while(log.childElementCount>keep) log.lastElementChild.remove();
+    rendered=messages;
     if(!s) {
       log.append(node('article','选中画布元素或浏览器对象，围绕它提问、设计或派发任务。发送后会话绑定该选区。'));
       if(available.length && !available.includes(provider.value)) log.append(node('small','未检测到所选引擎，可用引擎为 '+available.join(' · ')));
     }
-    for(const m of s?.messages||[]) {
-      const article=node('article',m.text,m.role);
-      article.prepend(node('small',({user:'你',tool:'工具',system:'系统',assistant:s.provider+' · '+modes[s.mode]})[m.role]));
-      log.append(article);
-    }
+    for(const m of messages.slice(keep)) log.append(messageNode(m,s.provider,s.mode));
+    if(s?.status==='running' && messages.at(-1)?.role!=='assistant')
+      log.append(node('div','正在处理…','studio-working'));
     if(s?.status==='proposed') {
       const data=objects();
       const value=v=>v==null?'—':typeof v==='object'?JSON.stringify(v):String(v);
@@ -167,7 +233,9 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
       }
       log.append(preview);
     }
-    if(scroll||!s) log.scrollTop=log.scrollHeight;
+    log.scrollTop=scroll||!s?log.scrollHeight:top;
+    get('bottom').hidden=nearEnd();
+    get('allow-all').hidden=get('scope-note').hidden=!s?.permission?.canGrantAll;
     renderOptions(s?.permission);
     get('approval').hidden=!s?.permission;
     get('halt').hidden=!s?.permission;
@@ -183,6 +251,7 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
     get('accept').hidden=s?.status!=='review';
     get('parent').hidden=!s?.parent;
     get('evidence').hidden=!s?.cwd;
+    get('send').hidden=['approval','running'].includes(s?.status);
     get('stop').hidden=!['approval','running'].includes(s?.status);
     if(s?.permission) get('more').open=false;
     get('send').disabled=posting||busy(s)||!!s?.parent||s?.status==='accepted';
@@ -202,7 +271,7 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
     epoch++;
     locked=ids;
     get('error').textContent='';
-    input.value='';
+    input.value='';fitInput();
     get('agent').value='';
     render(null);
   }
@@ -233,7 +302,7 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
       const result=await request({id:current?.id,action:name,...fields});
       if(name==='apply') await reload();
       if(seq===epoch) {
-        if(name==='send') input.value='';
+        if(name==='send' && input.value===fields.message) {input.value='';fitInput();input.focus();}
         render(result);
         log.scrollTop=log.scrollHeight;
       }
@@ -250,7 +319,7 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
   get('new').onclick=()=>{fresh();input.focus();};
   mode.onchange=provider.onchange=()=>{
     const draft=input.value,agent=current?'':get('agent').value;
-    fresh();input.value=draft;get('agent').value=agent;
+    fresh();input.value=draft;fitInput();get('agent').value=agent;
   };
   get('lock').onclick=()=>{locked=locked?null:selection();render(null);};
   get('send').onclick=()=>{
@@ -258,7 +327,8 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
     if(!canApply()) return showError(Error('请先保存当前模型编辑'));
     action('send',{defaultStyle:document.getElementById('default-connector-style')?.value,agent:get('agent').value,refs:refs(),message:input.value,mode:mode.value,model:get('model').value.trim(),provider:provider.value});
   };
-  input.onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter'&&!e.isComposing) {e.preventDefault();get('send').click();}};
+  input.onkeydown=e=>{if(!e.shiftKey&&!e.altKey&&e.key==='Enter'&&!e.isComposing&&e.keyCode!==229&&!get('send').disabled) {e.preventDefault();get('send').click();}};
+  get('allow-all').onclick=()=>action('approve',{optionId:'accept',allTools:true,permissionId:current.permission.id});
   get('revoke').onclick=()=>action('revoke');
   get('halt').onclick=get('stop').onclick=()=>action('cancel');
   get('allow').onclick=()=>action('approve',{allow:true,permissionId:current.permission.id});

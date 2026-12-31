@@ -61,3 +61,43 @@ test('AT-studio-grant GIVEN a permitted ARGO read WHEN resuming THEN reuse only 
   tool='qea_find';
   assert.equal((await send(id)).status,'approval');
 });
+
+test('AT-studio-grant-all GIVEN all read tools approved WHEN another tool, session or input arrives THEN authorize only eligible reads and honor revoke',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-all-'));
+  const qeaPath=path.join(dir,'test.qea');
+  fs.copyFileSync(path.join(__dirname,'../argo/defaults/EA-model-template.qea'),qeaPath);
+  let tool='qea_find',thread='one',schema;
+  const studio=require('../scripts/modeler-studio').createStudio({
+    identity:{projectId:'test',workspaceRoot:dir},qeaPath,
+    readModel:()=>({elements:[],diagrams:[],packages:[],relationships:[]})
+  },dir,async({onSession,approve})=>{
+    onSession(thread);
+    const reply=await approve({title:tool,sessionTool:tool,schema,options:['accept','session','decline'].map(optionId=>({optionId,name:optionId}))});
+    return {sessionId:thread,text:reply?.optionId||'denied'};
+  });
+  t.after(()=>{studio.close();fs.rmSync(dir,{recursive:true,force:true});});
+  const send=id=>studio.request({action:'send',id,provider:'codex',mode:'ask',message:'read'});
+  const s=await send();
+  const {id}=s;
+  const permit=()=>studio.request({action:'approve',id,permissionId:s.permission.id,optionId:'accept',allTools:true});
+  const cancel=async()=>{await studio.request({action:'cancel',id});await new Promise(setImmediate);};
+  await permit();await new Promise(setImmediate);
+  tool='queryNeo4jGraph';
+  await send(id);await new Promise(setImmediate);
+  assert.equal(s.status,'complete');
+  assert.equal(s.messages.at(-1).text,'accept');
+  for(const name of ['qea_apply_mutations','qea_read_model']) {
+    tool=name;
+    schema=name==='qea_read_model'?{properties:{answer:{type:'string'}}}:undefined;
+    assert.equal((await send(id)).status,'approval');
+    await assert.rejects(permit);
+    await cancel();
+  }
+  schema=undefined;
+  await studio.request({action:'revoke',id});
+  assert.equal((await send(id)).status,'approval');
+  await permit();await new Promise(setImmediate);
+  thread='two';
+  assert.equal((await send(id)).status,'approval');
+  await cancel();
+});

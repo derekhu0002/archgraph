@@ -7,6 +7,13 @@ const path=require('node:path');
 const fs=require('node:fs');
 const exec=require('node:util').promisify(require('node:child_process').execFile);
 const {runEngine,executable}=require('./modeler-agent-engine');
+const {isStudioRead}=require('./modeler-studio-mcp');
+// Only the authenticated engine adapter marks non-sensitive, session-eligible ARGO calls.
+function canGrantReads(s,p) {
+  return !!s.resumeId && isStudioRead(p.sessionTool) &&
+    !Object.keys(p.schema?.properties||{}).length && !p.schema?.required?.length &&
+    ['accept','session'].every(id=>p.options?.some(o=>o.optionId===id));
+}
 const modes=['ask','design','review','build','verify'];
 const providers=['codex','opencode'];
 const instructions={
@@ -142,12 +149,18 @@ function createStudio(project,dir,execute=runEngine) {
     };
     const approve=request=>new Promise(resolve=>{
       if(signal.aborted||closed||job.reply) return resolve(false);
+      const canGrantAll=canGrantReads(s,request);
+      if(canGrantAll && s.grants?.includes('argo:reads')) {
+        record(s,'沿用全部只读工具授权',request.sessionTool);
+        // One-shot engine approval keeps this grant fully revocable from Studio.
+        return resolve({optionId:'accept'});
+      }
       if(request.sessionTool && s.resumeId && s.grants?.includes(request.sessionTool)) {
         record(s,'沿用会话授权',request.sessionTool);
         return resolve({optionId:'session'});
       }
       s.status='approval';
-      s.permission={...request,id:randomUUID()};
+      s.permission={...request,canGrantAll,id:randomUUID()};
       job.reply=answer=>{
         delete s.permission;delete job.reply;
         s.status='running';
@@ -342,6 +355,11 @@ function createStudio(project,dir,execute=runEngine) {
       if(p.options?.length && !option) throw Error('请选择当前请求提供的授权选项');
       const answer=option?{optionId:option.optionId}:body.allow===true;
       if(option&&p.schema&&body.content) answer.content=body.content;
+      if(body.allTools===true) {
+        if(option?.optionId!=='accept' || !canGrantReads(s,p)) throw Error('该请求不支持会话批量授权');
+        s.grants=[...new Set([...(s.grants||[]),'argo:reads'])];
+        record(s,'本会话允许全部 ARGO 只读工具',s.resumeId);
+      }
       if(option?.optionId==='session' && p.sessionTool && s.resumeId)
         s.grants=[...new Set([...(s.grants||[]),p.sessionTool])];
       record(s,'授权选择',p.title+' · '+(option?.name||(answer?'允许本次':'拒绝')));

@@ -64,6 +64,7 @@
   },
   "dependencies": {
     "elkjs": "0.12.2",
+    "markdown-it": "15.3.0",
     "neo4j-driver": "^6.2.0",
     "sax": "1.8.1"
   },

@@ -157,5 +157,8 @@ function worker() {
     if(process.connected) process.send(reply);
   });
 }
-if(process.argv[2]==='--worker') worker();
-else serve(...process.argv.slice(2)).catch(e=>{console.error(e.message);process.exit(1);});
+module.exports={isStudioRead:name=>reads.has(name)};
+if(require.main===module) {
+  if(process.argv[2]==='--worker') worker();
+  else serve(...process.argv.slice(2)).catch(e=>{console.error(e.message);process.exit(1);});
+}

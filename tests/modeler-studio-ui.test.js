@@ -247,6 +247,93 @@ test('AT-studio-more GIVEN a compact assistant WHEN collapsing extra controls TH
   assert.deepEqual(decision, { optionId: 'session' });
 });
 
+test('AT-studio-allow-all GIVEN two Codex read tools WHEN allowing the session THEN continue across tools until explicitly revoked', async t => {
+  const decisions = [], calls = [];
+  const options = [
+    { optionId: 'decline', name: '拒绝' },
+    { optionId: 'accept', name: '本次同意' },
+    { optionId: 'session', name: '本次会话同意' },
+  ];
+  const { page, send, waitText } = await studio(t, async ({ onSession, approve, resumeId, emit }) => {
+    calls.push(resumeId);
+    const sessionId = 'codex-read-tools';
+    onSession(sessionId, 'test-model');
+    const tools = calls.length === 1 ? ['qea_find', 'qea_read_model'] : ['qea_read_model'];
+    for (const sessionTool of tools) {
+      decisions.push(await approve({ title: 'MCP · argo', detail: sessionTool, sessionTool, options }));
+    }
+    const text = 'Read tools finished ' + calls.length;
+    emit({ type: 'text', text });
+    return { sessionId, text };
+  });
+  await send('ask', 'Check order and load model');
+  const panel = page.locator('#studio-approval');
+  await waitText('#studio-approval', 'qea_find');
+  assert.deepEqual(decisions, []);
+  await page.click('#studio-allow-all');
+  await waitText('#studio-log', 'Read tools finished 1');
+  assert.deepEqual(decisions, [{ optionId: 'accept' }, { optionId: 'accept' }]);
+  assert.ok(await panel.isHidden());
+  await setMore(page);
+  await page.click('#studio-revoke');
+  await page.waitForSelector('#studio-revoke', { state: 'hidden' });
+  await setMore(page, false);
+  await send('ask', 'Read model after revocation');
+  await panel.waitFor();
+  await waitText('#studio-approval', 'qea_read_model');
+  assert.deepEqual(calls, [undefined, 'codex-read-tools']);
+  assert.equal(decisions.length, 2);
+  await panel.getByRole('button', { name: '拒绝', exact: true }).click();
+  await waitText('#studio-log', 'Read tools finished 2');
+  assert.deepEqual(decisions.at(-1), { optionId: 'decline' });
+});
+
+test('AT-studio-markdown GIVEN a multiline prompt WHEN pressing Enter THEN show safe Markdown with copyable code and inert raw HTML', async t => {
+  const code = 'const cost = 4 < 5 && 6 > 3;';
+  const text = [
+    '**Order contract**', '', '> Review before release', '', '- Check inputs', '- Confirm output', '',
+    '| Field | Value |', '| --- | --- |', '| State | Ready |', '',
+    '```js', code, '```', '',
+    '<script>window.studioUnsafe = true</script>',
+    '<img src="/studio-unsafe.png" onerror="window.studioUnsafe = true">',
+  ].join('\n');
+  const prompts = [], loads = [];
+  const { page, waitText } = await studio(t, async ({ prompt, emit }) => {
+    prompts.push(prompt);
+    emit({ type: 'text', text });
+    return { sessionId: 'markdown-chat', text };
+  });
+  await page.route('**/studio-unsafe.png', route => {
+    loads.push(route.request().url());
+    return route.abort();
+  });
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+    configurable: true, value: { writeText: async value => { window.copiedCode = value; } },
+  }));
+  const input = page.locator('#studio-input');
+  await input.fill('First part');
+  await input.press('Shift+Enter');
+  await input.pressSequentially('Second part');
+  assert.equal(await input.inputValue(), 'First part\nSecond part');
+  assert.equal(prompts.length, 0);
+  await input.press('Enter');
+  await waitText('#studio-status', '已完成');
+  assert.equal(prompts.length, 1);
+  assert.ok(prompts[0].includes('First part\nSecond part'));
+  const answer = page.locator('#studio-log .assistant');
+  assert.equal(await answer.locator('strong').innerText(), 'Order contract');
+  assert.match(await answer.locator('blockquote').innerText(), /Review before release/);
+  assert.deepEqual(await answer.locator('ul li').allInnerTexts(), ['Check inputs', 'Confirm output']);
+  assert.deepEqual(await answer.locator('table td').allInnerTexts(), ['State', 'Ready']);
+  assert.equal((await answer.locator('pre code').textContent()).trimEnd(), code);
+  await answer.locator('.copy-code').click();
+  await page.waitForFunction(() => window.copiedCode !== undefined);
+  assert.equal((await page.evaluate(() => window.copiedCode)).trimEnd(), code);
+  assert.equal(await answer.locator('script,img').count(), 0);
+  assert.equal(await page.evaluate(() => window.studioUnsafe), undefined);
+  assert.deepEqual(loads, []);
+});
+
 test('AT-studio-options GIVEN engine-specific permission choices WHEN selecting an option THEN forward that option ID only after an explicit click', async t => {
   let decision;
   const options = [

@@ -91,3 +91,46 @@ body.choosing-project #project-dialog {background:var(--panel);color:var(--text)
 #studio-pane #studio-close {order:2;min-height:22px;border:0;background:transparent}
 #studio-pane #studio-close:hover {background:#ce4040;color:white}
 #studio-approval pre {font:inherit}
+
+/* Conversation transcript and composer */
+#studio-log {font-size:13px;line-height:1.65;scrollbar-gutter:stable;overscroll-behavior:contain;overflow-anchor:none}
+#studio-log article {padding:4px;margin:0 0 15px}
+#studio-log article.user {margin-left:auto;width:fit-content;max-width:88%;padding:8px 13px;border-radius:16px;background:color-mix(in srgb,var(--text) 7%,var(--panel));color:inherit}
+#studio-log article.system,#studio-log .studio-working {color:var(--muted);font-size:12px}
+#studio-log .studio-byline,#studio-log .code-bar {display:flex;align-items:center;justify-content:space-between;gap:6px;color:var(--muted);font-size:11px}
+#studio-log :is(.copy-answer,.copy-code) {font-size:11px;min-height:21px;background:transparent;color:inherit;border:0;padding:2px 5px}
+#studio-log :is(.copy-answer,.copy-code):hover {background:#8896a626;color:var(--text)}
+#studio-log .studio-md {white-space:normal}
+#studio-log .studio-md :is(p,ul,ol,blockquote,pre,table) {margin:8px 0}
+#studio-log .studio-md :is(h1,h2,h3,h4,h5,h6) {display:block;background:none;color:inherit;border:0;padding:0;margin:14px 0 5px;font-size:1.08em;line-height:1.45;white-space:normal}
+#studio-log .studio-md h1 {font-size:1.3em}
+#studio-log .studio-md h2 {font-size:1.18em}
+#studio-log .studio-md > :first-child {margin-top:4px}
+#studio-log .studio-md :is(ol,ul) {padding-left:1.65em;list-style:revert}
+#studio-log .studio-md li {margin:4px 0}
+#studio-log .studio-md blockquote {border-left:3px solid var(--line);padding-left:11px;color:var(--muted)}
+#studio-log .studio-md a {color:#3075b5;text-decoration:underline;text-underline-offset:2px}
+#studio-log .studio-md hr {border:none;border-top:1px solid var(--line);margin:14px 0}
+#studio-log .studio-md code,#studio-log .tool pre {font:12px/1.6 Consolas,monospace}
+#studio-log .studio-md :not(pre)>code {padding:1px 4px;background:#8896a621;border-radius:4px}
+#studio-log .studio-code {border:1px solid var(--line);border-radius:10px;background:#8896a60e;margin:10px 0;overflow:hidden}
+#studio-log .code-bar {padding:4px 7px 4px 11px;background:#8896a610}
+#studio-log .studio-code pre {white-space:pre;overflow:auto;margin:0;padding:10px;max-height:380px;user-select:text}
+#studio-log .studio-table {overflow-x:auto}
+#studio-log .studio-md table {border-collapse:collapse;width:100%;font-size:12px;table-layout:auto}
+#studio-log .studio-md :is(th,td) {border-bottom:1px solid var(--line);padding:6px 8px;min-width:5em;text-align:left;vertical-align:top}
+#studio-log .studio-md th {font-weight:600;background:#8896a611}
+#studio-log article.tool {font-family:inherit;margin:1px 0;padding:3px 4px}
+#studio-log .tool summary {cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:12px/1.6 system-ui}
+#studio-log .tool pre {white-space:pre-wrap;padding:8px;background:#8896a610}
+#studio-pane #studio-bottom {align-self:center;border-radius:20px;font-size:11px;min-height:22px;padding:1px 10px}
+#studio-pane #studio-compose {border-radius:18px;padding:7px 9px;box-shadow:0 2px 7px #1019280a;flex:none}
+#studio-pane #studio-input {resize:none;font-size:13px;max-height:min(200px,25vh);overflow:auto}
+#studio-pane :is(#studio-send,#studio-stop) {margin-left:auto;flex:none;border:none;width:29px;height:29px;padding:0;border-radius:50%;background:var(--text);color:var(--panel);font:600 17px/29px system-ui}
+#studio-pane #studio-stop {font-size:11px}
+#studio-pane #studio-approval {background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:14px;padding:12px;box-shadow:0 3px 10px #1827390a}
+#studio-approval strong {display:block;margin-bottom:6px;font-size:13px}
+#studio-approval pre {padding:7px 9px;background:#8896a612;border-radius:7px;max-height:95px;font-size:12px}
+#studio-approval small {display:block;color:var(--muted);margin:6px 0 9px;line-height:1.5}
+#studio-pane #studio-allow-all {width:100%;background:var(--text);color:var(--panel);padding:7px 5px;border-radius:9px}
+#studio-pane #studio-revoke {color:var(--muted);font-size:11px;border:0;padding:2px 5px;min-height:20px}
