@@ -49,6 +49,13 @@ function observeWorker() {
         fs.appendFileSync(process.env.STUDIO_TEST_TRACE,
           JSON.stringify({ pid: child.pid, id: request.id, crash }) + '\n');
       }
+      if (isFind && process.env.STUDIO_TEST_FAULT === 'edit-in-flight' && !killed++) {
+        child.prependOnceListener('message', () => {
+          const db = new (require('node:sqlite').DatabaseSync)(process.env.STUDIO_TEST_FILE);
+          try { db.exec("UPDATE t_object SET Name='NEW_SENTINEL' WHERE Name='PRIMARY_SENTINEL'"); }
+          finally { db.close(); }
+        });
+      }
       if (crash) {
         killed++;
         // Do not deliver a response. Force the real exit/disconnect events.
@@ -61,7 +68,7 @@ function observeWorker() {
   };
 }
 
-async function fixture(t, fault) {
+async function fixture(t, fault, live = false) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-mcp-'));
   const root = path.join(temp, 'main workspace');
   const tree = path.join(temp, 'fake worktree');
@@ -82,6 +89,7 @@ async function fixture(t, fault) {
     ARGO_REPO_ROOT: tree, ARGO_EA_QEA: foreign, ARGO_NEO4J_DATABASE: 'unrelated',
   };
   const argv = [server, root, primary, 'fixturedb', before];
+  if (live) argv.push('--live-consultation');
   const traceFile = path.join(temp, 'worker.jsonl');
   if (fault) {
     const preload = path.join(temp, 'observe-worker.cjs');
@@ -89,6 +97,7 @@ async function fixture(t, fault) {
     fs.writeFileSync(traceFile, '');
     env.STUDIO_TEST_TRACE = traceFile;
     env.STUDIO_TEST_FAULT = fault;
+    env.STUDIO_TEST_FILE = primary;
     argv.unshift('--require', preload);
   }
   const proc = spawn(process.execPath, argv, {
@@ -187,6 +196,33 @@ test('AT-studio-mcp-03 GIVEN an active session WHEN the primary QEA changes THEN
     assert.equal(reply.isError, true);
     assert.doesNotMatch(JSON.stringify(reply), /PRIMARY_SENTINEL|CHANGED_SENTINEL/);
   }
+});
+
+test('AT-studio-mcp-08 GIVEN live consultation WHEN QEA changes THEN read latest, notify once and keep source and write restrictions', async t => {
+  const { call, primary } = await fixture(t, null, true);
+  const args = { kind:'element', guid };
+  assert.match(JSON.stringify(await call('qea_read_model',args)), /PRIMARY_SENTINEL/);
+  for (const name of ['CHANGED_SENTINEL','UPDATED_SENTINEL']) {
+    const db = new DatabaseSync(primary);
+    try { db.prepare('UPDATE t_object SET Name=? WHERE ea_guid=?').run(name,guid); }
+    finally { db.close(); }
+    const reply = await call('qea_read_model',args);
+    assert.ok(!reply.isError);
+    assert.match(JSON.stringify(reply.content),new RegExp(name));
+    assert.match(JSON.stringify(reply.content),/模型版本已变化/);
+    assert.doesNotMatch(JSON.stringify(await call('qea_read_model',args)),/模型版本已变化/);
+    assert.equal((await call('qea_read_model',{...args,qeaPath:'other.qea'})).isError,true);
+    assert.equal((await call('qea_apply_mutations',{})).isError,true);
+  }
+});
+
+test('AT-studio-mcp-09 GIVEN a live read WHEN the model changes before delivery THEN discard the outdated reply and retry', async t => {
+  const { call, trace } = await fixture(t, 'edit-in-flight', true);
+  const result = await call('qea_find', { query:'SENTINEL' });
+  assert.equal(trace().length, 2);
+  assert.match(JSON.stringify(result.content), /NEW_SENTINEL/);
+  assert.doesNotMatch(JSON.stringify(result.content), /PRIMARY_SENTINEL/);
+  assert.match(JSON.stringify(result.content), /模型版本已变化/);
 });
 
 test('AT-studio-mcp-04 GIVEN a worker lost once WHEN reading THEN transparently retry on a new worker and retain the original model binding', async t => {

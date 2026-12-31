@@ -372,20 +372,20 @@ function argoCommand(provider,invocation) {
 
 for(const provider of ['codex','opencode']) {
   test('AT-agent-binding-'+provider+' GIVEN concurrent projects WHEN starting or resuming in worktrees THEN MCP uses the original model and immutable revision',async()=>{
-    const cases=['build','verify'].map((mode,i)=>{
+    const cases=['build','verify','ask','design','review'].map((mode,i)=>{
       const workspaceRoot=path.resolve('workspace '+i+' 模型 & services');
       const architecture={workspaceRoot,qeaPath:path.join(workspaceRoot,'selected model '+i+'.qea'),
         database:'project-'+i,revision:(i?'b':'a').repeat(64)};
       const cwd=path.resolve('separate local worktrees','work '+i);
-      return {cwd,architecture,p:peer(provider,{mode,cwd,architecture,resume:mode==='build'})};
+      return {mode,cwd,architecture,p:peer(provider,{mode,cwd,architecture,resume:mode==='build'})};
     });
     await Promise.all(cases.map(({p})=>p.run()));
-    for(const {cwd,architecture,p} of cases) {
+    for(const {mode,cwd,architecture,p} of cases) {
       assert.equal(p.invocation.opts.cwd,cwd);
       assert.ok(!p.invocation.opts.shell);
       assert.deepEqual(argoCommand(provider,p.invocation),[
         process.execPath,path.resolve(__dirname,'../scripts/modeler-studio-mcp.js'),
-        architecture.workspaceRoot,architecture.qeaPath,architecture.database,architecture.revision,
+        architecture.workspaceRoot,architecture.qeaPath,architecture.database,architecture.revision,...(mode==='ask'?['--live-consultation']:[]),
       ]);
     }
   });

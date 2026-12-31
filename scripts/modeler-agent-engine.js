@@ -27,6 +27,7 @@ async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId
   const argv=acp?['acp']:['app-server'];
   const command=architecture&&[process.execPath,path.join(__dirname,'modeler-studio-mcp.js'),
     architecture.workspaceRoot,architecture.qeaPath,architecture.database,architecture.revision];
+  if(command && mode==='ask') command.push('--live-consultation');
   if(command) {
     delete env.ARGO_NEO4J_DATABASE;
     delete env.ARGO_WORKSPACE_ROOT_TRUSTED;

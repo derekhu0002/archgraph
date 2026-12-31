@@ -6,7 +6,9 @@ const readline=require('node:readline');
 const reads=new Set(['getSystemArchitecture','getIntentElementContext','getArchitectureViewContext',
   'queryNeo4jGraph','memory_search','qea_read_model','qea_find','qea_read_changes','qea_semantic_search']);
 
-async function serve(root,qea,database,revision) {
+async function serve(root,qea,database,revision,policy) {
+  const live=policy==='--live-consultation';
+  let observed=revision;
   if(!path.isAbsolute(root)||!path.isAbsolute(qea)||!database||!revision) throw Error('Missing Studio binding');
   const real=p=>fs.realpathSync.native(p);
   const home=real(root),file=real(qea);
@@ -72,12 +74,12 @@ async function serve(root,qea,database,revision) {
     const tool=req.method==='tools/call'?req.params.name:req.method;
     for(let attempt=1;attempt<=3;attempt++) {
       if(closing) throw Error('MCP 已关闭');
-      if(req.method==='tools/call') check();
+      const before=req.method==='tools/call'?check():null;
       try {
         const result=await dispatch(req);
         if(attempt>1 || result?.isError || result?.result?.isError)
           log('response',{tool,attempt,pid:child.pid,failed:!!result?.result?.isError});
-        return result;
+        return {result,before};
       } catch(e) {
         log('disconnect',{pid:child?.pid,tool,attempt,timeout:e.message==='MCP timeout'});
         child?.kill();
@@ -88,13 +90,16 @@ async function serve(root,qea,database,revision) {
     }
   }
   function check() {
-    if(real(root)!==home||real(qea)!==file||audit.revision(qea)!==revision)
+    if(real(root)!==home||real(qea)!==file) throw Error('Studio 架构来源已变化，请重新派发。');
+    const current=audit.revision(qea);
+    if(!live && current!==revision)
       throw Error('Studio 模型基线已变化，请返回主项目刷新并重新派发。');
+    return current;
   }
   async function handle(req) {
     if(req.id==null) return;
     if(req.method==='tools/list') {
-      const result=await read(req);
+      const {result}=await read(req);
       result.result.tools=result.result.tools.filter(t=>reads.has(t.name)).map(t=>{
         const properties={...t.inputSchema.properties};
         for(const key of ['workspaceRoot','projectId','architecturePath']) delete properties[key];
@@ -102,16 +107,28 @@ async function serve(root,qea,database,revision) {
       });
       return result;
     }
-    if(req.method==='initialize'||req.method==='ping') return read(req);
+    if(req.method==='initialize'||req.method==='ping') return (await read(req)).result;
     if(req.method!=='tools/call'||!reads.has(req.params?.name)) throw Error('Studio 只读架构连接禁止此操作');
     const args=req.params.arguments||{};
     if((args.workspaceRoot!==undefined&&(!path.isAbsolute(args.workspaceRoot)||real(args.workspaceRoot)!==home))||
        args.projectId!=null||args.architecturePath!=null||args.qeaPath!=null||args.database!=null)
       throw Error('禁止覆盖 Studio 已绑定的架构数据源');
     req.params.arguments={...args,workspaceRoot:root};
-    const result=await read(req);
-    check();
-    return result;
+    // Discard a read that straddled a semantic update. Never replay application errors.
+    for(let attempt=0;attempt<3;attempt++) {
+      const {result,before}=await read(req);
+      const current=check();
+      if(result?.error || result?.result?.isError || !live) return result;
+      if(before!==current) continue;
+      if(current!==observed) {
+        const change=observed.slice(0,12)+' → '+current.slice(0,12);
+        result.result.content.push({type:'text',text:'Studio：模型版本已变化（'+change+'）。请重新读取受影响的资料，按最新模型继续咨询。'});
+        log('consultation-update',{change});
+        observed=current;
+      }
+      return result;
+    }
+    throw Error('模型持续变化，未取得一致的读取结果，请稍后重试。');
   }
   const input=readline.createInterface({input:process.stdin,crlfDelay:Infinity});
   for await(const line of input) {

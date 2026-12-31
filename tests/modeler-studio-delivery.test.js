@@ -34,6 +34,8 @@ function fixture(t) {
   const settings={noop:false,repeatSession:false,block:false};
   const engine=async args=>{
     calls.push(args);
+    if(settings.duringRun) settings.duringRun(args);
+    if(args.mode==='ask') return {sessionId:'consultation',text:'Order is a model element.'};
     if(args.mode==='build') {
       if(!settings.noop) fs.writeFileSync(path.join(args.cwd,'new.js'),'module.exports = 42;\n');
       return {sessionId:'builder',text:'development complete'};
@@ -202,6 +204,35 @@ test('AT-delivery-09 GIVEN a legacy task without a source binding WHEN reopening
   await f.request('send',id,{message:'Recheck against the original project'});
   assert.equal((await f.settled(id)).status,'pending');
   assert.equal(f.calls.at(-1).resumeId,undefined);
+});
+
+test('AT-delivery-11 GIVEN a semantic edit during execution WHEN asking or building THEN retain the read-only answer with a warning but block stale delivery',async t=>{
+  const f=fixture(t);
+  const {revision}=require('../scripts/modeler-studio-revision');
+  const file=path.join(f.root,'work.qea');
+  f.settings.duringRun=({mode,architecture})=>{
+    assert.equal(revision(file),architecture.revision);
+    const db=new DatabaseSync(file);
+    try {
+      db.prepare('INSERT INTO t_object(Package_ID,Object_Type,Name,ea_guid) VALUES (2,?,?,?)')
+        .run('Class','External change during '+mode,'{'+mode+'}');
+    } finally {db.close();}
+  };
+  for(const mode of ['ask','build']) {
+    const {id}=await f.request('send',null,{mode,provider:'codex',refs:['A'],message:'Inspect Order'});
+    const result=await f.settled(id);
+    assert.notEqual(revision(file),f.calls.at(-1).architecture.revision,'edit must change the semantic revision');
+    if(mode==='ask') {
+      assert.equal(result.status,'complete',JSON.stringify(result.messages));
+      assert.ok(result.messages.some(m=>m.role==='assistant'&&m.text.includes('Order is a model element.')));
+      const notices=result.messages.filter(m=>m.role==='system').map(m=>m.text).join('\n');
+      assert.match(notices,/版本|模型|架构|QEA/);
+      assert.match(notices,/变更|变化|更新|改变|修改|不一致/);
+    } else {
+      assert.equal(result.status,'stale',JSON.stringify(result.messages));
+      await assert.rejects(f.request('verify',id,{provider:'opencode'}));
+    }
+  }
 });
 
 test('AT-delivery-10 GIVEN a QEA baseline WHEN editing layout or model content THEN only semantic changes invalidate the revision',t=>{
