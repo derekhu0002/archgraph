@@ -408,6 +408,11 @@
           "name": "siteRelease",
           "value": "c43dbdf",
           "description": "https://archgraph.org/ GitHub Pages main /"
+        },
+        {
+          "name": "commit",
+          "value": "fd6bec3",
+          "description": "GitHub 双语 README 刷新：README.md、README.zh-CN.md、tests/readme.test.js，fd6bec3 发布 b861593。GitHub 展示相对 HTML 链接时会进入源码，改用 archgraph.org 的 lang 参数和章节锚点，补双向语言导航、工作区截图、16 课任务表、中文架构图。75 项测试和官网 74 处链接通过，GitHub API 两份 SHA 与本地一致。"
         }
       ],
       "testcases": [
@@ -18789,6 +18794,22 @@
           "value": "delivered"
         }
       ]
+    },
+    {
+      "id": "overseer-readme-links-b861593",
+      "name": "GitHub 双语 README 直达课程发布 b861593",
+      "type": "Business Object",
+      "description": "GitHub 双语 README 刷新：README.md、README.zh-CN.md、tests/readme.test.js，fd6bec3 发布 b861593。GitHub 展示相对 HTML 链接时会进入源码，改用 archgraph.org 的 lang 参数和章节锚点，补双向语言导航、工作区截图、16 课任务表、中文架构图。75 项测试和官网 74 处链接通过，GitHub API 两份 SHA 与本地一致。 T2 overseer-readme-links-b861593\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-readme-links-b861593",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "delivered"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -23127,7 +23148,8 @@
         "overseer-add-site-031-001",
         "overseer-english-guides-f25a9ee",
         "overseer-studio-lessons-69b05e4",
-        "overseer-site-i18n-c43dbdf"
+        "overseer-site-i18n-c43dbdf",
+        "overseer-readme-links-b861593"
       ],
       "included_relationships": []
     },
