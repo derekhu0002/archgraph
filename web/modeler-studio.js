@@ -200,7 +200,7 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
   get('refresh-model').onclick=syncModel;
   get('inspect-operation').onclick=()=>{
     const p=current?.permission;
-    if(p?.studioWrite) dialog(p.title).append(node('pre',p.detail));
+    if(p?.studioWrite || p?.studioHistory) dialog(p.title).append(node('pre',p.detail));
   };
   function render(s) {
     const changed=current?.id!==s?.id;
@@ -262,8 +262,8 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
     get('allow-all').hidden=get('scope-note').hidden=!s?.permission?.canGrantAll;
     renderOptions(s?.permission);
     get('approval').hidden=!s?.permission;
-    get('inspect-operation').hidden=!s?.permission?.studioWrite;
-    get('approval').classList.toggle('studio-operation',!!s?.permission?.studioWrite);
+    get('inspect-operation').hidden=!(s?.permission?.studioWrite || s?.permission?.studioHistory);
+    get('approval').classList.toggle('studio-operation',!!(s?.permission?.studioWrite || s?.permission?.studioHistory));
     get('halt').hidden=!s?.permission;
     get('approval').querySelector('pre').textContent=s?.permission?[s.permission.title,s.permission.detail].join('\n'):'';
     get('apply').disabled=get('apply').hidden=s?.status!=='proposed';

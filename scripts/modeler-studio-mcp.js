@@ -136,6 +136,7 @@ async function serve(root,qea,database,revision,...options) {
     const {result}=await read({jsonrpc:'2.0',id,method:'tools/list',params:{}});
     if(!Array.isArray(result?.result?.tools)) throw Error('无法读取 ARGO 工具列表');
     catalog=new Map(result.result.tools.filter(t=>endpoint||reads.has(t.name)).map(t=>[t.name,t]));
+    if(endpoint) for(const tool of require('./modeler-history').tools) catalog.set(tool.name,tool);
     result.result.tools=[...catalog.values()].map(t=>{
       const inputSchema={...t.inputSchema,properties:{...t.inputSchema.properties}};
       for(const key of boundKeys) delete inputSchema.properties[key];
@@ -193,6 +194,13 @@ async function serve(root,qea,database,revision,...options) {
        Object.keys(args).some(key=>boundKeys.has(key)&&key!=='workspaceRoot')||
        (args.workspaceRoot!==undefined&&(!path.isAbsolute(args.workspaceRoot)||real(args.workspaceRoot)!==home)))
       throw Error('禁止覆盖 Studio 已绑定的架构数据源');
+    if(endpoint && require('./modeler-history').tools.some(t=>t.name===tool.name)) {
+      const history=require('./modeler-history');
+      history.validate(tool.name,args);
+      const data=await require('./modeler-write-approval').readHistory(endpoint,tool.name,args);
+      if(!data) throw Error('未获批准或无法读取当前项目履历');
+      return {jsonrpc:'2.0',id:req.id,result:{content:[{type:'text',text:JSON.stringify(data)}]}};
+    }
     const bound={...args};
     // The host's per-run sessionId may change or be shared by unrelated conversations.
     if(snapshotSession && ['qea_read_model','qea_read_changes'].includes(tool.name))

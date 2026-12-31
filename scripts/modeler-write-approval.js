@@ -16,7 +16,18 @@ function exchange(endpoint,message) {
     const socket=net.createConnection(address(endpoint));
     socket.setTimeout(3600000,()=>socket.destroy());
     socket.once('connect',()=>socket.write(JSON.stringify({...message,endpoint})+'\n'));
-    socket.once('data',data=>{resolve(data.toString()==='1');socket.destroy();});
+    if(message.history) {
+      let raw='';
+      socket.setEncoding('utf8');
+      socket.on('data',chunk=>{
+        raw+=chunk;
+        if(raw.length>limit) socket.destroy();
+      });
+      socket.once('end',()=>{
+        try { resolve(JSON.parse(raw).data || false); }
+        catch { resolve(false); }
+      });
+    } else socket.once('data',data=>{resolve(data.toString()==='1');socket.destroy();});
     socket.on('error',()=>socket.destroy());
     socket.once('close',()=>resolve(false));
   }).catch(()=>false);
@@ -24,7 +35,9 @@ function exchange(endpoint,message) {
 const confirm=(endpoint,request)=>exchange(endpoint,{request});
 const report=(endpoint,result)=>exchange(endpoint,{result});
 
-async function listen({approve,signal,architecture,emit}) {
+const readHistory=(endpoint,name,args)=>exchange(endpoint,{history:{name,args}});
+
+async function listen({approve,signal,architecture,emit,history}) {
   signal?.throwIfAborted();
   const endpoint=randomBytes(24).toString('hex'),file=address(endpoint);
   const localDir=process.platform==='win32'?null:path.dirname(file);
@@ -32,8 +45,24 @@ async function listen({approve,signal,architecture,emit}) {
   const sockets=new Set();
   let closed=false,closePromise,pending;
   async function handle(socket,raw) {
-    const {endpoint:key,request,result}=JSON.parse(raw);
+    const {endpoint:key,request,result,history:lookup}=JSON.parse(raw);
     if(closed||key!==endpoint||signal?.aborted) return false;
+    if(lookup) {
+      if(!history || request || result) return false;
+      const {validate,redact}=require('./modeler-history');
+      const {name,args}=lookup;
+      validate(name,args);
+      const fields=Object.entries(args).map(([k,v])=>[k,typeof v==='string'?redact(v):v]);
+      const decision=await approve({
+        studioHistory:true,title:'读取项目履历 · '+name,
+        detail:['项目  '+architecture.workspaceRoot,'QEA  '+architecture.qeaPath,
+          name==='studio_get_session'?'将向当前引擎发送所选会话的一页用户与助手消息。':'将向当前引擎发送一页履历摘要。',
+          JSON.stringify(Object.fromEntries(fields),null,2)].join('\n'),
+        options:[{optionId:'deny',name:'拒绝'},{optionId:'approve-once',name:'允许本次读取'}]
+      });
+      if(closed||socket.destroyed||signal?.aborted||decision?.optionId!=='approve-once') return false;
+      return {data:history(name,args)};
+    }
     if(result) {
       if(!pending||result.name!==pending.name) return false;
       const {name,preview}=pending;
@@ -70,7 +99,7 @@ async function listen({approve,signal,architecture,emit}) {
       if(raw.length>limit) return socket.destroy();
       if(!raw.includes('\n')) return;
       socket.pause();socket.setTimeout(0);
-      handle(socket,raw).then(ok=>socket.end(ok?'1':'0'),()=>socket.end('0'));
+      handle(socket,raw).then(ok=>socket.end(typeof ok==='object'?JSON.stringify(ok):ok?'1':'0'),()=>socket.end('0'));
     });
   });
   const cleanup=()=>{if(localDir) fs.rmSync(localDir,{recursive:true,force:true});};
@@ -91,4 +120,4 @@ async function listen({approve,signal,architecture,emit}) {
   if(signal?.aborted) {await close();signal.throwIfAborted();}
   return {endpoint,close};
 }
-module.exports={listen,confirm,report};
+module.exports={listen,confirm,report,readHistory};

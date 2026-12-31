@@ -107,7 +107,7 @@ function observeWorker() {
   };
 }
 
-async function fixture(t, fault, live = false, approval = false) {
+async function fixture(t, fault, live = false, approval = false, history) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-mcp-'));
   const root = path.join(temp, 'main workspace');
   const tree = path.join(temp, 'fake worktree');
@@ -136,7 +136,7 @@ async function fixture(t, fault, live = false, approval = false) {
     env.STUDIO_TEST_APPROVAL = '1';
     if(typeof approval==='function') {
       const bridge=await require('../scripts/modeler-write-approval').listen({
-        architecture:{workspaceRoot:root,qeaPath:primary,database:'fixturedb'},approve:approval,
+        architecture:{workspaceRoot:root,qeaPath:primary,database:'fixturedb'},approve:approval,history,
       });
       t.after(()=>bridge.close());
       argv.push('--studio-approval',bridge.endpoint);
@@ -481,4 +481,31 @@ test('AT-Studio-snapshot GIVEN one draft WHEN a new MCP process resumes a Studio
   const result=await delta(await restart('alpha'),'host-two');
   assert.equal(result.baselineSource,'session-sidecar');
   assert.ok(result.changes.updated.some(item=>item.ea_guid===guid));
+});
+
+test('AT-Studio-history-bridge GIVEN a bound engine WHEN reading history THEN require each consent and never forward to the worker',async t=>{
+  const approvals=[],calls=[];
+  const {ask,call,primary}=await fixture(t,null,true,async p=>{
+    approvals.push(p);
+    return {optionId:approvals.length===2?'approve-once':'deny'};
+  },(name,args)=>{
+    calls.push({name,args});
+    return {sessions:['中文'.repeat(40000)]};
+  });
+  const before=checksum(primary);
+  const names=(await ask('tools/list')).tools.map(t=>t.name);
+  for(const name of ['studio_get_element_history','studio_get_session','studio_search_history'])
+    assert.ok(names.includes(name));
+  const tool='studio_get_element_history';
+  assert.equal((await call(tool,{guid,projectId:'foreign'})).isError,true);
+  assert.equal(approvals.length,0);
+  assert.equal((await call(tool,{guid})).isError,true);
+  assert.equal(calls.length,0);
+  const result=await call(tool,{guid});
+  assert.equal(JSON.parse(result.content[0].text).sessions[0].length,80000);
+  assert.equal((await call(tool,{guid})).isError,true);
+  assert.deepEqual(calls,[{name:tool,args:{guid}}]);
+  assert.equal(approvals.length,3);
+  assert.ok(approvals.every(p=>p.studioHistory&&p.detail.includes(guid)));
+  assert.equal(checksum(primary),before);
 });

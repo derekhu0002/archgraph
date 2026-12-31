@@ -23,7 +23,7 @@ async function runEngine(options) {
   if(!architecture || probe || listModels || (spawn!==launch && !options.listen)) return runSession(options);
   const listen=options.listen||require('./modeler-write-approval').listen;
   const channel={};
-  const bridge=await listen({architecture,signal,emit,approve:async request=>channel.ask?.(request)??false});
+  const bridge=await listen({architecture,signal,emit,history:options.history,approve:async request=>channel.ask?.(request)??false});
   try {
     if(signal?.aborted) throw Error('已取消');
     if(typeof bridge.endpoint!=='string'||!bridge.endpoint) throw Error('无法连接项目写入审批服务');
