@@ -152,7 +152,7 @@ test('readme-sync: home page mirrors README how-to-use', () => {
 
 test('GIVEN the English site WHEN following a guide THEN both dedicated guides are reachable and retired topics stay out', () => {
   for (const page of ['studio','ontology']) assert.ok(HTML.includes('href="docs/' + page + '.html"'));
-  for (const name of ['index.html', ...['studio','ontology','getting-started','capabilities','case-team-graph','insights','industry-insight-graph-driven-agent','insight-archgraph-benefits'].map(p => 'docs/' + p + '.html')]) {
+  for (const name of ['index.html', ...['studio','ontology','getting-started','capabilities','case-team-graph'].map(p => 'docs/' + p + '.html')]) {
     const content = readFileSync(path.join(ROOT, name), 'utf8');
     assert.match(content, /<html lang="en"/);
     assert.doesNotMatch(content, /[\u3400-\u9fff]|community|graph-wiki|graph[ _-]?(?:store|mcp)\b|federat/i, name);
@@ -177,14 +177,12 @@ test('reference-library-removed: homepage no longer exposes a KGlibrary referenc
   assert.doesNotMatch(HTML, /Reference Library/i, 'homepage should not have a Reference Library link');
 });
 
-test('insight-subpage: home page links to the insights list page', () => {
-  // GIVEN the industry insight report has been archived
-  // WHEN a visitor opens the homepage and clicks the Insights link
-  // THEN a standalone insights list page opens and links to each insight article
-  assert.match(HTML, /docs\/insights\.html/, 'home page should link to the insights list page');
-  const insightsPage = readFileSync(path.join(ROOT, 'docs', 'insights.html'), 'utf8');
-  assert.match(insightsPage, /id="insights"/, 'insights page should have an Insights area');
-  assert.match(insightsPage, /industry-insight-graph-driven-agent\.html/, 'insights page should link to the insight article');
+test('GIVEN retired Insights WHEN browsing the public site THEN the Studio manual replaces its entry points', () => {
+  for (const file of ['index.html','README.md','README.zh-CN.md',...['studio','getting-started','ontology','case-team-graph','capabilities'].map(p => 'docs/' + p + '.html')]) {
+    const page = readFileSync(path.join(ROOT, file),'utf8');
+    assert.doesNotMatch(page, /insights?[^"]*\.html|>Insights</i, file);
+    assert.ok(page.includes('studio.html'), file);
+  }
 });
 
 test('insight-report-archived: industry insight report archived under docs/', () => {

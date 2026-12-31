@@ -180,7 +180,7 @@ test('readme: links every detail page and archived doc', () => {
   // GIVEN detail has moved to linked pages
   // WHEN a reader scans the Capabilities and Docs sections
   // THEN the README links the detail pages and they exist
-  for (const rel of ['docs/getting-started.html', 'docs/studio.html', 'docs/ontology.html', 'docs/capabilities.html', 'docs/case-team-graph.html', 'docs/insights.html']) {
+  for (const rel of ['docs/getting-started.html', 'docs/studio.html', 'docs/ontology.html', 'docs/capabilities.html', 'docs/case-team-graph.html']) {
     assert.match(README, new RegExp(rel.replace(/\./g, '\\.')), `README should link ${rel}`);
     assert.ok(existsSync(path.join(ROOT, rel)), `${rel} must exist`);
   }

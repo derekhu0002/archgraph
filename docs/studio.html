@@ -3,10 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ArchGraph Studio · From a model to a verified change</title>
+  <title>ArchGraph Studio · User guide</title>
   <meta name="description" content="Open a QEA model, specify safe retries on the Order Service, delegate implementation, inspect the evidence and trace earlier decisions in ArchGraph Studio." />
   <script src="site.js"></script>
   <link rel="stylesheet" href="site.css" />
+  <link rel="stylesheet" href="studio-guide.css" />
+  <script defer src="studio-guide.js"></script>
 </head>
 <body>
   <nav class="site-nav" aria-label="Main navigation">
@@ -16,45 +18,319 @@
       <a href="studio.html" aria-current="page">Studio</a>
       <a href="ontology.html">Ontology</a>
       <a href="capabilities.html">Framework</a>
-      <a href="insights.html">Insights</a>
     </div>
     <button id="theme-toggle" type="button" aria-label="Dark mode" aria-pressed="false" hidden>◐</button>
     <a class="gh-btn" href="https://github.com/derekhu0002/archgraph" target="_blank" rel="noopener">GitHub ↗</a>
   </nav>
-  <main>
-    <p class="eyebrow">ArchGraph Studio · 0.31.0</p>
-    <h1>One order, even after a retry</h1>
-    <p class="lead">The Order Service saves an order. The response never reaches the customer. What should happen when they try again? Follow one rule from a diagram to a working change, then see who verified it.</p>
-    <div class="toc">
-      <a href="#open">Open a project</a>
-      <a href="#model">Model the rule</a>
-      <a href="#delegate">Delegate</a>
-      <a href="#verify">Verify and accept</a>
-      <a href="#trace">Trace the decision</a>
-    </div>
-    <figure class="diagram">
-      <img src="diagrams/studio.svg" alt="The Order Service provides Submit order. A retry with key K-17 verifies the one-order-per-key constraint." />
-      <figcaption>The same idempotency rule guides design, implementation and independent verification.</figcaption>
-    </figure>
+  <main class="manual">
+    <aside aria-label="Studio topics">
+      <details open>
+        <summary>Studio documentation</summary>
+        <input type="search" placeholder="Filter topics" aria-label="Filter Studio topics">
+        <p role="status" hidden>No matches. Try “layout” or “SQL”.</p>
+        <nav aria-label="Table of contents">
+          <a href="#guide">Overview</a>
+          <strong>Set up</strong>
+          <a href="#open">Open a project</a>
+          <a href="#windows">Arrange windows</a>
+          <a href="#browser">Packages and diagrams</a>
+          <strong>Build a model</strong>
+          <a href="#toolbox">Use the Toolbox</a>
+          <a href="#diagram">Draw and navigate</a>
+          <a href="#connector">Connect elements</a>
+          <a href="#properties">Edit fields and notes</a>
+          <strong>Arrange a diagram</strong>
+          <a href="#layout">Automatic layout</a>
+          <a href="#routing">Route all connectors</a>
+          <strong>Explore and review</strong>
+          <a href="#search">Search and SQL</a>
+          <a href="#history">Trace dependencies</a>
+          <a href="#audit">Review changes</a>
+          <strong>Deliver with agents</strong>
+          <a href="#model">Specify a test</a>
+          <a href="#delegate">Delegate a task</a>
+          <a href="#verify">Verify the delivery</a>
+          <a href="#trace">Find agent history</a>
+        </nav>
+      </details>
+    </aside>
+    <article>
+      <header id="guide">
+        <p class="eyebrow"><a href="../index.html">ArchGraph</a> / Studio / User guide</p>
+        <h1>ArchGraph Studio</h1>
+        <p class="lead">Build an order processing diagram, find its dependencies and turn one service’s retry rule into a verified change. Follow the lessons in order or jump to a task.</p>
+        <figure class="map">
+          <div class="workspace-map">
+            <img src="studio-images/windows.png" width="2100" height="1182" alt="Order Processing in Studio, with numbered links to workspace controls">
+            <a class="pin" href="#browser" title="Browser" aria-label="1. Browser" style="left:13%;top:39%">1</a>
+            <a class="pin" href="#toolbox" title="Toolbox" aria-label="2. Toolbox" style="left:20%;top:13%">2</a>
+            <a class="pin" href="#diagram" title="Canvas" aria-label="3. Canvas" style="left:49%;top:52%">3</a>
+            <a class="pin" href="#properties" title="Properties" aria-label="4. Properties" style="left:89%;top:24%">4</a>
+            <a class="pin" href="#zoom" title="Pan &amp; Zoom" aria-label="5. Pan &amp; Zoom" style="left:93%;top:87%">5</a>
+            <a class="pin" href="#attributes" title="Attributes" aria-label="6. Attributes" style="left:46%;top:90%">6</a>
+          </div>
+          <figcaption>Choose a number to learn that part of Studio.</figcaption>
+          <div class="map-key">
+            <a href="#browser"><b>1</b> Browser</a>
+            <a href="#toolbox"><b>2</b> Toolbox</a>
+            <a href="#diagram"><b>3</b> Canvas</a>
+            <a href="#properties"><b>4</b> Properties</a>
+            <a href="#zoom"><b>5</b> Pan &amp; Zoom</a>
+            <a href="#attributes"><b>6</b> Attributes</a>
+          </div>
+        </figure>
+        <div class="paths">
+          <a href="#open"><small>01 &nbsp; Get started</small>Open a project →</a>
+          <a href="#toolbox"><small>02 &nbsp; Design</small>Draw a model →</a>
+          <a href="#layout"><small>03 &nbsp; Organize</small>Lay out a diagram →</a>
+          <a href="#search"><small>04 &nbsp; Explore</small>Search with SQL →</a>
+        </div>
+        <p class="guide-note">The screenshots use sample projects in Studio 0.31.0. Menu names are translated into English here. In the screenshots, the menus from left to right are File, Edit, Design, View, Layout, Window, Audit and Help. Open a lesson screenshot for the full-size view.</p>
+      </header>
     <section id="open">
-      <p class="step-badge">01 / Workspace</p>
-      <h2>Open the project that owns the code</h2>
-      <p class="lead">Follow the <a href="getting-started.html">installation guide</a> first. Use Node.js 24.10 or later for all Studio features, including SQL search. To delegate, sign in to Codex or OpenCode locally and use the root of a Git repository with an initial commit.</p>
+      <p class="step-badge">Set up &nbsp; / &nbsp; Lesson 1 of 16</p>
+      <h2>Open a project or start a workspace</h2>
+      <p class="lead">Open the folder that owns the code and select the QEA file you want to edit. Use a disposable example while you learn.</p>
       <pre><code>archgraph-argo modeler --choose</code></pre>
-      <div class="grid">
-        <div class="card">
-          <h3>Existing project</h3>
-          <p>Select the workspace and open its <code>.qea</code> working model. If several files appear, choose the one that contains the Order Service. You can also launch directly with <code>archgraph-argo modeler --qea orders.qea</code>.</p>
-        </div>
-        <div class="card">
-          <h3>New project</h3>
-          <p>Choose a clean workspace and confirm initialization. Studio runs <code>argo-init</code> and prepares the model. A custom schema needs a matching initial graph. See the <a href="ontology.html">ontology guide</a> before initializing it.</p>
-        </div>
-      </div>
-      <p class="note">Menu names in this guide are English translations. Your Studio installation may display the original labels. Studio edits the selected file directly. If you are exploring, use a sample project. Review changes to the working model before promoting them to the canonical graph.</p>
+      <ol>
+        <li>Follow the <a href="getting-started.html">installation guide</a>. Use Node.js 24.10 or later for all features, including SQL search. Run the command below from the project root.</li>
+        <li>In the opening dialog, click <strong>Browse</strong> to the right of the path field. Select an existing <code>.qea</code> file or enter the workspace directory. A recent project can also be opened from the list.</li>
+        <li>Choose <strong>Open</strong>. If Studio lists several models, select the one for this project. For a new workspace, confirm initialization. A custom ontology needs a compatible starting graph.</li>
+        <li>Check the active model in the project browser before editing. To change projects later, choose <strong>File → Open Project</strong> or press <kbd>Ctrl+O</kbd>.</li>
+      </ol>
+      <figure class="shot">
+        <img src="studio-images/open.png" width="1035" height="452" alt="The project picker accepts a workspace or QEA path. The lower area lists recently opened projects." />
+        <figcaption>The project picker accepts a workspace or QEA path. The lower area lists recently opened projects.</figcaption>
+      </figure>
+      <p><strong>Open a known file directly</strong></p><pre><code>archgraph-argo modeler --qea orders.qea</code></pre><p class="note">Studio writes to the selected model. Save any open property form before switching. If another application changed the file, use <strong>File → Refresh Model</strong> and check the result before editing.</p>
+
+      <div class="lesson-next"><a href="#guide">Back to overview ↑</a><a href="#windows">Next · Arrange windows →</a></div>
+    </section>
+    <section id="windows">
+      <p class="step-badge">Set up &nbsp; / &nbsp; Lesson 2 of 16</p>
+      <h2>Arrange the workspace</h2>
+      <p class="lead">Keep the browser on the left, the diagram in the center and details on the right. Reserve the bottom edge for notes or test cases.</p>
+      <ol>
+        <li>Open the <strong>Window</strong> menu, between Layout and Audit. Choose Browser, Properties, Notes or Pan &amp; Zoom. A check mark identifies an open panel.</li>
+        <li>Hold the panel title bar and drag it away from its dock to float it. Point over the canvas or a different panel until the docking targets appear.</li>
+        <li>Move over an edge of the target and release when the preview covers the intended area. Use the outer edge to dock against the full workspace. Drag the divider to resize.</li>
+        <li>Click the pin to auto-hide a panel. Hover over its side tab to show it and pin it again to keep it open. Close with × and reopen it from Window.</li>
+      </ol>
+      <figure class="shot">
+        <img src="studio-images/windows.png" width="2100" height="1182" alt="Browser at left, properties at right and a miniature view at the bottom right. Selecting an element updates the other panels." />
+        <figcaption>Browser at left, properties at right and a miniature view at the bottom right. Selecting an element updates the other panels.</figcaption>
+      </figure>
+      <p><strong>Recover the default arrangement.</strong> Choose <strong>Window → Reset Window Layout</strong>, the last command. For a keyboard reference, choose <strong>Help → Shortcuts</strong> or press <kbd>?</kbd> on the canvas. The skin selector in Window changes the application appearance independently of the diagram.</p>
+      <figure class="shot">
+        <img src="studio-images/window-menu.png" width="271" height="456" alt="The Window menu groups modeling panels above navigation tools, skins and the reset command." />
+        <figcaption>The Window menu groups modeling panels above navigation tools, skins and the reset command.</figcaption>
+      </figure>
+      <div class="lesson-next"><a href="#guide">Back to overview ↑</a><a href="#browser">Next · Packages and diagrams →</a></div>
+    </section>
+    <section id="browser">
+      <p class="step-badge">Set up &nbsp; / &nbsp; Lesson 3 of 16</p>
+      <h2>Create a package and a diagram</h2>
+      <p class="lead">A package organizes the model. A diagram presents selected elements. One element can appear on several diagrams.</p>
+      <ol>
+        <li>In <strong>Browser → Project</strong>, expand the root with its disclosure arrow. Right-click an editable package and choose <strong>New Package</strong>. Name it <em>Order Management</em>.</li>
+        <li>Right-click the new package and select <strong>New Diagram</strong>. To place the diagram under an element instead, open that element’s context menu.</li>
+        <li>Enter <em>Order Processing</em>. Choose a diagram type compatible with the project technology, add a description and confirm. Use a type that exposes components in the Toolbox.</li>
+        <li>Double-click the diagram in the browser. Open another diagram to create a second tab. Use the arrow at the right end of the tabs to switch, including back to Search.</li>
+      </ol>
+      <figure class="shot">
+        <img src="studio-images/browser.png" width="860" height="894" alt="The package menu contains separate actions for new packages, elements and diagrams. Check the highlighted parent before creating anything." />
+        <figcaption>The package menu contains separate actions for new packages, elements and diagrams. Check the highlighted parent before creating anything.</figcaption>
+      </figure>
+      <p><strong>Another way in.</strong> Choose <strong>Design → New Diagram</strong>. The form lists the owning package, name, type and description. Replace the initial type shown here with the one you need.</p>
+      <figure class="shot">
+        <img src="studio-images/new-diagram.png" width="232" height="649" alt="Choose the package and diagram type before clicking Create. The choices depend on the active project." />
+        <figcaption>Choose the package and diagram type before clicking Create. The choices depend on the active project.</figcaption>
+      </figure>
+      <div class="lesson-next"><a href="#guide">Back to overview ↑</a><a href="#toolbox">Next · Use the Toolbox →</a></div>
+    </section>
+    <section id="toolbox">
+      <p class="step-badge">Build a model &nbsp; / &nbsp; Lesson 4 of 16</p>
+      <h2>Add elements with the Toolbox</h2>
+      <p class="lead">Create a new service once. Drag it from the browser whenever you need another view of the same service.</p>
+      <ol>
+        <li>Open the target diagram. Press <kbd>Alt+5</kbd>, select the Toolbox side tab or use <strong>Window → Toolbox</strong>.</li>
+        <li>Use the menu beside the search box to choose a Toolbox page. Leave automatic selection enabled to follow the diagram type. To switch manually, pick a technology page from that menu.</li>
+        <li>Expand the element group. Filter for <em>Application Component</em> or your project’s equivalent. Drag the type onto empty canvas space, supply the name <em>Order Service</em> and confirm.</li>
+        <li>Add <em>Checkout</em> and <em>Order Store</em> the same way. If either already exists, drag its browser entry onto the diagram instead.</li>
+      </ol>
+      <figure class="shot">
+        <img src="studio-images/toolbox.png" width="474" height="1256" alt="The search field filters the current page. Relationship tools and element types appear in separate expandable groups." />
+        <figcaption>The search field filters the current page. Relationship tools and element types appear in separate expandable groups.</figcaption>
+      </figure>
+      <p class="note">Missing a type? Clear the search, check the diagram and Toolbox page, then inspect <strong>File → MDG Technology Management</strong>. Check which profiles the project references and which are enabled. Resolve missing required technologies before editing. See <a href="ontology.html">Customize the ontology</a>.</p>
+
+      <div class="lesson-next"><a href="#guide">Back to overview ↑</a><a href="#diagram">Next · Draw and navigate →</a></div>
+    </section>
+    <section id="diagram">
+      <p class="step-badge">Build a model &nbsp; / &nbsp; Lesson 5 of 16</p>
+      <h2>Draw, resize and navigate</h2>
+      <p class="lead">Arrange Checkout on the left, Order Service in the center and Order Store to the right. Leave space between rows for relationship names.</p>
+      <ol>
+        <li>Drag the body of a shape to move it. Drag an edge to change one dimension or the lower-right corner to change both. Use the grid, snapping and alignment guides in <strong>Layout</strong>.</li>
+        <li>Drag on empty canvas with the left button to select a group. Click the paintbrush near the selected shape to adjust fill, border or text. Press <kbd>Esc</kbd> to clear the selection.</li>
+        <li>Hold the middle mouse button and drag to pan. Select one element before zooming to center the view on it. Choose <strong>View → Fit</strong> to see the whole diagram or return to 100% for actual size.</li>
+        <li>Select the shapes to share and press <kbd>Ctrl+C</kbd>. Paste the PNG into a document. The image includes the diagram name and GUID and the connectors internal to the selection.</li>
+      </ol>
+      <figure class="shot">
+        <img src="studio-images/diagram.png" width="1838" height="1256" alt="Order Service is selected. Its handles resize the shape. The brush changes appearance and the arrow starts a relationship." />
+        <figcaption>Order Service is selected. Its handles resize the shape. The brush changes appearance and the arrow starts a relationship.</figcaption>
+      </figure>
+      <h3>Format a selection</h3>
+      <p>Check the element count at the top of the brush dialog. Set the border, fill and text colors from the first three controls. Try 12 pt in the fourth field. Choose <strong>Apply</strong> and inspect the label at 100% zoom. To revert the selection to its original appearance, reopen the brush and choose <strong>Restore Defaults</strong>.</p>
+      <figure class="shot">
+        <img src="studio-images/appearance.png" width="522" height="468" alt="Appearance editor for one element with the font set to 12 points">
+        <figcaption>The left button restores defaults. Apply is in the middle and Cancel is on the right.</figcaption>
+      </figure>
+      <p>To change the entire diagram, first save open forms. In <strong>Layout → Drawing Style</strong>, choose Normal, Whiteboard or Hand-drawn. This setting belongs to the diagram. A skin changes the surrounding application instead.</p>
+      <h3>Move around a large diagram</h3>
+      <p id="zoom">Open <strong>Window → Pan &amp; Zoom</strong>. Press and drag inside the miniature diagram. The viewport rectangle and main canvas should move together. This panel can float or dock just like the browser.</p><p class="note">A protected canonical element can be moved or resized on a diagram without changing its definition. Removing a shape from a view and deleting the underlying object have different consequences. Check the confirmation before deleting.</p>
+      <figure class="shot">
+        <img src="studio-images/zoom.png" width="288" height="234" alt="The smaller rectangle marks the part of the diagram visible in the main window." />
+        <figcaption>The smaller rectangle marks the part of the diagram visible in the main window.</figcaption>
+      </figure>
+      <div class="lesson-next"><a href="#guide">Back to overview ↑</a><a href="#connector">Next · Connect elements →</a></div>
+    </section>
+    <section id="connector">
+      <p class="step-badge">Build a model &nbsp; / &nbsp; Lesson 6 of 16</p>
+      <h2>Create and adjust a relationship</h2>
+      <p class="lead">Connect Checkout to Order Service. The source, target and active ontology determine which relationships are available.</p>
+      <ol>
+        <li>Select <em>Checkout</em>. Drag the small arrow near its upper-right corner to <em>Order Service</em> and release. Pick <strong>Flow</strong> if the project permits it. Name the relationship <em>Submit</em>.</li>
+        <li>Alternatively, expand Relationships in the Toolbox, choose the type first, then connect the source and target. Use one method per relationship to avoid duplicate lines.</li>
+        <li>Select the line. Drag an endpoint along its shape boundary or drag a segment. Drag the name to put it beside the line. The dotted guide identifies its owner.</li>
+        <li>For a custom bend, press <kbd>Ctrl+Shift+C</kbd>. Hold <kbd>Ctrl</kbd> and press on the line, then drag without releasing. Move near horizontal or vertical alignment to snap.</li>
+      </ol>
+      <figure class="shot">
+        <img src="studio-images/connector.png" width="1838" height="860" alt="The Quick Link menu appears at the target. Only legal choices for this pair are offered." />
+        <figcaption>The Quick Link menu appears at the target. Only legal choices for this pair are offered.</figcaption>
+      </figure>
+      <h3>Choose the right style</h3><ul><li><kbd>Ctrl+Shift+D</kbd> Direct joins endpoints with a straight line.</li><li><kbd>Ctrl+Shift+C</kbd> Custom lets you position bends.</li><li><kbd>Ctrl+Shift+A</kbd> Auto recalculates the route as shapes move.</li></ul><p>Right-click a connector for other styles. To set the default for future lines, use <strong>Layout → New Connectors</strong>. If a line seems missing, inspect <kbd>Ctrl+Shift+I</kbd> before drawing a replacement.</p>
+
+      <div class="lesson-next"><a href="#guide">Back to overview ↑</a><a href="#properties">Next · Edit fields and notes →</a></div>
+    </section>
+    <section id="properties">
+      <p class="step-badge">Build a model &nbsp; / &nbsp; Lesson 7 of 16</p>
+      <h2>Edit properties, attributes and notes</h2>
+      <p class="lead">Properties describe the component. Attributes describe the fields it owns. Notes follow the current selection.</p>
+      <ol>
+        <li>Select <em>Order Service</em>. Open <strong>Window → Properties</strong>. Check its type, MDG and profile. On an editable draft, change the alias or status and save the form.</li>
+        <li id="attributes">Choose <strong>Window → Features (Attributes)</strong>. Use the add button at the top to create <code>idempotencyKey</code>. Give it the type <code>String</code> and choose its visibility.</li>
+        <li>Select the attribute row to inspect the fields below it. Edit the name, type or default value and confirm. Reselect the row to verify the saved value.</li>
+        <li>Open <strong>Window → Notes</strong>. Select the attribute before writing “Reuse this key when retrying a timed-out request.” Select the service again to see its own notes. Check the current owner before saving. Use <kbd>Ctrl+S</kbd> to save the active form or notes. In Attributes, this saves all modified rows.</li>
+      </ol>
+      <figure class="shot">
+        <img src="studio-images/properties.png" width="855" height="719" alt="The selected row is idempotencyKey. The form underneath edits that attribute on Order Service." />
+        <figcaption>The selected row is idempotencyKey. The form underneath edits that attribute on Order Service.</figcaption>
+      </figure>
+      <p>Notes also follow the selected package or diagram. To record a behavior rather than a field, use a <a href="#model">test case</a>.</p>
+
+      <div class="lesson-next"><a href="#guide">Back to overview ↑</a><a href="#layout">Next · Automatic layout →</a></div>
+    </section>
+    <section id="layout">
+      <p class="step-badge">Arrange a diagram &nbsp; / &nbsp; Lesson 8 of 16</p>
+      <h2>Arrange elements automatically</h2>
+      <p class="lead">Use semantic layout when the diagram has whole–part relationships. Use a standard layout when the main concern is flow or spacing.</p>
+      <ol>
+        <li>Check the model first. A genuine Composition relationship identifies a part and its owner. A Flow or Association between two components does not imply containment.</li>
+        <li>Open <strong>Layout → Semantic Nested Layout</strong>. Choose the whole diagram, selected elements with their parts, or the inside of a container. Select the relevant shapes first for a limited scope.</li>
+        <li>Compare the recommended, nested grid and relationship cluster previews. Start with automatic columns and standard spacing. Increase the gap if labels crowd one another. Select Keep Order if the current sequence matters.</li>
+        <li>Check the innermost parts first, then the parent boundaries and outer rows. Toggle automatic routing according to whether you want connectors adjusted. Click <strong>Apply Layout</strong> or cancel without changing the diagram.</li>
+      </ol>
+      <figure class="shot">
+        <img src="studio-images/layout.png" width="2120" height="1436" alt="The controls above the preview set scope, columns, spacing and routing. Compare the proposal cards before applying." />
+        <figcaption>The controls above the preview set scope, columns, spacing and routing. Compare the proposal cards before applying.</figcaption>
+      </figure>
+      <h3>Which layout should I use?</h3><ul><li><strong>Layered</strong> arranges a directional process such as Checkout → Order Service → Order Store.</li><li><strong>Grid</strong> gives a collection of peers regular rows and columns.</li><li><strong>Force-directed</strong> helps explore clusters in a network.</li></ul><p>Choose the algorithm in <strong>Layout</strong> and run <strong>Auto Layout and Routing</strong>. Inspect the result. Use <kbd>Ctrl+Z</kbd> to undo or <kbd>Ctrl+Y</kbd> to redo.</p><p class="note">For manual nesting, enlarge the whole and drag its part fully inside. The composition line may disappear when containment conveys the same fact. Use Traceability to confirm the relationship still exists.</p>
+
+      <div class="lesson-next"><a href="#guide">Back to overview ↑</a><a href="#routing">Next · Route all connectors →</a></div>
+    </section>
+    <section id="routing">
+      <p class="step-badge">Arrange a diagram &nbsp; / &nbsp; Lesson 9 of 16</p>
+      <h2>Route the whole diagram</h2>
+      <p class="lead">Choose this operation when the positions already make sense and only the paths need work.</p>
+      <ol>
+        <li>Inspect the current diagram for hand-placed bends you need to preserve. The whole-diagram operation replaces existing routes, including manual bends, even if only one connector is selected.</li>
+        <li>Choose <strong>Layout → Auto Route Entire Diagram</strong>. Check the connector count. Select rounded corners for softer turns or square corners for right angles.</li>
+        <li>Start with a grid spacing of <strong>12 px</strong>. The supported range is 4–48 px. Apply and inspect close parallel paths, crowded junctions and endpoint attachments.</li>
+        <li>If needed, undo the batch with <kbd>Ctrl+Z</kbd>. Give crowded elements more space and try again. Switch individual exceptions to Custom after the global pass.</li>
+      </ol>
+      <figure class="shot">
+        <img src="studio-images/routing.png" width="792" height="536" alt="This dialog targets all six connectors. The 12 px grid controls routing, while shape positions stay fixed." />
+        <figcaption>This dialog targets all six connectors. The 12 px grid controls routing, while shape positions stay fixed.</figcaption>
+      </figure>
+      <p><strong>Different commands, different effects.</strong> Refresh Auto Routes updates auto-routed lines. Switch All to Auto changes the style of the whole diagram. A one-time routing pass tries to reduce overlap and crossings, but cannot guarantee a clear path in a packed diagram.</p>
+
+      <div class="lesson-next"><a href="#guide">Back to overview ↑</a><a href="#search">Next · Search and SQL →</a></div>
+    </section>
+    <section id="search">
+      <p class="step-badge">Explore and review &nbsp; / &nbsp; Lesson 10 of 16</p>
+      <h2>Search the model with SQL</h2>
+      <p class="lead">Find the service even if you do not know which package owns it. Start with a built-in search, then save a reusable query.</p>
+      <ol>
+        <li>Press <kbd>Ctrl+F</kbd>. Select a built-in template, enter <em>Order</em> in the search field and run it with <kbd>Ctrl+Enter</kbd>. The SQL editor starts collapsed.</li>
+        <li>Select <strong>New</strong> or copy a template. Expand <strong>SQL Editor</strong>, name the query <em>Order components</em> and paste the read-only example below. It lists all non-package objects.</li>
+        <li>Run the query and select the Order Service row. The <code>CLASSGUID</code> column identifies the element even if names repeat. Check its properties, notes, tests and trace panel.</li>
+        <li>Press <kbd>Alt+G</kbd> to reveal the selected object in Browser. Press <kbd>Ctrl+U</kbd> to list diagrams containing it. Double-click a row in that list to open the diagram centered on the element.</li>
+      </ol>
+      <figure class="shot">
+        <img src="studio-images/search.png" width="1218" height="765" alt="The editor is expanded above the result table. Order Service is selected. The identifier is used for navigation." />
+        <figcaption>The editor is expanded above the result table. Order Service is selected. The identifier is used for navigation.</figcaption>
+      </figure>
+      <h3>Reuse this query</h3><pre><code>SELECT Name AS Component, Status, Object_Type AS Type, ea_guid AS CLASSGUID FROM t_object
+WHERE Object_Type &lt;&gt; 'Package'
+ORDER BY Name</code></pre><p>For a keyword filter, insert <code>AND Name LIKE '%' || :term || '%'</code> before <code>ORDER BY</code>. Enter the keyword in the search field. Save with <kbd>Ctrl+S</kbd> in the editor. Find it later in <strong>My Searches</strong> in this browser.</p><p class="note">Use a read-only SELECT against the active QEA. A grouped count has no single element to locate. If navigation is unavailable, return an individual object GUID and click the result row outside the editor.</p>
+
+      <div class="lesson-next"><a href="#guide">Back to overview ↑</a><a href="#history">Next · Trace dependencies →</a></div>
+    </section>
+    <section id="history">
+      <p class="step-badge">Explore and review &nbsp; / &nbsp; Lesson 11 of 16</p>
+      <h2>Trace dependencies across diagrams</h2>
+      <p class="lead">Follow a relationship beyond the boundaries of a single diagram without opening every view.</p>
+      <ol>
+        <li>Choose <strong>Window → Traceability</strong> and select <em>Checkout</em> in the browser, search results or canvas. Confirm the panel title identifies the intended root.</li>
+        <li>Expand the disclosure arrow beside <em>Order Service</em>. Read the direction and relationship label. Expand again to follow its dependencies one level further.</li>
+        <li>On a diagram choose <strong>View → Highlight → Relationships</strong>. Select the service to emphasize it, its direct neighbors and their links. Return Highlight to None to clear the effect.</li>
+        <li>To inspect hidden lines for this diagram, press <kbd>Ctrl+Shift+I</kbd>. Review the visible and hidden entries, change their check marks and confirm. Hiding a connector in one diagram preserves the model relationship.</li>
+      </ol>
+      <figure class="shot">
+        <img src="studio-images/history.png" width="420" height="324" alt="Checkout submits to Order Service. Expanding the service reveals Inventory, Payment Service and Order Store in this example." />
+        <figcaption>Checkout submits to Order Service. Expanding the service reveals Inventory, Payment Service and Order Store in this example.</figcaption>
+      </figure>
+      <h3>Show a hidden connector</h3>
+      <p>In the visibility dialog, filter by relationship type, name or endpoint. Compare the source and target columns to identify the correct row. Check its first column and choose <strong>OK</strong>. If two identical paths overlap, toggle one at a time before changing the routing.</p>
+      <figure class="shot">
+        <img src="studio-images/visibility.png" width="1580" height="980" alt="Connector visibility checklist with source, type, target, name and state">
+        <figcaption>Check the selected diagram and count. The first column controls visibility on this diagram only.</figcaption>
+      </figure>
+      <p>Use <kbd>Ctrl+U</kbd> to locate other diagrams that show a dependency. To find <em>who changed</em> an element, use the <a href="#audit">audit log</a> or <a href="#trace">agent history</a>.</p>
+
+      <div class="lesson-next"><a href="#guide">Back to overview ↑</a><a href="#audit">Next · Review changes →</a></div>
+    </section>
+    <section id="audit">
+      <p class="step-badge">Explore and review &nbsp; / &nbsp; Lesson 12 of 16</p>
+      <h2>Compare changes with a baseline</h2>
+      <p class="lead">Capture a starting point before an edit, then group the saved changes for review.</p>
+      <ol>
+        <li>Open <strong>Audit → Change Log</strong> and create a baseline before the change you want to inspect. In a practice project, select an editable service and change its name from Order API to Order Service. Save the property form.</li>
+        <li>Return to the log and refresh. Filter by time, source, operation or object name. Select the change and compare the before and after columns.</li>
+        <li>To review multiple small updates together, narrow the list to the appropriate interval and author, check the relevant rows and choose <strong>New Change Set</strong>. Enter a title and explain the purpose.</li>
+        <li>Open <strong>Audit → Change Sets and Review</strong>, select the set, inspect the differences and record a review decision. Inspect the content before using the copy-for-agent action.</li>
+      </ol>
+      <figure class="shot">
+        <img src="studio-images/audit.png" width="1218" height="765" alt="The selected rename shows the old value Order API and the saved value Order Service. Use the row checkboxes to group related edits." />
+        <figcaption>The selected rename shows the old value Order API and the saved value Order Service. Use the row checkboxes to group related edits.</figcaption>
+      </figure>
+      <p class="note">If the log looks empty, confirm the file, baseline and time filter. Save any pending property edit, then refresh. A baseline taken after the edit cannot show its previous value. For one selected item, use <strong>Audit → Current Object History</strong>.</p>
+
+      <div class="lesson-next"><a href="#guide">Back to overview ↑</a><a href="#model">Next · Specify a test →</a></div>
     </section>
     <section id="model">
-      <p class="step-badge">02 / Model</p>
+      <p class="step-badge">Deliver with agents &nbsp; / &nbsp; Lesson 13 of 16</p>
       <h2>Describe the outcome on the Order Service</h2>
       <p class="lead">Open the order diagram from the project browser. Drag the existing Order Service onto it, or use the Toolbox to create a draft service if the project has none. Select the service and press <code>Ctrl+U</code> to find other diagrams that use it.</p>
       <h3>Find the right element before editing</h3>
@@ -72,17 +348,27 @@
           </tbody>
         </table>
       </div>
+          <figure class="shot">
+        <img src="studio-images/test.png" width="650" height="650" alt="The test editor separates the input data from the acceptance criteria and the actual result." />
+        <figcaption>The test editor separates the input data from the acceptance criteria and the actual result.</figcaption>
+      </figure>
+      <div class="lesson-next"><a href="#guide">Back to overview ↑</a><a href="#delegate">Next · Delegate a task →</a></div>
     </section>
     <section id="delegate">
-      <p class="step-badge">03 / Development</p>
+      <p class="step-badge">Deliver with agents &nbsp; / &nbsp; Lesson 14 of 16</p>
       <h2>Delegate from the element</h2>
       <p class="lead">Right-click the service and choose <strong>Dispatch development task</strong>. Check the selected objects, choose Codex or OpenCode and send the request. Use the engine default model or pick one the engine offers.</p>
       <blockquote>Implement the Order Service retry case. First write a failing test that drops the response after the order is saved. Retry with the original key. Check both the returned order ID and the number of stored orders. Run the test again after the fix and report the command and result.</blockquote>
       <p class="lead">Studio creates a Git worktree from <code>HEAD</code>. Commit any local code the agent needs before starting. The task uses the original project's architecture connection. Check the code directory and model source in the assistant panel.</p>
       <p class="note">Check the target project and proposed operation before granting approval. You can deny an unexpected write or stop the task.</p>
+          <figure class="shot">
+        <img src="studio-images/assistant.png" width="414" height="863" alt="Order Service appears above the prompt. This example starts in consultation mode. Choose Development to assign implementation." />
+        <figcaption>Order Service appears above the prompt. This example starts in consultation mode. Choose Development to assign implementation.</figcaption>
+      </figure>
+      <div class="lesson-next"><a href="#guide">Back to overview ↑</a><a href="#verify">Next · Verify the delivery →</a></div>
     </section>
     <section id="verify">
-      <p class="step-badge">04 / Acceptance</p>
+      <p class="step-badge">Deliver with agents &nbsp; / &nbsp; Lesson 15 of 16</p>
       <h2>Check the stored order count</h2>
       <p class="lead">A retry can return the right ID even if the handler writes a second row. Check both parts of the rule before accepting the change.</p>
       <ol>
@@ -91,9 +377,11 @@
         <li>If the test missed the timeout or the work changed during review, request a correction and verify again. After a passing review, choose <strong>Confirm acceptance</strong> to record your decision.</li>
       </ol>
       <p class="lead">Integrate the change through your team's Git process and register the delivery commit on the architecture element. Confirming acceptance does not merge the worktree.</p>
+      <figure class="diagram"><img src="diagrams/studio.svg" alt="A retry test exercises the component and verifies the one-order-per-key constraint"><figcaption>Review both paths. The response identifies the original order and the storage check detects hidden duplicates.</figcaption></figure>
+      <div class="lesson-next"><a href="#guide">Back to overview ↑</a><a href="#trace">Next · Find agent history →</a></div>
     </section>
     <section id="trace">
-      <p class="step-badge">05 / History</p>
+      <p class="step-badge">Deliver with agents &nbsp; / &nbsp; Lesson 16 of 16</p>
       <h2>Find the evidence again</h2>
       <p class="lead">Right-click the Order Service and open <strong>Agent history</strong>. Filter by agent, engine, task or session ID. Studio links sessions through selected objects and recorded model changes. Mentioning a service in chat alone does not link the session.</p>
       <blockquote>Who checked order retries, and did they verify that only one order was saved? Cite the session and identify any missing evidence.</blockquote>
@@ -104,7 +392,13 @@
         <li><code>studio_get_session</code> reads user and assistant messages in pages using the Studio session ID.</li>
       </ul>
       <p class="note">Treat prior messages as background. Verify claims against the test output and the commit. Studio filters common credentials, but free text may still contain sensitive details.</p>
+          <figure class="shot">
+        <img src="studio-images/lineage.png" width="720" height="200" alt="Element history is empty until a session or delivery is linked. Clear the filter to see all linked work." />
+        <figcaption>Element history is empty until a session or delivery is linked. Clear the filter to see all linked work.</figcaption>
+      </figure>
+      <div class="lesson-next"><a href="#guide">Back to overview ↑</a><a href="ontology.html">Customize your ontology →</a></div>
     </section>
+    </article>
   </main>
   <footer>
     <a href="../index.html">ArchGraph</a>

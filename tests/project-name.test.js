@@ -11,7 +11,7 @@ const BRAND_FILES = [
   'README.md',
   'index.html',
   'docs/industry-insight-graph-driven-agent.md',
-  'docs/industry-insight-graph-driven-agent.html',
+  'docs/studio.html',
   'docs/industry-insight-graph-driven-agent.wechat.md',
 ];
 

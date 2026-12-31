@@ -31,8 +31,8 @@ function internalLinks(html) {
     .filter(h => !/^(https?:|mailto:|#)/.test(h));
 }
 
-test('GIVEN the main site WHEN a reader opens a guide or insight THEN navigation, assets and local anchors work from every page', () => {
-  const pages = [...Object.keys(PAGES), 'studio.html', 'insights.html', 'insight-archgraph-benefits.html', 'industry-insight-graph-driven-agent.html'];
+test('GIVEN the main site WHEN a reader opens a guide THEN navigation, assets and local anchors work from every page', () => {
+  const pages = [...Object.keys(PAGES), 'studio.html'];
   for (const file of pages) {
     const html = read(file);
     assert.match(html, /<html lang="en" data-theme="light">/, file);
@@ -41,7 +41,7 @@ test('GIVEN the main site WHEN a reader opens a guide or insight THEN navigation
     assert.match(html, /<script src="site\.js"/, file);
     assert.match(html, /id="theme-toggle"/, file);
     assert.doesNotMatch(html, /[\u4e00-\u9fff]|community|graph[ -]mcp|graph[ -]store|federation|graph-wiki/i, file);
-    for (const destination of ['getting-started.html','studio.html','ontology.html','capabilities.html','insights.html']) {
+    for (const destination of ['getting-started.html','studio.html','ontology.html','capabilities.html']) {
       assert.ok(html.includes('href="'+destination+'"'), file+' → '+destination);
     }
     assert.match(html, /aria-current="page"/, file);
@@ -270,4 +270,35 @@ test('GIVEN a diagram WHEN navigating the Studio guide THEN shortcuts and the re
   for (const term of ['Alt+G', 'Ctrl+U', 'Ctrl+Shift+I', 'K-17', 'O-42', 'Independent verification']) {
     assert.ok(guide.toLowerCase().includes(term.toLowerCase()), term);
   }
+});
+
+test('GIVEN a first-time Studio user WHEN following the manual THEN each task has steps, an illustration and a working topic link', () => {
+  const html = read('studio.html');
+  for (const id of ['open','windows','browser','toolbox','diagram','connector','layout','routing','search','properties','history','audit']) {
+    const lesson = html.split('<section id="' + id + '">')[1]?.split('</section>')[0];
+    assert.ok(lesson && lesson.includes('<ol>') && lesson.includes('<figcaption>'), id);
+    assert.ok(html.includes('href="#' + id + '"'), id);
+    const image = 'studio-images/' + id + '.png';
+    assert.ok(lesson.includes(image), id);
+    const png = readFileSync(path.join(DOCS,image));
+    assert.equal(png.toString('ascii',1,4), 'PNG');
+    assert.ok(png.readUInt32BE(16) >= 200, id);
+  }
+  assert.match(html, /type="search"/);
+  assert.match(html, /Ctrl\+Shift\+A/);
+  assert.match(html, /SELECT .*FROM t_object/i);
+});
+
+test('GIVEN a workspace map WHEN choosing a numbered region THEN every link opens a corresponding lesson', () => {
+  const guide = read('studio.html');
+  const pins = [...guide.matchAll(/class="pin" href="#([\w-]+)"/g)];
+  assert.ok(pins.length >= 6);
+  for (const [, id] of pins) assert.ok(guide.includes('id="' + id + '"'), id);
+});
+
+test('GIVEN a small screen WHEN reading a Studio lesson THEN its original screenshot can be opened', () => {
+  const shots = [...read('studio.html').matchAll(/<figure class="shot">\s*<img src="([^"]+)"/g)];
+  assert.ok(shots.length >= 20);
+  for (const [, image] of shots) assert.ok(existsSync(path.join(DOCS, image)), image);
+  assert.match(read('site.js'), /[.]shot img/);
 });
