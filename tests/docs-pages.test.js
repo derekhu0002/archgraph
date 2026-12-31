@@ -1,12 +1,6 @@
 'use strict';
 
-// Acceptance tests for the Chinese detail pages linked from the homepage/README:
-//   docs/getting-started.html   (使用介绍)
-//   docs/capabilities.html      (能力总览)
-//   docs/case-team-graph.html   (使用案例)
-//
-// External view: a visitor who clicks a "read more" link lands on a real, self-consistent
-// Chinese page whose nav and images resolve, and whose content matches the recorded capabilities.
+// Public-facing guide navigation and executable examples.
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -17,9 +11,10 @@ const ROOT = path.resolve(__dirname, '..');
 const DOCS = path.join(ROOT, 'docs');
 
 const PAGES = {
-  'getting-started.html': '使用介绍',
-  'capabilities.html': '能力总览',
-  'case-team-graph.html': '使用案例',
+  'getting-started.html': 'Get started',
+  'capabilities.html': 'Framework',
+  'case-team-graph.html': 'Team Graph',
+  'ontology.html': 'Ontology',
 };
 
 function read(name) {
@@ -36,15 +31,47 @@ function internalLinks(html) {
     .filter(h => !/^(https?:|mailto:|#)/.test(h));
 }
 
-test('AT docs-pages: every detail page exists, is Chinese, and shares the docs shell', () => {
-  // GIVEN the homepage/README link three detail pages
+test('GIVEN the main site WHEN a reader opens a guide THEN navigation, assets and local anchors work from every page', () => {
+  const pages = [...Object.keys(PAGES), 'studio.html'];
+  for (const file of pages) {
+    const html = read(file);
+    assert.match(html, /<html lang="en" data-theme="light">/, file);
+    assert.match(html, /<link rel="stylesheet" href="site\.css"/, file);
+    assert.match(html, /<a class="brand" href="\.\.\/index\.html">(?:<svg.*?<\/svg>)?ArchGraph<\/a>/, file);
+    assert.match(html, /<script src="site\.js"/, file);
+    assert.match(html, /id="theme-toggle"/, file);
+    assert.doesNotMatch(html, /[\u4e00-\u9fff]|community|graph[ -]mcp|graph[ -]store|federation|graph-wiki/i, file);
+    for (const destination of ['getting-started.html','studio.html','ontology.html','capabilities.html']) {
+      assert.ok(html.includes('href="'+destination+'"'), file+' → '+destination);
+    }
+    assert.match(html, /aria-current="page"/, file);
+    assert.equal(html.match(/<h1\b/g)?.length, 1, file);
+    for (const href of [...html.matchAll(/href="([^"]+)"/g)].map(m => m[1])) {
+      if (/^(?:https?:|mailto:)/.test(href)) continue;
+      const [target, anchor] = href.split('#');
+      assert.ok(existsSync(path.resolve(DOCS, target || file)), file + ' → ' + href);
+      if (anchor) assert.ok(read(target || file).includes('id="' + anchor + '"'), file + ' → ' + href);
+    }
+  }
+});
+
+test('GIVEN a project with a QEA WHEN following the quick start THEN the Studio launch and runtime requirements are documented', () => {
+  const html = read('getting-started.html');
+  assert.match(html, /Node\.js 24\.10/);
+  assert.match(html, /archgraph-argo modeler --choose/);
+  assert.match(html, /ArchGraph Studio/);
+  assert.match(read('capabilities.html'), /getting-started\.html#studio/);
+});
+
+test('AT docs-pages: every detail page exists, is in English, and shares the docs shell', () => {
+  // GIVEN the homepage/README link these detail pages
   // WHEN each is opened
-  // THEN it exists, declares zh-CN, and loads the shared docs/site.css
+  // THEN it exists, declares English, and loads the shared docs/site.css
   for (const [file, label] of Object.entries(PAGES)) {
     const p = path.join(DOCS, file);
     assert.ok(existsSync(p), `${file} must exist`);
     const html = read(file);
-    assert.match(html, /<html[^>]*lang="zh-CN"/, `${file} must declare lang="zh-CN"`);
+    assert.match(html, /<html[^>]*lang="en"/, `${file} must declare lang="en"`);
     assert.match(html, new RegExp(label), `${file} should present the ${label} label`);
     assert.match(html, /href="site\.css"/, `${file} must link the shared docs/site.css`);
   }
@@ -95,7 +122,7 @@ test('AT docs-pages: capabilities page carries the moved capability set and its 
   const html = read('capabilities.html');
   for (const token of [
     'matchedSnippet',
-    'projectId',
+    'validateSystemArchitecture',
     'GIVEN-WHEN-THEN',
     'Graph RAG',
     'Enterprise Architect',
@@ -103,7 +130,7 @@ test('AT docs-pages: capabilities page carries the moved capability set and its 
   ]) {
     assert.match(html, new RegExp(token.replace(/\./g, '\\.')), `capabilities should mention ${token}`);
   }
-  for (const img of ['cap-memory-tiers.svg', 'cap-lean-reads.svg', 'cap-federation.svg', 'global-architecture.svg']) {
+  for (const img of ['cap-memory-tiers.svg', 'cap-lean-reads.svg', 'global-architecture.svg']) {
     assert.match(html, new RegExp('diagrams/' + img.replace('.', '\\.')), `capabilities should embed ${img}`);
   }
 });
@@ -119,22 +146,22 @@ test('AT docs-pages: capabilities#compare is the canonical, honest comparison (n
   assert.ok(section, 'capabilities page should expose the #compare section');
   // real differentiator, not "custom vs locked"
   assert.match(section, /schema bundle/i, 'must name the schema bundle');
-  assert.match(section, /运行时解析/, 'must state the bundle is runtime-resolved');
-  assert.match(section, /一等公民/, 'must state the ontology is first-class');
+  assert.match(section, /at runtime/i, 'must state the bundle is runtime-resolved');
+  assert.match(section, /first-class/i, 'must state the ontology is first-class');
   assert.match(section, /MCP/, 'must tie it to the single MCP interface');
   // honest alternatives: real tools that DO allow extending the model
   for (const tool of ['Protégé', 'Neo4j', 'TerminusDB', 'Archi']) {
     assert.match(section, new RegExp(tool), `must name ${tool} as an alternative that allows extension`);
   }
   // row-2 precision: the vector-store shortfall is SEMANTIC/TYPED dedup, not dedup at large
-  assert.match(section, /语义 ?\/ ?类型化去重/, 'vector shortfall must be semantic/typed dedup');
+  assert.match(section, /(?:semantic|typed) deduplication/i, 'vector shortfall must be semantic/typed dedup');
   // honest cost, inside the comparison itself: Neo4j + embedding + argo-deploy + .env + restart
-  for (const token of ['Neo4j', 'embedding', 'argo-deploy', '\\.env', '重启']) {
+  for (const token of ['Neo4j', 'embedding', 'argo-deploy', '\\.env', 'restart']) {
     assert.match(section, new RegExp(token), `cost disclosure must mention ${token}`);
   }
   // no straw man
-  assert.doesNotMatch(section, /锁死单一本体/, 'must not use the locked-ontology straw man');
-  assert.doesNotMatch(section, /无法为你的业务域建模/, 'must not claim other tools cannot model your domain');
+  assert.doesNotMatch(section, /locked to one ontology/i, 'must not use the locked-ontology straw man');
+  assert.doesNotMatch(section, /cannot model your domain/i, 'must not claim other tools cannot model your domain');
 });
 
 test('AT docs-pages: case page is a runnable custom-ontology walkthrough', () => {
@@ -152,7 +179,7 @@ test('AT docs-pages: case page is a runnable custom-ontology walkthrough', () =>
   ]) {
     assert.match(html, new RegExp(token.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')), `case page should mention ${token}`);
   }
-  for (const img of ['team-graph-ontology.svg', 'team-graph-elements-relations.svg', 'team-graph-view-composition.svg', 'team-graph-mcp-recall-sequence.svg']) {
+  for (const img of ['team-graph-ontology.svg', 'team-graph-elements-relations.svg', 'team-graph-view-composition.svg', 'team-graph-recall-sequence.svg']) {
     assert.match(html, new RegExp('diagrams/' + img.replace('.', '\\.')), `case page should embed ${img}`);
   }
 });
@@ -179,10 +206,10 @@ test('AT docs-pages: case page teaches a different domain (edit schema enums) an
   assert.match(html, /extends/, 'must frame the two start routes');
   assert.match(html, /custom-schema\/team-graph\/\.argo\/schema/, 'copy step must point at the schema dir directly');
   assert.doesNotMatch(html, /cp -r custom-schema\/team-graph\/\.argo(?![\/\w])/, 'copy must not take the whole .argo (temp/ included)');
-  assert.match(html, /让 agent/, 'MCP recipes must be phrased as instructions to the agent');
+  assert.match(html, /ask (?:your|the) agent/i, 'MCP recipes must be phrased as instructions to the agent');
   // precision: the only STRUCTURAL difference is the two enum arrays; title/description are cosmetic
-  assert.match(html, /唯一的结构性差异/, 'must call the two enum arrays the only structural difference');
-  assert.match(html, /非结构差异/, 'must mark title/description as cosmetic (non-structural), not structural');
+  assert.match(html, /only structural (?:changes|differences)/i, 'must call the two enum arrays the only structural difference');
+  assert.match(html, /cosmetic/i, 'must mark title/description as cosmetic (non-structural), not structural');
 });
 
 test('AT docs-pages: custom-schema README copies only the schema bundle and states fail-closed authoring', () => {
@@ -194,4 +221,84 @@ test('AT docs-pages: custom-schema README copies only the schema bundle and stat
   assert.match(readme, /cp -r custom-schema\/team-graph\/\.argo\/schema/, 'must copy only the schema dir');
   assert.doesNotMatch(readme, /cp -r custom-schema\/team-graph\/\.argo(?![\/\w])/, 'must not copy the whole .argo (temp/ included)');
   assert.match(readme, /NO_DEFAULT_GRAPH/, 'must state the fail-closed custom-schema behavior');
+});
+
+test('GIVEN a custom vocabulary WHEN reading the ontology guide THEN the extension and standalone routes are actionable', () => {
+  const page = read('ontology.html');
+  for (const name of ['.argo/schema','schema-bundle.config.json','schema-bundle.rules.json','SystemArchitecture.schema.json',
+    'actorElementType','relationshipTargetMatrix','NO_DEFAULT_GRAPH','queryNeo4jGraph','validateSystemArchitecture','case-team-graph.html']) {
+    assert.ok(page.includes(name), name);
+  }
+  const config = JSON.parse(page.match(/<pre id="extension"><code>([^<]+)<\/code>/)[1]);
+  assert.equal(config.extends, 'default');
+  assert.ok(Object.keys(config.addElementTypes).length);
+  for (const rel of Object.keys(config.addRelationships)) assert.ok(config.overrideMatrix[rel]);
+  const fs = require('node:fs');
+  const {loadSchemaBundleAndOntology} = require('../argo/scripts/schema-bundle.js');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'docs-ontology-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'schema-bundle.config.json'), JSON.stringify(config));
+    const {ontology} = loadSchemaBundleAndOntology(dir, {schemaDir:dir});
+    assert.equal(ontology.bundleValidation.status, 'passed');
+    const actor = {type:'Business Actor', name:'Reviewer'};
+    const policy = {type:'Review Policy', name:'Order policy'};
+    const rel = {type:'Approves', id:'approval'};
+    assert.deepEqual(ontology.validateRelationshipEndpointTypes(rel, actor, policy), []);
+    assert.ok(ontology.validateRelationshipEndpointTypes(rel, policy, actor).length);
+  } finally {
+    fs.rmSync(dir, {recursive:true, force:true});
+  }
+});
+
+test('GIVEN the Team Graph starter WHEN an agent follows the example THEN the same batch adds one service and a valid incoming dependency', () => {
+  const page = read('case-team-graph.html');
+  const {mutations} = JSON.parse(page.match(/<pre id="batch"><code>([^<]+)<\/code>/)[1].replaceAll('&gt;', '>'));
+  const [node, edge] = mutations;
+  assert.equal(node.type, 'addElement');
+  assert.equal(edge.type, 'addRelationship');
+  assert.equal(node.element.type, 'Service Node');
+  assert.equal(edge.relationship.source_id, 'svc-b');
+  assert.equal(edge.relationship.target_id, node.element.id);
+  assert.deepEqual(node.view_ids, ['view-root']);
+  assert.deepEqual(edge.view_ids, node.view_ids);
+  const rules = JSON.parse(readFileSync(path.join(ROOT, 'custom-schema/team-graph/.argo/schema/schema-bundle.rules.json'), 'utf8'));
+  assert.ok(rules.relationshipTargetMatrix[edge.relationship.type]['Service Node'].includes(node.element.type));
+});
+
+test('GIVEN a diagram WHEN navigating the Studio guide THEN shortcuts and the retry test are discoverable', () => {
+  const guide = read('studio.html');
+  for (const term of ['Alt+G', 'Ctrl+U', 'Ctrl+Shift+I', 'K-17', 'O-42', 'Independent verification']) {
+    assert.ok(guide.toLowerCase().includes(term.toLowerCase()), term);
+  }
+});
+
+test('GIVEN a first-time Studio user WHEN following the manual THEN each task has steps, an illustration and a working topic link', () => {
+  const html = read('studio.html');
+  for (const id of ['open','windows','browser','toolbox','diagram','connector','layout','routing','search','properties','history','audit']) {
+    const lesson = html.split('<section id="' + id + '">')[1]?.split('</section>')[0];
+    assert.ok(lesson && lesson.includes('<ol>') && lesson.includes('<figcaption>'), id);
+    assert.ok(html.includes('href="#' + id + '"'), id);
+    const image = 'studio-images/' + id + '.png';
+    assert.ok(lesson.includes(image), id);
+    const png = readFileSync(path.join(DOCS,image));
+    assert.equal(png.toString('ascii',1,4), 'PNG');
+    assert.ok(png.readUInt32BE(16) >= 200, id);
+  }
+  assert.match(html, /type="search"/);
+  assert.match(html, /Ctrl\+Shift\+A/);
+  assert.match(html, /SELECT .*FROM t_object/i);
+});
+
+test('GIVEN a workspace map WHEN choosing a numbered region THEN every link opens a corresponding lesson', () => {
+  const guide = read('studio.html');
+  const pins = [...guide.matchAll(/class="pin" href="#([\w-]+)"/g)];
+  assert.ok(pins.length >= 6);
+  for (const [, id] of pins) assert.ok(guide.includes('id="' + id + '"'), id);
+});
+
+test('GIVEN a small screen WHEN reading a Studio lesson THEN its original screenshot can be opened', () => {
+  const shots = [...read('studio.html').matchAll(/<figure class="shot">\s*<img src="([^"]+)"/g)];
+  assert.ok(shots.length >= 20);
+  for (const [, image] of shots) assert.ok(existsSync(path.join(DOCS, image)), image);
+  assert.match(read('site.js'), /[.]shot img/);
 });

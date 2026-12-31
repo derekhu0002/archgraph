@@ -1,0 +1,25 @@
+#language-toggle {
+  font: 500 14px/1.4 "Helvetica Neue", Arial, "Microsoft YaHei", sans-serif;
+  color: inherit;
+  border: 1px solid var(--border, var(--line));
+  background: transparent;
+  border-radius: 22px;
+  padding: 7px 13px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+#language-toggle:hover { background: var(--soft); }
+html[lang="zh-CN"] body { letter-spacing: normal; }
+html[lang="zh-CN"] :is(h1,h2,h3,.hero p,.kicker) { letter-spacing: 0; line-height: 1.4; }
+html[lang="zh-CN"] :is(article,.container,.lead) { line-height: 1.8; }
+@media(max-width:980px) {
+  .site-nav { gap: 9px; }
+  .site-nav .links { gap: 12px; }
+}
+@media(max-width:520px) {
+  #language-toggle { padding: 5px 10px; }
+  body .tools { gap: 4px; }
+  body header .pill, body .site-nav .gh-btn { display:none; }
+  body .site-nav .links { gap: 6px; }
+  body .site-nav .brand, body header .brand { font-size: 19px; gap: 4px; }
+}

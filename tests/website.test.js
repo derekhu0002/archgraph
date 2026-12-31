@@ -14,21 +14,27 @@ function slice(fromId, toId) {
   return a >= 0 && b > a ? HTML.slice(a, b) : '';
 }
 
-test('layout-style: tech-simple dark layout with nav, hero and sections', () => {
+test('layout-style: light editorial layout with nav, hero and sections', () => {
   // GIVEN the project website is published
   // WHEN a visitor opens the homepage in a browser
-  // THEN the page renders a dark tech-simple layout: nav bar, hero, title and sectioned content
+  // THEN the page renders an editorial layout: nav bar, hero, title and sectioned content
   assert.match(HTML, /<nav\b/, 'page should have a top navigation bar');
   assert.match(HTML, /class="hero"/, 'page should have a hero section');
   assert.match(HTML, /<h1[\s\S]*?ArchGraph/, 'hero should show the project name');
   const sections = HTML.match(/<section\b/g) || [];
   assert.ok(sections.length >= 4, 'page should have at least 4 content sections');
-  assert.match(HTML, /data-theme="dark"/, 'page should declare a dark tech theme');
+  assert.match(readFileSync(path.join(ROOT, "docs/home.css"), "utf8"), /data-theme="dark"/, 'dark theme remains available');
 });
 
-test('hero-positioning: homepage headlines the knowledge-graph framework and own-ontology value', () => {
+test('hero-positioning: ADD leads and the framework explains how', () => {
   // GIVEN the homepage is the primary landing page
   // WHEN a visitor reads the hero
+  assert.match(HTML, /<html[^>]+data-theme="light"/);
+  assert.match(HTML, /<h1>Architecture Driven Development<\/h1>/);
+  assert.match(HTML, /archgraph-argo modeler --choose/);
+  assert.match(HTML, /ArchGraph Studio/);
+  for (const step of ['Model', 'Delegate', 'Verify', 'Trace']) assert.match(HTML, new RegExp('>' + step + '<'));
+  assert.match(HTML, /independent reviewer/i);
   // THEN it names the knowledge-graph framework, the ontology-you-define differentiator, and MCP
   assert.match(HTML, /knowledge-graph framework/i, 'hero should name the knowledge-graph framework');
   assert.match(HTML, /ontology you define/i, 'hero should headline the customizable ontology');
@@ -86,7 +92,7 @@ test('install-init-honesty: homepage scopes Node.js-only use, discloses the fail
   assert.match(install, /Node\.js is all you need/i, 'Install must scope what Node.js alone covers');
   assert.match(install, /report failed/i, 'Install must disclose the failed init steps without Neo4j');
   assert.match(install, /restart your editor \/ host/i, 'Install must include the host-restart step');
-  const howto = slice('howto', 'community');
+  const howto = slice('howto', 'links');
   assert.match(howto, /report failed until Neo4j/i, 'How to use must qualify the argo init sync/lifecycle steps');
 });
 
@@ -125,10 +131,10 @@ test('ontology-section: homepage headlines pluggable ontology without the placeh
 });
 
 test('capability-diagrams: homepage spotlights the capability illustrations', () => {
-  // GIVEN federation, three-tier memory and lean reads have dedicated dark illustrations
+  // GIVEN Studio, three-tier memory and lean reads have dedicated illustrations
   // WHEN a visitor opens the homepage
   // THEN the Capabilities section embeds all three SVGs
-  for (const file of ['cap-federation.svg', 'cap-memory-tiers.svg', 'cap-lean-reads.svg']) {
+  for (const file of ['studio.svg', 'cap-memory-tiers.svg', 'cap-lean-reads.svg']) {
     assert.match(HTML, new RegExp('docs/diagrams/' + file.replace('.', '\\.')), `homepage should embed ${file}`);
   }
 });
@@ -144,18 +150,13 @@ test('readme-sync: home page mirrors README how-to-use', () => {
   assert.match(HTML, /single source of truth/i, 'How to use should state the graph is the single source of truth');
 });
 
-test('community-linkage: homepage links the community site and graph-wiki asset repo', () => {
-  // GIVEN a dedicated ArchGraph community hub and graph-wiki asset repository exist
-  // WHEN a visitor opens the homepage
-  // THEN the nav and a Community section link to the community site and the graph-wiki repo
-  assert.match(HTML, /#community/, 'nav should link to the Community section');
-  assert.match(HTML, /argo\.derekworkspacev5\.com\/archgraph\//, 'homepage should link the ArchGraph community site');
-  assert.match(HTML, /github\.com\/derekhu0002\/graph-wiki/, 'homepage should link the graph-wiki asset repository');
-  assert.ok(
-    HTML.indexOf('id="community"') > HTML.indexOf('id="howto"') &&
-    HTML.indexOf('id="community"') < HTML.indexOf('id="links"'),
-    'Community section should appear after How to use and before Links'
-  );
+test('GIVEN the English default site WHEN following a guide THEN both dedicated guides are reachable and retired topics stay out', () => {
+  for (const page of ['studio','ontology']) assert.ok(HTML.includes('href="docs/' + page + '.html"'));
+  for (const name of ['index.html', ...['studio','ontology','getting-started','capabilities','case-team-graph'].map(p => 'docs/' + p + '.html')]) {
+    const content = readFileSync(path.join(ROOT, name), 'utf8');
+    assert.match(content, /<html lang="en"/);
+    assert.doesNotMatch(content, /[\u3400-\u9fff]|community|graph-wiki|graph[ _-]?(?:store|mcp)\b|federat/i, name);
+  }
 });
 
 test('outline-links: homepage links every detail page', () => {
@@ -176,14 +177,12 @@ test('reference-library-removed: homepage no longer exposes a KGlibrary referenc
   assert.doesNotMatch(HTML, /Reference Library/i, 'homepage should not have a Reference Library link');
 });
 
-test('insight-subpage: home page links to the insights list page', () => {
-  // GIVEN the industry insight report has been archived
-  // WHEN a visitor opens the homepage and clicks the Insights link
-  // THEN a standalone insights list page opens and links to each insight article
-  assert.match(HTML, /docs\/insights\.html/, 'home page should link to the insights list page');
-  const insightsPage = readFileSync(path.join(ROOT, 'docs', 'insights.html'), 'utf8');
-  assert.match(insightsPage, /id="insights"/, 'insights page should have an Insights area');
-  assert.match(insightsPage, /industry-insight-graph-driven-agent\.html/, 'insights page should link to the insight article');
+test('GIVEN retired Insights WHEN browsing the public site THEN the Studio manual replaces its entry points', () => {
+  for (const file of ['index.html','README.md','README.zh-CN.md',...['studio','getting-started','ontology','case-team-graph','capabilities'].map(p => 'docs/' + p + '.html')]) {
+    const page = readFileSync(path.join(ROOT, file),'utf8');
+    assert.doesNotMatch(page, /insights?[^"]*\.html|>Insights</i, file);
+    assert.ok(page.includes('studio.html'), file);
+  }
 });
 
 test('insight-report-archived: industry insight report archived under docs/', () => {
@@ -237,4 +236,25 @@ test('english-quickstart: Route B makes the config mandatory for a standalone sc
   assert.match(section, /schema-bundle\.config\.json/, 'Route B must require the config for a standalone bundle');
   assert.match(section, /fails closed|failed/i, 'Route B must state the fail-closed consequence');
   assert.doesNotMatch(section, /optional\s+<code[^>]*>schema-bundle\.config\.json/, 'must not call the config optional for a standalone schema');
+});
+
+test('GIVEN the ADD example WHEN switching from home to the guide THEN the acceptance contract is unchanged', () => {
+  const guide = readFileSync(path.join(ROOT, 'docs/getting-started.html'), 'utf8');
+  for (const page of [HTML, guide]) {
+    for (const token of ['K-17', 'O-42', 'ADD']) assert.ok(page.includes(token));
+  }
+  assert.match(guide, /independent verification/i);
+});
+
+test('GIVEN a public page WHEN the reader chooses Chinese THEN it ships a local catalog and a reversible language switch', () => {
+  for (const name of ['index','studio','ontology','getting-started','capabilities','case-team-graph']) {
+    const html = readFileSync(path.join(ROOT, name === 'index' ? 'index.html' : 'docs/' + name + '.html'), 'utf8');
+    assert.equal(html.match(/id="language-toggle"/g)?.length, 1, name);
+    assert.ok(html.includes('i18n/' + name + '.js'), name);
+    const { translations } = require(path.join(ROOT, 'docs/i18n', name + '.js'));
+    for (const label of ['Start','Ontology','Framework',name === 'studio' ? 'Overview' : html.match(/<h1>(.*?)<\/h1>/)[1]]) {
+      assert.match(translations[label], /[\u3400-\u9fff]/, name + ': ' + label);
+    }
+    for (const value of Object.values(translations)) assert.ok(typeof value === 'string' && value.trim());
+  }
 });

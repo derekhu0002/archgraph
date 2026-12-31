@@ -1,16 +1,37 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 360" width="560" height="360" role="img" aria-label="Three-tier agent memory">
-<defs><pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M 40 0 L 0 0 0 40" fill="none" stroke="#17203a" stroke-width="1"/></pattern><marker id="m-blue" markerWidth="9" markerHeight="9" refX="7.5" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L8,3 z" fill="#6b8cff"/></marker><marker id="m-cyan" markerWidth="9" markerHeight="9" refX="7.5" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L8,3 z" fill="#22d3ee"/></marker><marker id="m-green" markerWidth="9" markerHeight="9" refX="7.5" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L8,3 z" fill="#34d399"/></marker><marker id="m-violet" markerWidth="9" markerHeight="9" refX="7.5" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L8,3 z" fill="#a78bfa"/></marker><marker id="m-amber" markerWidth="9" markerHeight="9" refX="7.5" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L8,3 z" fill="#fbbf24"/></marker><marker id="m-slate" markerWidth="9" markerHeight="9" refX="7.5" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L8,3 z" fill="#94a3b8"/></marker><marker id="m-rose" markerWidth="9" markerHeight="9" refX="7.5" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L8,3 z" fill="#fb7185"/></marker></defs>
-<rect x="0" y="0" width="560" height="360" fill="#0a0e1a"/>
-<rect x="0" y="0" width="560" height="360" fill="url(#grid)"/>
-<text x="24" y="36" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="17" font-weight="700" fill="#eef1f6" text-anchor="start" opacity="1" letter-spacing="0">Three-tier memory</text>
-<rect x="150" y="74" width="280" height="56" rx="10" fill="rgba(52,211,153,0.12)" stroke="#34d399" stroke-width="1.5"/><text x="290" y="98.9" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="14" font-weight="600" fill="#eef1f6" text-anchor="middle" opacity="1" letter-spacing="0">T1 · working memory</text><text x="290" y="114.9" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="10.5" font-weight="400" fill="#94a3b8" text-anchor="middle" opacity="1" letter-spacing="0">session digest · loaded at start</text>
-<rect x="150" y="168" width="280" height="56" rx="10" fill="rgba(107,140,255,0.14)" stroke="#6b8cff" stroke-width="1.5"/><text x="290" y="192.9" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="14" font-weight="600" fill="#eef1f6" text-anchor="middle" opacity="1" letter-spacing="0">T2 · long-term memory</text><text x="290" y="208.9" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="10.5" font-weight="400" fill="#94a3b8" text-anchor="middle" opacity="1" letter-spacing="0">recalled on demand</text>
-<rect x="150" y="262" width="280" height="56" rx="10" fill="rgba(148,163,184,0.10)" stroke="#94a3b8" stroke-width="1.5"/><text x="290" y="286.9" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="14" font-weight="600" fill="#eef1f6" text-anchor="middle" opacity="1" letter-spacing="0">T3 · archive</text><text x="290" y="302.9" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="10.5" font-weight="400" fill="#94a3b8" text-anchor="middle" opacity="1" letter-spacing="0">explicit retrieval only</text>
-<line x1="290" y1="130" x2="290" y2="168" stroke="#6b8cff" stroke-width="1.6" stroke-dasharray="4 4" marker-end="url(#m-blue)"/>
-<text x="300" y="152" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="10.5" font-weight="400" fill="#94a3b8" text-anchor="start" opacity="1" letter-spacing="0">recall</text>
-<line x1="290" y1="224" x2="290" y2="262" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="4 4" marker-end="url(#m-slate)"/>
-<text x="300" y="246" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="10.5" font-weight="400" fill="#94a3b8" text-anchor="start" opacity="1" letter-spacing="0">archive</text>
-<text x="138" y="106" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="10.5" font-weight="600" fill="#34d399" text-anchor="end" opacity="1" letter-spacing="0">load only →</text>
-<text x="24" y="340" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI', Consolas, 'Courier New', monospace" font-size="10.5" font-weight="400" fill="#64748b" text-anchor="start" opacity="1" letter-spacing="0">T1 is the only tier loaded into the context at session start</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="384" viewBox="0 0 800 384" role="img" aria-label="Agent memory">
+  <defs>
+    <pattern id="grid" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="6" cy="6" r=".8" fill="#d6dde5"/></pattern>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M1 1L9 5L1 9" fill="none" stroke="#343434"/></marker>
+  </defs>
+  <rect width="100%" height="100%" fill="white"/>
+  <rect width="100%" height="100%" fill="url(#grid)"/>
+  <g font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" fill="#141414">
+    <text x="400" y="34" font-size="19" font-weight="600">Agent memory</text>
+    <g transform="translate(42 64)">
+      <rect width="258" height="86" fill="white" stroke="#222222"/>
+      <text x="129" y="22" font-size="15">Session</text>
+      <text x="129" y="48" font-size="18" font-weight="600">Working memory</text>
+    </g>
+    <g transform="translate(500 64)">
+      <rect width="258" height="86" fill="white" stroke="#222222"/>
+      <text x="129" y="22" font-size="15">T1</text>
+      <text x="129" y="48" font-size="18" font-weight="600">Active summary</text>
+    </g>
+    <g transform="translate(42 218)">
+      <rect width="258" height="86" fill="white" stroke="#222222"/>
+      <text x="129" y="22" font-size="15">T2</text>
+      <text x="129" y="48" font-size="18" font-weight="600">Long-term memory</text>
+    </g>
+    <g transform="translate(500 218)">
+      <rect width="258" height="86" fill="white" stroke="#222222"/>
+      <text x="129" y="22" font-size="15">T3</text>
+      <text x="129" y="48" font-size="18" font-weight="600">Archive</text>
+    </g>
+    <path d="M300 107l200 0" stroke="#343434" stroke-width="1.4" marker-end="url(#arrow)"/>
+    <text x="400" y="97" font-size="16" stroke="white" stroke-width="6" paint-order="stroke">loads</text>
+    <path d="M171 150l0 68" stroke="#343434" stroke-width="1.4" marker-end="url(#arrow)"/>
+    <text x="171" y="189" font-size="16" stroke="white" stroke-width="6" paint-order="stroke">recalls on demand</text>
+    <path d="M300 261l200 0" stroke="#343434" stroke-width="1.4" marker-end="url(#arrow)"/>
+    <text x="400" y="251" font-size="16" stroke="white" stroke-width="6" paint-order="stroke">archives</text>
+  </g>
 </svg>

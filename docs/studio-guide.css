@@ -1,0 +1,110 @@
+/* Keep a readable article measure with a persistent topic index. */
+.manual {
+  max-width: 1376px;
+  display: grid;
+  grid-template-columns: 248px minmax(0, 850px);
+  gap: clamp(32px, 6vw, 116px);
+  padding-top: 0;
+}
+.manual aside {
+  position: sticky;
+  top: 72px;
+  height: calc(100dvh - 72px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 32px 18px 32px 0;
+  font-size: 14px;
+  line-height: 1.45;
+  border-right: 1px solid var(--border);
+  background: var(--bg);
+  z-index: 2;
+}
+.manual summary { font-size: 16px; font-weight: 600; cursor: pointer; }
+.manual input {
+  margin: 18px 0 10px;
+  width: 100%;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  border-radius: 7px;
+  padding: 10px;
+  font: inherit;
+}
+.manual nav a, .manual nav strong { display: block; }
+.manual nav strong { padding: 20px 10px 6px; }
+.manual nav a {
+  padding: 6px 10px;
+  border-radius: 6px;
+  color: var(--muted);
+  text-decoration: none;
+}
+.manual nav a[aria-current], .manual nav a:hover {
+  color: var(--text);
+  background: var(--soft);
+}
+.manual nav a[aria-current] { box-shadow: inset 3px 0 var(--text); font-weight: 600; }
+.manual [hidden] { display: none; }
+.manual article { min-width: 0; line-height: 1.64; }
+.manual article header { padding: 48px 0 30px; }
+.manual section { margin: 0; padding: 38px 0; border-top: 1px solid var(--border); }
+.manual section h2 { font-size: clamp(28px, 3vw, 40px); line-height: 1.14; }
+.manual li { padding-left: 6px; }
+.manual li + li { margin-top: 14px; }
+.manual li::marker { font-weight: 600; }
+.manual pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.manual kbd { font: .87em var(--mono); padding: 2px 5px; border-radius: 4px; border: 1px solid var(--border); background: var(--soft); }
+.paths { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 28px 0; }
+.paths a { padding: 18px 20px; text-decoration: none; border: 1px solid var(--border); border-radius: 12px; font-weight: 600; }
+.paths a:hover { background: var(--soft); }
+.paths small { display: block; margin-bottom: 6px; font-weight: 400; color: var(--muted); }
+.guide-note, .lesson-next { font-size: 15px; color: var(--muted); }
+.lesson-next { margin-top: 32px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 14px; }
+.shot { margin: 28px 0; }
+.shot a { display: block; padding: clamp(10px, 2vw, 24px); border-radius: 12px; background: var(--soft); }
+.shot img { display: block; margin: auto; max-width: 100%; max-height: 550px; width: auto; height: auto; border: 1px solid #ddd; border-radius: 4px; }
+.manual figcaption { text-align: center; margin: 10px auto; max-width: 72ch; }
+@media (max-width: 900px) {
+  html { scroll-padding-top: 148px; }
+  .manual { display: block; }
+  .manual aside { top: 72px; height: auto; max-height: calc(100dvh - 116px); border: 0; border-bottom: 1px solid var(--border); padding: 12px 0; }
+  .manual article header { padding-top: 30px; }
+}
+@media (max-width: 830px) {
+  html { scroll-padding-top: 170px; }
+  .manual aside { top: 100px; }
+}
+@media (max-width: 540px) {
+  .paths { grid-template-columns: 1fr; gap: 6px; }
+  .paths a { padding: 11px 14px; }
+  .paths small { margin: 0; }
+  .manual article { font-size: 16px; }
+}
+
+.map { margin: 24px 0 32px; }
+.workspace-map { position: relative; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.workspace-map img { display: block; width: 100%; height: auto; }
+.pin, .map-key b {
+  display: inline-grid;
+  place-items: center;
+  background: #165ad1;
+  color: white;
+  border-radius: 50%;
+  width: 24px;
+  height: 24px;
+  font: 600 13px Arial, sans-serif;
+}
+.pin {
+  position: absolute;
+  transform: translate(-50%,-50%);
+  box-shadow: 0 1px 6px #1235;
+  border: 2px solid white;
+  text-decoration: none;
+  width: clamp(24px, 3.4vw, 32px);
+  height: clamp(24px, 3.4vw, 32px);
+}
+.pin:hover, .pin:focus-visible { background: #101011; outline: 2px solid #165ad1; }
+.map-key { display: flex; justify-content: center; gap: 12px 18px; flex-wrap: wrap; margin-top: 14px; }
+.map-key a { text-decoration: none; font-size: 14px; }
+.map-key a:hover { text-decoration: underline; }
+.map-key b { width: 20px; height: 20px; font-size: 12px; margin-right: 2px; }
+@media(max-width:540px) { .map-key { display: grid; grid-template-columns: 1fr 1fr; } }
