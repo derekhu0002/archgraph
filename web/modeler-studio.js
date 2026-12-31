@@ -118,8 +118,16 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
       area.append(b);
     }
   }
+  function sourceText(s) {
+    const a=s?.architecture;
+    if(!a) return '';
+    return ['代码目录  '+s.executionRoot,'主项目  '+a.workspaceRoot,'模型  '+a.qeaPath,
+      '图谱库  '+a.database,'QEA 基线  '+a.revision,'ARGO MCP  只读'].join('\n');
+  }
   function render(s) {
     current=s;
+    get('binding').hidden=!s?.architecture;
+    get('binding').querySelector('div').textContent=sourceText(s);
     if(s) {
       mode.value=s.mode;
       provider.value=s.provider;
@@ -279,7 +287,7 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
           item.append(node('div',[
             (s.agent||'旧会话 · 未命名')+' / '+s.provider+' / '+(s.actualModel||s.model||'默认模型'),
             '引擎 Session  '+(s.resumeId||'未记录'),'本地会话  '+s.id,
-            s.operator&&'本机账户  '+s.operator,
+            sourceText(s),s.operator&&'本机账户  '+s.operator,
             s.parent&&'开发任务  '+s.parent,
             s.verification&&'验收会话  '+s.verification,
             s.report,s.head&&'交付 HEAD  '+s.head,
@@ -298,7 +306,7 @@ export function installStudio({api,state,selection,syncDocks,navigate,reload,can
     const {cwd,base,evidence,report,verification}=current;
     const d=dialog('交付证据 · 工作树保留供人工合并');
     if(verification) d.append(button('查看独立验收',()=>{get('dialog').close();load(verification);}));
-    d.append(node('pre',[cwd,base,evidence?.head,evidence?.files,report,evidence?.diff].filter(Boolean).join('\n')));
+    d.append(node('pre',[sourceText(current)||cwd,base,evidence?.head,evidence?.files,report,evidence?.diff].filter(Boolean).join('\n')));
   };
   get('add').onclick=()=>{
     const d=dialog('引用架构对象');

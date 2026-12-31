@@ -57,3 +57,7 @@ body.choosing-project #project-dialog {background:var(--panel);color:var(--text)
 #studio-toggle.awaiting {background:#fff1ce;color:#744508}
 
 #studio-pane #studio-reviewer {width:130px}
+
+#studio-binding {flex:none;font-size:12px;line-height:1.6}
+#studio-binding summary {cursor:pointer;font-weight:600}
+#studio-binding div {white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;max-height:145px;overflow:auto;border-left:2px solid var(--line);padding-left:8px}

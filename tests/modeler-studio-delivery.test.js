@@ -8,6 +8,7 @@ const os=require('node:os');
 const path=require('node:path');
 const {DatabaseSync}=require('node:sqlite');
 const {createStudio}=require('../scripts/modeler-studio');
+const {getDefaultNeo4jDatabaseName}=require('../argo/scripts/neo4j-system-architecture-store');
 
 // Use real Git worktrees and the QEA template. Only provider replies are simulated.
 function fixture(t) {
@@ -149,4 +150,56 @@ test('AT-delivery-06 GIVEN reviewed work WHEN the model changes before acceptanc
   } finally { db.close(); }
   await assert.rejects(f.request('accept',id));
   assert.notEqual((await f.request('get',id)).status,'accepted');
+});
+
+test('AT-delivery-07 GIVEN a project with an uncommitted QEA WHEN building and verifying THEN use the original model and project DB despite unrelated process defaults',async t=>{
+  const f=fixture(t);
+  for(const [key,value] of Object.entries({ARGO_REPO_ROOT:path.dirname(f.root),
+    ARGO_EA_QEA:path.join(path.dirname(f.root),'unrelated.qea'),ARGO_NEO4J_DATABASE:'other-project'})) {
+    const previous=process.env[key];
+    t.after(()=>{if(previous===undefined) delete process.env[key]; else process.env[key]=previous;});
+    process.env[key]=value;
+  }
+  const qeaPath=path.join(f.root,'work.qea');
+  const revision=require('../argo/scripts/qea-audit').revision(qeaPath);
+  const database=getDefaultNeo4jDatabaseName(f.root);
+  const {id,cwd}=await f.build();
+  assert.equal((await f.verify(id)).status,'review');
+  assert.equal(fs.existsSync(path.join(cwd,'work.qea')),false);
+  assert.deepEqual(f.calls.map(c=>c.mode),['build','verify']);
+  for(const call of f.calls) {
+    assert.equal(call.cwd,cwd);
+    assert.notEqual(call.cwd,f.root);
+    assert.equal(call.architecture?.workspaceRoot,f.root);
+    assert.equal(call.architecture.qeaPath,qeaPath);
+    assert.equal(call.architecture.database,database);
+    assert.equal(call.architecture.revision,revision);
+  }
+});
+
+test('AT-delivery-08 GIVEN pending work WHEN its project changes database THEN invalidate before verification and bind fresh on resubmission',async t=>{
+  const f=fixture(t);
+  const {id}=await f.build();
+  fs.mkdirSync(path.join(f.root,'.argo'),{recursive:true});
+  fs.writeFileSync(path.join(f.root,'.argo','.env'),'ARGO_NEO4J_DATABASE=new-binding\n');
+  const list=await f.request('list');
+  assert.equal(list.sessions.find(x=>x.id===id).status,'stale');
+  await assert.rejects(f.request('verify',id,{provider:'codex'}));
+  await f.request('send',id,{message:'Recheck the revised architecture'});
+  assert.equal((await f.settled(id)).architecture.database,'new-binding');
+  assert.equal(f.calls.at(-1).resumeId,undefined);
+});
+
+test('AT-delivery-09 GIVEN a legacy task without a source binding WHEN reopening THEN require a new turn before independent verification',async t=>{
+  const f=fixture(t);
+  const {id}=await f.build();
+  const db=new DatabaseSync(path.join(path.dirname(f.root),'sessions','fixture.sqlite'));
+  try {db.prepare("UPDATE sessions SET payload=json_remove(payload,'$.architecture') WHERE id=?").run(id);}
+  finally {db.close();}
+  f.restart();
+  await assert.rejects(f.request('verify',id,{provider:'codex'}));
+  assert.equal((await f.request('list')).sessions.find(s=>s.id===id).status,'stale');
+  await f.request('send',id,{message:'Recheck against the original project'});
+  assert.equal((await f.settled(id)).status,'pending');
+  assert.equal(f.calls.at(-1).resumeId,undefined);
 });

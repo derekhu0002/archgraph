@@ -110,6 +110,7 @@ const DELIVERABLE_GUARDS = [
   ['FEATURE: QEA agent audit retrieval and change set review', 'tests/qea-audit-mcp.test.js'],
   ['FEATURE: Agent identity and element history', 'tests/modeler-studio-ui.test.js'],
   ['FEATURE: MCP elicitation and engine permission decisions', 'tests/modeler-agent-engine.test.js'],
+  ['FEATURE: Studio worktree read-only architecture binding', 'tests/modeler-studio-mcp.test.js'],
   ['FEATURE: Studio workspace discovery and safe bootstrap', 'tests/modeler-studio-workspace.test.js'],
   ['FEATURE: Agent protocol adapters', 'tests/modeler-agent-engine.test.js'],
   ['FEATURE: Studio independent verification and evidence', 'tests/modeler-studio-delivery.test.js'],

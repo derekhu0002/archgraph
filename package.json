@@ -20,6 +20,7 @@
     "scripts/modeler-workspace.js",
     "scripts/modeler-agent-engine.js",
     "scripts/modeler-studio.js",
+    "scripts/modeler-studio-mcp.js",
     "scripts/modeler-search.js",
     "scripts/modeler-audit-restore.js",
     "web",

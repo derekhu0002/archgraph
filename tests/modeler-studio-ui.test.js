@@ -25,6 +25,8 @@ async function studio(t, runEngine, { git = false } = {}) {
     fs.rmSync(dir, { recursive: true, force: true });
   });
   if (git) {
+    fs.mkdirSync(path.join(root, '.argo'));
+    fs.writeFileSync(path.join(root, '.argo', '.env'), 'ARGO_NEO4J_DATABASE=studio-acceptance-db\n');
     const gitCommand = (...args) => execFileSync('git', args, { cwd: root, windowsHide: true });
     gitCommand('init', '-q');
     gitCommand('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
@@ -82,7 +84,7 @@ async function studio(t, runEngine, { git = false } = {}) {
     } finally { db.close(); }
   };
   await open();
-  return { page, open, send, waitText, guid, snapshot, root, base };
+  return { page, open, send, waitText, guid, snapshot, root, file, base };
 }
 
 function renameProposal(guid, emit) {
@@ -262,7 +264,7 @@ test('AT-studio-stale GIVEN an outstanding proposal WHEN a different client edit
 test('AT-studio-task GIVEN a build requiring approval WHEN explicitly allowing it THEN require an independent verification session', async t => {
   const calls = [];
   let authorized;
-  const { page, send, waitText, guid, root } = await studio(t, async args => {
+  const { page, send, waitText, guid, root, file } = await studio(t, async args => {
     calls.push(args);
     const first = calls.length === 1;
     if (first) {
@@ -275,6 +277,21 @@ test('AT-studio-task GIVEN a build requiring approval WHEN explicitly allowing i
     args.emit({ type: 'text', text });
     return { sessionId: first ? 'build-session' : 'verification-session', text };
   }, { git: true });
+  const expectedArchitecture = {
+    workspaceRoot: root, qeaPath: file, database: 'studio-acceptance-db',
+    revision: require('../argo/scripts/qea-audit').revision(file),
+  };
+  const checkBinding = async ({ cwd, architecture }) => {
+    assert.deepEqual(architecture, expectedArchitecture);
+    const binding = page.locator('#studio-binding');
+    await binding.waitFor();
+    if (!await binding.evaluate(n => n.open)) await binding.locator('summary').click();
+    const visible = await binding.innerText();
+    for (const value of [...Object.values(expectedArchitecture), cwd]) {
+      assert.ok(visible.includes(value), 'Missing ' + value + ' in ' + visible);
+    }
+    assert.ok(visible.replace(file, '').replace(cwd, '').includes(root), 'Expected a separate project path');
+  };
   await page.click('#studio-close');
   await page.locator('[data-modeler-guid="' + guid + '"]').first().click({ button: 'right' });
   await page.click('[data-context-action="studio-build"]');
@@ -290,6 +307,7 @@ test('AT-studio-task GIVEN a build requiring approval WHEN explicitly allowing i
   assert.notEqual(path.resolve(calls[0].cwd), root);
   assert.ok(fs.existsSync(path.join(calls[0].cwd, 'order.js')));
   assert.ok(!fs.existsSync(path.join(root, 'order.js')));
+  await checkBinding(calls[0]);
   await page.selectOption('#studio-verifier', 'opencode');
   await page.click('#studio-verify');
   await waitText('#studio-log', 'Independent check passed');
@@ -301,6 +319,7 @@ test('AT-studio-task GIVEN a build requiring approval WHEN explicitly allowing i
   assert.equal(calls[1].mode, 'verify');
   assert.ok(calls[1].prompt.includes(guid));
   await waitText('#studio-tasks', '待人工确认');
+  await checkBinding(calls[1]);
   await page.click('#studio-parent');
   await page.click('#studio-evidence');
   await waitText('#studio-dialog', 'order.js');

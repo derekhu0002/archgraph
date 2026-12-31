@@ -16,7 +16,7 @@ function executable(provider) {
   }
 }
 
-async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId,spawn=launch,mode='ask',probe=false,onSession}) {
+async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId,spawn=launch,mode='ask',probe=false,onSession,architecture}) {
   if(!['codex','opencode'].includes(provider)) throw Error('不支持此引擎');
   if(signal?.aborted) throw Error('已取消');
   const acp=provider==='opencode', build=mode==='build';
@@ -24,13 +24,23 @@ async function runEngine({provider,cwd,model,prompt,signal,emit,approve,resumeId
   if(!file && spawn===launch) throw Error('未检测到 '+provider+'，请检查本机安装及 PATH');
   const env={...process.env};
   for(const key of ['ARGO_EA_QEA','ARGO_REPO_ROOT','PAPERCLIP_SESSION_ID','ARGO_QEA_SESSION_ID']) delete env[key];
+  const argv=acp?['acp']:['app-server'];
+  const command=architecture&&[process.execPath,path.join(__dirname,'modeler-studio-mcp.js'),
+    architecture.workspaceRoot,architecture.qeaPath,architecture.database,architecture.revision];
+  if(command) {
+    delete env.ARGO_NEO4J_DATABASE;
+    delete env.ARGO_WORKSPACE_ROOT_TRUSTED;
+    if(!acp) argv.push('-c','mcp_servers.argo.command='+JSON.stringify(command[0]),
+      '-c','mcp_servers.argo.args='+JSON.stringify(command.slice(1)),'-c','mcp_servers.argo.enabled=true');
+  }
   if(acp) {
     // Keep execution permissions explicit. Never enable --auto.
-    env.OPENCODE_CONFIG_CONTENT=JSON.stringify({permission:build?
+    env.OPENCODE_CONFIG_CONTENT=JSON.stringify({
+      ...(command?{mcp:{argo:{type:'local',command,enabled:true}}}:{}),permission:build?
       {'*':'ask',read:'allow',glob:'allow',grep:'allow',edit:'allow',external_directory:'deny'}:
       {'*':'ask',edit:'deny',read:'allow',glob:'allow',grep:'allow',list:'allow',external_directory:'deny'}});
   }
-  const proc=spawn(file||provider,acp?['acp']:['app-server'],{cwd,env,windowsHide:true,shell:false,stdio:['pipe','pipe','pipe']});
+  const proc=spawn(file||provider,argv,{cwd,env,windowsHide:true,shell:false,stdio:['pipe','pipe','pipe']});
   let seq=0,live=false,closed=false,sessionId=resumeId,text='',error;
   const pending=new Map(),items=new Set();
   let complete,rejectTurn;

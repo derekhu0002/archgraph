@@ -2,6 +2,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
 const { runEngine } = require('../scripts/modeler-agent-engine');
@@ -120,7 +121,8 @@ function peer(provider, scenario = {}) {
     get request(){return request;},
     get invocation(){return invocation;},
     run:()=>runEngine({
-      provider,cwd:process.cwd(),model:'',prompt,signal:controller.signal,mode:scenario.mode,
+      provider,cwd:scenario.cwd||process.cwd(),model:'',prompt,signal:controller.signal,mode:scenario.mode,
+      architecture:scenario.architecture,
       resumeId:scenario.resume ? sessionId : undefined,
       spawn:(file,args,opts)=>{invocation={file,args,opts}; return child;},
       emit:event=>events.push(event),
@@ -304,3 +306,41 @@ test('AT-agent-codex-16 GIVEN an unrecognized permission choice WHEN responding 
   assert.deepEqual(p.decision.permissions,{});
   assert.equal(p.decision.scope,'turn');
 });
+
+function argoCommand(provider,invocation) {
+  const {args,opts}=invocation;
+  if(provider==='opencode') {
+    const config=JSON.parse(opts.env.OPENCODE_CONFIG_CONTENT);
+    assert.ok(config.permission,'MCP configuration must not replace the permission policy');
+    return config.mcp.argo.command;
+  }
+  const configValue=key=>{
+    const prefix='mcp_servers.argo.'+key+'=';
+    const i=args.findIndex(arg=>arg.startsWith(prefix));
+    assert.ok(i>0,'missing Codex override '+key);
+    assert.equal(args[i-1],'-c');
+    return JSON.parse(args[i].slice(prefix.length));
+  };
+  return [configValue('command'),...configValue('args')];
+}
+
+for(const provider of ['codex','opencode']) {
+  test('AT-agent-binding-'+provider+' GIVEN concurrent projects WHEN starting or resuming in worktrees THEN MCP uses the original model and immutable revision',async()=>{
+    const cases=['build','verify'].map((mode,i)=>{
+      const workspaceRoot=path.resolve('workspace '+i+' 模型 & services');
+      const architecture={workspaceRoot,qeaPath:path.join(workspaceRoot,'selected model '+i+'.qea'),
+        database:'project-'+i,revision:(i?'b':'a').repeat(64)};
+      const cwd=path.resolve('separate local worktrees','work '+i);
+      return {cwd,architecture,p:peer(provider,{mode,cwd,architecture,resume:mode==='build'})};
+    });
+    await Promise.all(cases.map(({p})=>p.run()));
+    for(const {cwd,architecture,p} of cases) {
+      assert.equal(p.invocation.opts.cwd,cwd);
+      assert.ok(!p.invocation.opts.shell);
+      assert.deepEqual(argoCommand(provider,p.invocation),[
+        process.execPath,path.resolve(__dirname,'../scripts/modeler-studio-mcp.js'),
+        architecture.workspaceRoot,architecture.qeaPath,architecture.database,architecture.revision,
+      ]);
+    }
+  });
+}
