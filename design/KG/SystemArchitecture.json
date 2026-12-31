@@ -18633,6 +18633,31 @@
           "description": "验收时 HEAD（T4 代码 e8fd062 / 登记 aa4310a）"
         }
       ]
+    },
+    {
+      "id": "overseer-argo-0-31-0-release-001",
+      "name": "里程碑：发布 archgraph-argo@0.31.0（ArchGraph Studio、Agent 协作和 QEA 审计）",
+      "type": "Business Object",
+      "description": "archgraph-argo 0.31.0 对比 0.30.23（ee07f2f → 909f71d）。main 稳定线新增统一 CLI archgraph-argo modeler --choose，保留 argo-deploy、argo-init。源代码范围 200 次提交、78 个文件，31 个测试文件涉及变更。npm 包 118→162 文件，新增45、修改6、旧路径移除1。未包含真实项目QEA、凭据或会话。\nStudio：工作区初始化、多项目切换、QEA读写、MDG识别、工具箱和端点约束，属性/测试/追溯、共享注释、SQL模板、元素定位、可见关系、窗口停靠与皮肤。嵌套组合布局、多算法预览、全图布线、十种线型折返检查、Ctrl连续拐点、预览拖动和单选缩放居中。\nAgent：Codex/OpenCode 模型发现、会话恢复、按元素委派与独立验收、工作树隔离，绑定主项目数据源，按依赖和写入目标校验基线。Studio 会话标识支持跨进程草稿快照；逐次同意的三项履历工具，限本项目，规则脱敏。\nQEA审计：事务事件、变更集、评审、外部日志导入及受保护恢复；qea_read_changes 审计查询和 qea_apply_mutations 审计元数据、createChangeSet/reviewChangeSet。同步原子性和 EA 坐标说明修正。检索诊断脚本移动至技能目录，新增反馈构造和显式提交工具。\n完整 Studio 使用 Node.js 24.10+，测试 Node 24.15.0；新依赖 elkjs、markdown-it、sax。保留 npm 包原有引擎声明，不能据此假定旧 Node 可用 Studio。验收 npm test 1204/1204 零跳过，Docker 10/10，双本体、真实语义服务和23/23工具，独立打包复核通过。BuildKit 拉取受阻，切换 Docker 本地构建器后通过。仅发布 npm，未更改全局安装。\nnpm 首次返回 HTTP 202，等待处理后 npm view 显示 latest=0.31.0，gitHead=909f71da103dca1965958f220341faf2f89eacbb，回下载与预演包 SHA-512 完全一致。目标 overseer-argo-0-31-0-release-001。\nmemory-capture: argo:design/KG/SystemArchitecture.json#overseer-argo-0-31-0-release-001",
+      "attributes": [
+        {
+          "name": "memoryTier",
+          "value": "T2"
+        },
+        {
+          "name": "status",
+          "value": "delivered"
+        },
+        {
+          "name": "release",
+          "value": "archgraph-argo@0.31.0"
+        },
+        {
+          "name": "commit",
+          "value": "909f71da103dca1965958f220341faf2f89eacbb",
+          "description": "package.json"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -22899,7 +22924,8 @@
         "overseer-argo-0-30-16-release-001",
         "overseer-argo-0-30-17-release-001",
         "overseer-argo-0-30-18-release-001",
-        "overseer-argo-0-30-23-release-001"
+        "overseer-argo-0-30-23-release-001",
+        "overseer-argo-0-31-0-release-001"
       ],
       "included_relationships": []
     },
